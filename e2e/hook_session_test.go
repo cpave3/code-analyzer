@@ -193,9 +193,9 @@ func TestStopHookIsAdvisoryOnAnApprovedPR(t *testing.T) {
 
 // onFeature is a session on a branch of its own, with origin/main at the
 // branch point.
-func onFeature(t *testing.T) *hookRepo {
+func onFeature(t *testing.T, env ...string) *hookRepo {
 	t.Helper()
-	h := newHookRepo(t, "rename", "base")
+	h := newHookRepo(t, "rename", "base", env...)
 	h.git("checkout", "-q", "-B", "main")
 	h.git("update-ref", "refs/remotes/origin/main", "HEAD")
 	h.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -309,30 +309,55 @@ func TestSessionStartGivesThePrePushCheck(t *testing.T) {
 	}
 }
 
+// waitBroad waits for session A's background check to finish.
+func (h *hookRepo) waitBroad() {
+	h.t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for h.state("A", "broad/exit") == "" {
+		if time.Now().After(deadline) {
+			h.t.Fatal("background check did not finish")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// A background check that finished before main was merged in, or the branch
+// rebased onto it, does not make the next one charge main's commits.
+func TestStopHookBroadLeavesOutWhatMainBroughtIn(t *testing.T) {
+	for _, update := range []string{"merge", "rebase"} {
+		t.Run(update, func(t *testing.T) {
+			h := onFeature(t, "CODEEVAL_STOP_CHECKS=tiered", "CODEEVAL_DEFECTS_FAIL_ON=gate")
+			h.commitFile("delivery/mine.go", "\nfunc Mine() int { return 1 }\n")
+			h.passes()
+			h.waitBroad()
+			h.git("checkout", "-q", "main")
+			h.commitFile("delivery/theirs.go", "\nfunc unusedMainHelper() int { return 1 }\n")
+			h.git("update-ref", "refs/remotes/origin/main", "HEAD")
+			h.git("checkout", "-q", "feature")
+			h.git(update, "-q", "main")
+			h.passes() // consumes that check and starts the next
+			h.waitBroad()
+			h.commitFile("delivery/unused.go", "\nfunc unusedMine() int { return 2 }\n")
+			h.passes() // reports the second check, and starts one that sees unusedMine
+			h.waitBroad()
+			if r := h.stop("A"); r.code != 2 || !strings.Contains(r.stderr, "unusedMine") || strings.Contains(r.stderr, "unusedMainHelper") {
+				t.Errorf("only the session's own defect should be reported: exit %d\n%s", r.code, r.stderr)
+			}
+		})
+	}
+}
+
 // The broad tier keeps its own checkpoint: commits made while a broad run is
 // still in flight are covered by the next broad run, even though quick stops
 // passed and moved the quick base past them.
 func TestStopHookBroadCoversCommitsMadeWhileItRan(t *testing.T) {
 	h := newHookRepo(t, "rename", "base", "CODEEVAL_STOP_CHECKS=tiered", "CODEEVAL_DEFECTS_FAIL_ON=gate")
 	broad := filepath.Join(h.dir, ".git", "codeeval", "A", "broad")
-	waitBroad := func() {
-		t.Helper()
-		deadline := time.Now().Add(60 * time.Second)
-		for {
-			if _, err := os.Stat(filepath.Join(broad, "exit")); err == nil {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("background check did not finish")
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
 	h.start("A", "startup")
 	if r := h.stop("A"); r.code != 0 {
 		t.Fatalf("stop 1: %d\n%s", r.code, r.stderr)
 	}
-	waitBroad()
+	h.waitBroad()
 	// A broad run is still in flight at the next stop.
 	sleeper := exec.Command("sleep", "60")
 	if err := sleeper.Start(); err != nil {
@@ -352,7 +377,7 @@ func TestStopHookBroadCoversCommitsMadeWhileItRan(t *testing.T) {
 	if r := h.stop("A"); r.code != 0 {
 		t.Fatalf("stop 3 (starts the next broad run): %d\n%s", r.code, r.stderr)
 	}
-	waitBroad()
+	h.waitBroad()
 	r := h.stop("A")
 	if r.code != 2 || !strings.Contains(r.stderr, "unusedHelper") {
 		t.Errorf("stop 4 should report the committed unused helper from the broad run: %d\n%s", r.code, r.stderr)

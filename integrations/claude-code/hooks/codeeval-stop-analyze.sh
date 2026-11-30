@@ -208,7 +208,7 @@ if [ "$mode" = "tiered" ] && [ -f "$broad/exit" ]; then
   elif { [ "$bcode" = "0" ] || [ "$bcode" = "3" ]; } && valid "$bhead"; then
     # That run covered everything up to the HEAD it started at.
     echo "$bhead" > "$dir/broad-base"
-    bbase=$bhead
+    since broad-base; bbase=$since
   fi
 fi
 
