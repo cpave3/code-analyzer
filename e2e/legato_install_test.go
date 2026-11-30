@@ -275,3 +275,32 @@ func TestLegatoManifest(t *testing.T) {
 		t.Errorf("found %d commands in the generated settings.json", commands)
 	}
 }
+
+// Without a HOOK.yaml of CodeEval's, a script in the folder is the user's.
+func TestLegatoHookKeepsAScriptItDidNotWrite(t *testing.T) {
+	_, bin := release(t)
+	home := t.TempDir()
+	dir := legatoFolder(home)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(dir, "stop-analyze.sh")
+	os.WriteFile(theirs, []byte("#!/bin/sh\necho mine\n"), 0o644)
+	for _, args := range [][]string{{"--copy"}, {"--copy", "--dry-run"}, {}, {"--dry-run"}} {
+		r := runBin(t, bin, home, append([]string{"hook", "install", "--tool", "legato"}, args...)...)
+		if r.code == 0 || !strings.Contains(r.stderr, "not written by codeeval") {
+			t.Errorf("install %v over the user's script: exit %d %s", args, r.code, r.stderr)
+		}
+		b, _ := os.ReadFile(theirs)
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || string(b) != "#!/bin/sh\necho mine\n" {
+			t.Fatalf("install %v changed the folder: %v %q", args, entries, b)
+		}
+	}
+	// An empty folder holds nothing to lose.
+	os.Remove(theirs)
+	for _, args := range [][]string{{}, {"--copy"}} {
+		if r := runBin(t, bin, home, append([]string{"hook", "install", "--tool", "legato"}, args...)...); r.code != 0 {
+			t.Errorf("install %v: %s", args, r.stderr)
+		}
+	}
+}

@@ -117,6 +117,11 @@ func installLegato(o Options) ([]Change, error) {
 			return nil, fmt.Errorf("%s is a link to %s, which holds no CodeEval hook; leaving it alone", o.Root, to)
 		}
 	}
+	if to == "" && !own {
+		if err := noLegatoFiles(o.Root); err != nil {
+			return nil, err
+		}
+	}
 	if o.Link != "" && to == o.Link {
 		return []Change{{Path: o.Root, Action: "unchanged"}}, nil
 	}
@@ -124,6 +129,18 @@ func installLegato(o Options) ([]Change, error) {
 		return linkLegato(o)
 	}
 	return copyLegato(o, to != "")
+}
+
+// noLegatoFiles refuses a folder without CodeEval's manifest that holds a
+// file of a name the install would replace.
+func noLegatoFiles(dir string) error {
+	for _, f := range legatoFiles {
+		path := filepath.Join(dir, f.name)
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("%s was not written by codeeval; leaving %s alone", path, dir)
+		}
+	}
+	return nil
 }
 
 func linkLegato(o Options) ([]Change, error) {
