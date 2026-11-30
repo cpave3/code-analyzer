@@ -1,6 +1,7 @@
 package judgement
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,13 +87,9 @@ func (r *run) tsResults(c *callable) [][]*sitter.Node {
 	if !c.tupleTyped() && !c.destructured() {
 		return nil
 	}
-	returned := []*sitter.Node{c.body} // an arrow function's expression
-	for _, ret := range returnsOf(c.file.g, c.body) {
-		returned = append(returned, ret.NamedChild(0))
-	}
 	index := map[string]int{}
 	var out [][]*sitter.Node
-	for _, n := range returned {
+	for _, n := range tsReturned(c) {
 		for _, f := range tsFields(unwrap(n), c.file.src) {
 			if isErr(f.key) {
 				continue
@@ -105,6 +102,16 @@ func (r *run) tsResults(c *callable) [][]*sitter.Node {
 			}
 			out[i] = append(out[i], f.value)
 		}
+	}
+	return out
+}
+
+// tsReturned are the expressions a callable returns: its returns', and an arrow
+// function's body.
+func tsReturned(c *callable) []*sitter.Node {
+	out := []*sitter.Node{c.body}
+	for _, ret := range returnsOf(c.file.g, c.body) {
+		out = append(out, ret.NamedChild(0))
 	}
 	return out
 }
@@ -134,17 +141,15 @@ func tsFields(n *sitter.Node, src []byte) []tsField {
 	return out
 }
 
-// tupleTyped: the return type is a tuple, or what is returned is `as const`.
+// tupleTyped: the return type is a tuple, or an array is returned `as const`
+// (an object `as const` is a record).
 func (c *callable) tupleTyped() bool {
 	if isTupleType(c.fn.ChildByFieldName("return_type"), c.file.src) {
 		return true
 	}
-	for _, ret := range returnsOf(c.file.g, c.body) {
-		if v := ret.NamedChild(0); v != nil && v.Kind() == "as_expression" && strings.HasSuffix(v.Utf8Text(c.file.src), "as const") {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(tsReturned(c), func(v *sitter.Node) bool {
+		return v != nil && v.Kind() == "as_expression" && unwrap(v).Kind() == "array" && strings.HasSuffix(v.Utf8Text(c.file.src), "as const")
+	})
 }
 
 // isTupleType: [A, B], also when readonly, Readonly<> or promised.

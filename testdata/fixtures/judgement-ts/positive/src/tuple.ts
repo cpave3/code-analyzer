@@ -13,7 +13,7 @@ export function start(launch: Launch, env: string[]): string {
 export async function later(launch: Launch, env: string[]): Promise<string> {
   const pair = await awaited(launch.off, env.join(""));
   const inferred = literal(launch.off, env.join(""));
-  return pair[0] + inferred[1];
+  return pair[0] + inferred[1] + arrow(launch.off, env.join(""))[0];
 }
 
 function fixed(a: string, b: string): readonly [string, string] {
@@ -23,6 +23,8 @@ function fixed(a: string, b: string): readonly [string, string] {
 async function awaited(a: string, b: string): Promise<[string, string]> {
   return [a.trim(), b.toLowerCase()];
 }
+
+const arrow = (a: string, b: string) => [a.trim(), b.toLowerCase()] as const;
 
 function literal(a: string, b: string) {
   return [a.trim(), b.toLowerCase()] as const;

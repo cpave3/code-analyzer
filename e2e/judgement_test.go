@@ -62,7 +62,7 @@ func TestJudgementThinWrapper(t *testing.T) {
 	}
 	c, _ = judged(t, "judgement-ts", "positive")
 	wantSignals(t, "typescript", signals(c, "thin-wrapper"), "trimmed thin-wrapper", "Store.key thin-wrapper", "tail thin-wrapper",
-		"fixed thin-wrapper", "awaited thin-wrapper", "literal thin-wrapper")
+		"fixed thin-wrapper", "awaited thin-wrapper", "literal thin-wrapper", "arrow thin-wrapper")
 	for _, sc := range []string{"judgement-go", "judgement-ts"} {
 		c, _ = judged(t, sc, "near-miss")
 		wantSignals(t, sc+" near miss", signals(c, "thin-wrapper"))
@@ -75,7 +75,7 @@ func TestJudgementUnrelatedTuple(t *testing.T) {
 	wantSignals(t, "go", signals(c, "unrelated-tuple"), "extras unrelated-tuple", "guarded unrelated-tuple")
 	c, _ = judged(t, "judgement-ts", "positive")
 	wantSignals(t, "typescript", signals(c, "unrelated-tuple"), "extras unrelated-tuple", "tail unrelated-tuple",
-		"fixed unrelated-tuple", "awaited unrelated-tuple", "literal unrelated-tuple")
+		"fixed unrelated-tuple", "awaited unrelated-tuple", "literal unrelated-tuple", "arrow unrelated-tuple")
 	for _, sc := range []string{"judgement-go", "judgement-ts"} {
 		c, _ = judged(t, sc, "near-miss")
 		wantSignals(t, sc+" near miss", signals(c, "unrelated-tuple"))

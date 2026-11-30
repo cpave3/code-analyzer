@@ -6,7 +6,7 @@ export interface Launch {
 export function start(launch: Launch, env: string[]): string {
   const { on, off } = partition(env, launch.engram);
   const [width, height] = size(launch.off);
-  return `${on}${off}${width}${height}${list(launch, env)}${JSON.stringify(record(launch, env))}`;
+  return `${on}${off}${width}${height}${list(launch, env)}${JSON.stringify(record(launch, env))}${JSON.stringify([frozen("a", "b"), frozen("c", "d")])}`;
 }
 
 // both values come from the one loop
@@ -37,6 +37,11 @@ function list(launch: Launch, env: string[]): string[] {
   const second = env.join(":");
   const all = [first, second];
   return all;
+}
+
+// a readonly record, passed on whole: not a tuple
+function frozen(a: string, b: string) {
+  return { name: a.trim(), path: b.toLowerCase() } as const;
 }
 
 // one record, passed on whole
