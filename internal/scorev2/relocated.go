@@ -3,6 +3,7 @@ package scorev2
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/cameron/code-evaluator/internal/judgement"
@@ -27,51 +28,51 @@ type Relocation struct {
 // drop is mostly relocated code. Neither changes the debt or the verdict.
 func (r *CheckReport) AddJudgement(s *judgement.Section) {
 	r.Judgement = s
-	rel := &Relocation{}
 	moved := map[*model.Symbol][]judgement.Move{}
-	var from []*model.Symbol
 	for _, m := range s.Moves {
-		if moved[m.From] == nil {
-			from = append(from, m.From)
-		}
 		moved[m.From] = append(moved[m.From], m)
 	}
-	for _, t := range from {
-		if p := r.relocated(t, moved[t]); p > 0 {
+	rel := &Relocation{}
+	for _, moves := range moved {
+		if p := r.relocated(moves); p > 0 {
 			rel.Points += p
-			for _, m := range moved[t] {
+			for _, m := range moves {
 				rel.Into = append(rel.Into, m.Helper.DisplayName())
 			}
 		}
 	}
+	slices.Sort(rel.Into)
 	net := r2(r.ScopeDebtAfter - r.ScopeDebtBefore)
-	rel.Points, rel.Drop = r2(rel.Points), -net
-	if net >= 0 {
-		rel.Drop = 0
-		for _, f := range r.Improved {
-			if f.Kind == KindComplexity || f.Kind == KindNesting {
-				rel.Drop -= f.DebtDelta
-			}
-		}
-		rel.Drop = r2(rel.Drop)
-	}
-	rel.Points = min(rel.Points, rel.Drop)
-	if rel.Points <= 0 || 2*rel.Points < rel.Drop {
-		return // not most of the drop
-	}
+	rel.Drop = max(-net, 0)
 	what := fmt.Sprintf("debt down %g", rel.Drop)
 	if net >= 0 {
+		rel.Drop = r.takenOff()
 		what = fmt.Sprintf("debt %+g, after %g taken off existing code", net, rel.Drop)
+	}
+	rel.Points = r2(min(rel.Points, rel.Drop))
+	if rel.Points <= 0 || 2*rel.Points < rel.Drop {
+		return // not most of the drop
 	}
 	rel.Note = fmt.Sprintf("%s, of which ~%g is relocated code (%s): the logic moved, it did not shrink", what, rel.Points, strings.Join(rel.Into, ", "))
 	r.Relocated = rel
 }
 
+// takenOff is the complexity and nesting debt existing callables lost.
+func (r *CheckReport) takenOff() float64 {
+	sum := 0.0
+	for _, f := range r.Improved {
+		if f.Kind == KindComplexity || f.Kind == KindNesting {
+			sum -= f.DebtDelta
+		}
+	}
+	return r2(sum)
+}
+
 // relocated estimates how much of a callable's debt drop is code that moved
 // out of it: what its debt would be with that code inlined again, capped at
 // what it was, less its debt now and the moved code's own.
-func (r *CheckReport) relocated(t *model.Symbol, moves []judgement.Move) float64 {
-	b := moves[0].Origin
+func (r *CheckReport) relocated(moves []judgement.Move) float64 {
+	b, t := moves[0].Origin, moves[0].From
 	cc, nest := t.Metrics.Cyclomatic, t.Metrics.MaxNesting
 	own := r.debtOf(t.Metrics.Cyclomatic, t.Metrics.MaxNesting)
 	for _, m := range moves {

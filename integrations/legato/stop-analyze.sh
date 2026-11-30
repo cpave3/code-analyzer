@@ -117,7 +117,7 @@ report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# Requires judgement/} !skip
 # ask ITEMS: the request, and (in asked) the IDs that fit in it.
 ask() {
   local line n=0
-  asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code, or \`judgement.accept\` in the codeeval config, keeps it for good."$'\n'
+  asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n + ${#line})); [ "$n" -gt 3500 ] && break

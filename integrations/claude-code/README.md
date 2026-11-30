@@ -76,7 +76,7 @@ checked too:
   result passes or has been shown, so commits made while a broad run is in
   flight are covered by the next one. `CODEEVAL_BASE` overrides both.
 - **Per session:** state lives in `.git/codeeval/<session_id>/`
-  (`session-base`, `checked-base`, `broad-base`, `hook-state{,.blocks}`, `broad/`), so
+  (`session-base`, `checked-base`, `broad-base`, `hook-state{,.blocks}`, `judged`, `broad/`), so
   another Claude session starting in the same checkout leaves this one's
   base, block budget and background check alone. A resume or compact keeps
   the base. Session folders are never pruned; each holds a few small files.
@@ -120,6 +120,12 @@ checked too:
   with `--config` (or sets `CODEEVAL_CONFIG`). The config file needs only the
   keys it changes:
   `{"configVersion": 1, "complexity": {"hotspotCyclomatic": 15}}`.
+- **Code that requires judgement:** a stop that passes hands each new item
+  ([what they are](../../README.md#requires-judgement)) to Claude once, as
+  `additionalContext` (exit 0, no decision), and asks it to keep it with a
+  one-line reason or undo or redo it. It spends no block. A stop that blocks
+  for something else lists the items too. None are offered once the pull
+  request is approved.
 - **Escape hatches:** these keep the hook from trapping an agent in a fixing
   loop or forcing it to "fix" a false positive.
   - It blocks at most once per turn.

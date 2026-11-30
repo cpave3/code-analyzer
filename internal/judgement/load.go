@@ -1,6 +1,8 @@
 package judgement
 
 import (
+	"cmp"
+
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/cameron/code-evaluator/internal/change"
@@ -48,32 +50,31 @@ type run struct {
 
 func load(in Input) *run {
 	r := &run{in: in, base: map[*model.Symbol]*callable{}, files: map[*index.Snapshot]map[string]*file{}}
-	// A callable that took over an old one's body is a rename only when the
-	// old name is gone.
-	kept := map[*model.Symbol]bool{}
+	kept := keptNames(in.Change)
 	for _, sc := range in.Change.Symbols {
-		if sc.Base != nil && sc.Target != nil && sc.Status != change.SymRenamed {
-			kept[sc.Base] = true
-		}
-	}
-	for _, sc := range in.Change.Symbols {
-		if sc.Target == nil || sc.Status == change.SymFormatting {
-			continue
-		}
 		c := r.callable(in.Target, sc.Target)
-		if c == nil {
+		if c == nil || sc.Status == change.SymFormatting {
 			continue
 		}
-		c.before = in.Renamed[sc.Target.Key]
-		if c.before == nil {
-			c.before = sc.Base
-		}
+		c.before = cmp.Or(in.Renamed[sc.Target.Key], sc.Base)
 		r.changed = append(r.changed, c)
 		if sc.Base == nil && (c.before == nil || kept[c.before]) {
 			r.fresh = append(r.fresh, c)
 		}
 	}
 	return r
+}
+
+// keptNames are the base symbols still there under their old name. A callable
+// that took over the body of one of them is new, not renamed.
+func keptNames(cs *change.Set) map[*model.Symbol]bool {
+	out := map[*model.Symbol]bool{}
+	for _, sc := range cs.Symbols {
+		if sc.Base != nil && sc.Target != nil && sc.Status != change.SymRenamed {
+			out[sc.Base] = true
+		}
+	}
+	return out
 }
 
 func (r *run) close() {
@@ -120,7 +121,7 @@ func parse(snap *index.Snapshot, path string) *file {
 
 // callable finds a symbol's syntax (nil when it has none that can be read).
 func (r *run) callable(snap *index.Snapshot, s *model.Symbol) *callable {
-	if !s.Callable() || s.InErrorRegion {
+	if s == nil || !s.Callable() || s.InErrorRegion {
 		return nil
 	}
 	f := r.file(snap, s.File)
@@ -132,11 +133,8 @@ func (r *run) callable(snap *index.Snapshot, s *model.Symbol) *callable {
 		if c.body != nil || sitterutil.EndLine(n) < s.StartLine || sitterutil.Line(n) > s.EndLine {
 			return false
 		}
-		name := n.ChildByFieldName("name")
-		if f.g.declarations[n.Kind()] && sitterutil.Line(n) >= s.StartLine && name != nil && name.Utf8Text(f.src) == s.Name {
-			if fn := f.g.function(n); fn != nil {
-				c.fn, c.body = fn, fn.ChildByFieldName("body")
-			}
+		if fn := f.declared(n, s); fn != nil {
+			c.fn, c.body = fn, fn.ChildByFieldName("body")
 		}
 		return true
 	})
@@ -145,6 +143,17 @@ func (r *run) callable(snap *index.Snapshot, s *model.Symbol) *callable {
 	}
 	c.calls = f.g.callsIn(c.body, f.src, 0)
 	return c
+}
+
+// declared is the function a node declares, when it declares s.
+func (f *file) declared(n *sitter.Node, s *model.Symbol) *sitter.Node {
+	if !f.g.declarations[n.Kind()] || sitterutil.Line(n) < s.StartLine {
+		return nil
+	}
+	if name := n.ChildByFieldName("name"); name == nil || name.Utf8Text(f.src) != s.Name {
+		return nil
+	}
+	return f.g.function(n)
 }
 
 // baseCallable is a base symbol's syntax.

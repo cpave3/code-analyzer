@@ -1,6 +1,7 @@
 package judgement
 
 import (
+	"strconv"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -9,7 +10,7 @@ import (
 )
 
 // resultNodes lists, for each value a callable returns (errors left out), the
-// expressions it is returned as; nil when it does not return several values.
+// expressions it is returned as.
 func (r *run) resultNodes(c *callable) [][]*sitter.Node {
 	if c.file.g == goGrammar {
 		return goResults(c)
@@ -29,102 +30,105 @@ func returnsOf(g *grammar, body *sitter.Node) []*sitter.Node {
 	return out
 }
 
-func goResults(c *callable) [][]*sitter.Node {
-	list := c.fn.ChildByFieldName("result")
-	if list == nil || list.Kind() != "parameter_list" {
-		return nil
-	}
-	src := c.file.src
-	type result struct {
-		name *sitter.Node
-		typ  string
-	}
-	var rs []result
-	for _, p := range named(list) {
-		typ := ""
-		if t := p.ChildByFieldName("type"); t != nil {
-			typ = t.Utf8Text(src)
+// goResult is a declared result: its name (nil for none) and type.
+type goResult struct {
+	name *sitter.Node
+	typ  string
+}
+
+func goDeclared(c *callable) []goResult {
+	var out []goResult
+	for _, p := range named(c.fn.ChildByFieldName("result")) {
+		typ := p.ChildByFieldName("type")
+		if typ == nil {
+			return nil // a single, unnamed type
 		}
 		names := fieldNodes(p, "name")
 		if len(names) == 0 {
 			names = []*sitter.Node{nil}
 		}
 		for _, n := range names {
-			rs = append(rs, result{n, typ})
+			out = append(out, goResult{n, typ.Utf8Text(c.file.src)})
 		}
 	}
-	out := make([][]*sitter.Node, len(rs))
+	return out
+}
+
+func goResults(c *callable) [][]*sitter.Node {
+	var values [][]*sitter.Node // per return
 	for _, ret := range returnsOf(c.file.g, c.body) {
-		var values []*sitter.Node
-		if list := ret.NamedChild(0); list != nil {
-			values = named(list)
+		values = append(values, named(ret.NamedChild(0)))
+	}
+	var out [][]*sitter.Node
+	for i, r := range goDeclared(c) {
+		if r.typ == "error" {
+			continue
 		}
-		for i := range rs {
+		var nodes []*sitter.Node
+		for _, vs := range values {
 			switch {
-			case len(values) == len(rs):
-				out[i] = append(out[i], values[i])
-			case len(values) == 1:
-				out[i] = append(out[i], values[0]) // return f(): one call gives all
-			case rs[i].name != nil:
-				out[i] = append(out[i], rs[i].name)
+			case i < len(vs):
+				nodes = append(nodes, vs[i])
+			case len(vs) == 1: // return f(): one call gives every value
+				nodes = append(nodes, vs[0])
+			case r.name != nil: // a bare return
+				nodes = append(nodes, r.name)
 			}
 		}
+		out = append(out, nodes)
 	}
-	var kept [][]*sitter.Node
-	for i, nodes := range out {
-		if rs[i].typ != "error" {
-			kept = append(kept, nodes)
-		}
-	}
-	if len(kept) < 2 {
-		return nil
-	}
-	return kept
+	return out
 }
 
 // tsResults reads a returned array or object literal as several values when
 // it is typed as a tuple, or taken apart by a destructuring call in its file.
 func (r *run) tsResults(c *callable) [][]*sitter.Node {
-	var literals []*sitter.Node
-	if c.body.Kind() != "statement_block" {
-		literals = append(literals, unwrap(c.body))
-	}
-	for _, ret := range returnsOf(c.file.g, c.body) {
-		literals = append(literals, unwrap(ret.NamedChild(0)))
-	}
-	byKey := map[string][]*sitter.Node{}
-	var keys []string
-	add := func(key string, n *sitter.Node) {
-		if byKey[key] == nil {
-			keys = append(keys, key)
-		}
-		byKey[key] = append(byKey[key], n)
-	}
-	for _, l := range literals {
-		switch {
-		case l == nil:
-		case l.Kind() == "array":
-			for i, e := range named(l) {
-				add(string(rune('0'+i)), e)
-			}
-		case l.Kind() == "object":
-			for _, p := range named(l) {
-				switch p.Kind() {
-				case "pair":
-					add(p.ChildByFieldName("key").Utf8Text(c.file.src), p.ChildByFieldName("value"))
-				case "shorthand_property_identifier":
-					add(p.Utf8Text(c.file.src), p)
-				}
-			}
-		}
-	}
-	if len(keys) < 2 || !c.tupleTyped() && !c.destructured() {
+	if !c.tupleTyped() && !c.destructured() {
 		return nil
 	}
+	returned := []*sitter.Node{c.body} // an arrow function's expression
+	for _, ret := range returnsOf(c.file.g, c.body) {
+		returned = append(returned, ret.NamedChild(0))
+	}
+	index := map[string]int{}
 	var out [][]*sitter.Node
-	for _, k := range keys {
-		if !isErr(k) {
-			out = append(out, byKey[k])
+	for _, n := range returned {
+		for _, f := range tsFields(unwrap(n), c.file.src) {
+			if isErr(f.key) {
+				continue
+			}
+			i, ok := index[f.key]
+			if !ok {
+				i = len(out)
+				index[f.key] = i
+				out = append(out, nil)
+			}
+			out[i] = append(out[i], f.value)
+		}
+	}
+	return out
+}
+
+type tsField struct {
+	key   string
+	value *sitter.Node
+}
+
+// tsFields are the elements of an array literal or the properties of an
+// object literal (none for anything else).
+func tsFields(n *sitter.Node, src []byte) []tsField {
+	if n == nil || n.Kind() != "array" && n.Kind() != "object" {
+		return nil
+	}
+	var out []tsField
+	for i, e := range named(n) {
+		switch {
+		case n.Kind() == "array":
+			out = append(out, tsField{strconv.Itoa(i), e})
+		case e.Kind() == "pair":
+			out = append(out, tsField{e.ChildByFieldName("key").Utf8Text(src), e.ChildByFieldName("value")})
+		case e.Kind() == "shorthand_property_identifier":
+			out = append(out, tsField{e.Utf8Text(src), e})
 		}
 	}
 	return out

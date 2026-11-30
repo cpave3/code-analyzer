@@ -54,8 +54,6 @@ type grammar struct {
 
 var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}
 
-func grammarIDs() []string { return []string{"go", "typescript"} }
-
 // callee is the name a call uses, and whether it is a member (x.name).
 func (g *grammar) callee(call *sitter.Node, src []byte) (name string, member bool) {
 	fn := call.ChildByFieldName("function")
@@ -305,7 +303,10 @@ func tsAssignment(n *sitter.Node) ([]*sitter.Node, [][]*sitter.Node, bool) {
 		return []*sitter.Node{left}, [][]*sitter.Node{source}, true
 	case "for_in_statement":
 		left := n.ChildByFieldName("left")
-		return []*sitter.Node{left}, [][]*sitter.Node{{n.ChildByFieldName("right")}}, left != nil
+		if left == nil {
+			return nil, nil, false
+		}
+		return []*sitter.Node{left}, [][]*sitter.Node{{n.ChildByFieldName("right")}}, true
 	}
 	return nil, nil, false
 }
@@ -357,18 +358,22 @@ func tsLoop(n *sitter.Node, src []byte) (loop, bool) {
 		}
 		return l, l.collection != nil && l.body != nil
 	case "call_expression":
-		fn, args := n.ChildByFieldName("function"), n.ChildByFieldName("arguments")
-		if fn == nil || fn.Kind() != "member_expression" || !tsLoopCalls[fn.ChildByFieldName("property").Utf8Text(src)] || len(named(args)) == 0 {
-			return loop{}, false
-		}
-		each := named(args)[0]
-		l := loop{node: n, collection: fn.ChildByFieldName("object"), body: each}
-		for _, p := range []string{"parameter", "parameters"} {
-			if v := each.ChildByFieldName(p); v != nil {
-				l.variable = strings.Trim(v.Utf8Text(src), "()")
-			}
-		}
-		return l, true
+		return tsLoopCall(n, src)
 	}
 	return loop{}, false
+}
+
+// tsLoopCall is a call that runs a callback per element: checks.find(...).
+func tsLoopCall(n *sitter.Node, src []byte) (loop, bool) {
+	fn, args := n.ChildByFieldName("function"), named(n.ChildByFieldName("arguments"))
+	if fn == nil || fn.Kind() != "member_expression" || len(args) == 0 || !tsLoopCalls[fn.ChildByFieldName("property").Utf8Text(src)] {
+		return loop{}, false
+	}
+	l := loop{node: n, collection: fn.ChildByFieldName("object"), body: args[0]}
+	for _, p := range []string{"parameter", "parameters"} {
+		if v := args[0].ChildByFieldName(p); v != nil {
+			l.variable = strings.Trim(v.Utf8Text(src), "()")
+		}
+	}
+	return l, true
 }

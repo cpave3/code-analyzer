@@ -97,12 +97,9 @@ type flow struct {
 }
 
 // returned is what each value a callable returns is computed from, errors
-// left out (nil when it does not return several).
+// left out.
 func (r *run) returned(c *callable) []inputs {
 	results := r.resultNodes(c)
-	if results == nil {
-		return nil
-	}
 	fl := &flow{c: c, params: c.file.g.params(c.fn, c.file.src), locals: map[string]inputs{}, uses: map[string]inputs{}}
 	fl.walk(c.body, nil)
 	out := make([]inputs, len(results))

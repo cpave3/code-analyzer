@@ -2,6 +2,7 @@ package judgement
 
 import (
 	"fmt"
+	"maps"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
@@ -79,24 +80,20 @@ func (c *callable) loops() []loop {
 // literalOf is the only value a local is ever assigned (nil when there are
 // several, or none).
 func (c *callable) literalOf(name string) *sitter.Node {
-	var value *sitter.Node
-	n := 0
+	var values []*sitter.Node
 	sitterutil.Walk(c.body, func(node *sitter.Node) bool {
-		targets, sources, ok := c.file.g.assignment(node)
+		targets, sources, _ := c.file.g.assignment(node)
 		for i, t := range targets {
-			if ok && t.Utf8Text(c.file.src) == name {
-				n++
-				if len(sources) == len(targets) && len(sources[i]) == 1 {
-					value = sources[i][0]
-				}
+			if t.Utf8Text(c.file.src) == name && i < len(sources) {
+				values = append(values, sources[i][0])
 			}
 		}
 		return true
 	})
-	if n != 1 {
+	if len(values) != 1 {
 		return nil
 	}
-	return value
+	return values[0]
 }
 
 // checks are the words of each check a loop's collection holds: nil unless
@@ -127,23 +124,19 @@ func words(g *grammar, n *sitter.Node, src []byte) map[string]bool {
 	return out
 }
 
-// distinct drops the words every check has (a shared argument, field names),
-// which say nothing about which check it is.
+// distinct keeps the words only one check has: shared ones (an argument, field
+// names) say nothing about which check it is.
 func distinct(checks []map[string]bool) []map[string]bool {
+	uses := map[string]int{}
+	for _, check := range checks {
+		for w := range check {
+			uses[w]++
+		}
+	}
 	out := make([]map[string]bool, len(checks))
 	for i, check := range checks {
-		out[i] = map[string]bool{}
-		for w := range check {
-			n := 0
-			for _, other := range checks {
-				if other[w] {
-					n++
-				}
-			}
-			if n == 1 {
-				out[i][w] = true
-			}
-		}
+		out[i] = maps.Clone(check)
+		maps.DeleteFunc(out[i], func(w string, _ bool) bool { return uses[w] > 1 })
 	}
 	return out
 }

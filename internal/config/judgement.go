@@ -29,13 +29,16 @@ type Judgement struct {
 	Accept []AcceptedPattern `json:"accept,omitempty"`
 }
 
-// ThinWrapper: the most statements a thin wrapper has.
+// ThinWrapper: the most statements and tokens a thin wrapper's body has.
 type ThinWrapper struct {
 	MaxStatements int `json:"maxStatements,omitempty"`
+	MaxTokens     int `json:"maxTokens,omitempty"`
 }
 
-// Limit is MaxStatements or its default.
-func (t ThinWrapper) Limit() int { return cmp.Or(t.MaxStatements, 2) }
+// Tiny reports whether a body is small enough.
+func (t ThinWrapper) Tiny(statements, tokens int) bool {
+	return statements <= cmp.Or(t.MaxStatements, 2) && tokens <= cmp.Or(t.MaxTokens, 50)
+}
 
 // UnrelatedTuple: the fewest values, errors aside, a tuple has.
 type UnrelatedTuple struct {
@@ -60,10 +63,11 @@ type MovedCode struct {
 	MinTokens  int     `json:"minTokens,omitempty"`
 }
 
-// Limits are the similarity and the smallest body, or their defaults.
-func (m MovedCode) Limits() (similarity float64, minTokens int) {
-	return cmp.Or(m.Similarity, 0.8), cmp.Or(m.MinTokens, 20)
-}
+// Threshold is Similarity or its default.
+func (m MovedCode) Threshold() float64 { return cmp.Or(m.Similarity, 0.8) }
+
+// Smallest is MinTokens or its default.
+func (m MovedCode) Smallest() int { return cmp.Or(m.MinTokens, 20) }
 
 // AcceptedPattern is judgement code to keep: a detector (empty = every one),
 // in paths and symbols matching the globs (empty = any), and why.
@@ -86,28 +90,33 @@ func (j Judgement) validate() error {
 		}
 	}
 	for _, a := range j.Accept {
-		if a.Detector != "" && !slices.Contains(judgeDetectors, a.Detector) {
-			return fmt.Errorf("judgement: unknown detector %q in accept (have %v)", a.Detector, judgeDetectors)
-		}
-		if a.Path == "" && a.Symbol == "" {
-			return fmt.Errorf("judgement: accept needs a path or a symbol (to turn a detector off, disable it)")
-		}
-		if a.Reason == "" {
-			return fmt.Errorf("judgement: accept %s%s needs a reason", a.Path, a.Symbol)
-		}
-		for _, g := range []string{a.Path, a.Symbol} {
-			if _, err := compile(g); err != nil {
-				return fmt.Errorf("judgement: bad glob %q: %w", g, err)
-			}
+		if err := a.validate(); err != nil {
+			return fmt.Errorf("judgement: accept %s %s: %w", a.Path, a.Symbol, err)
 		}
 	}
-	for _, t := range []int{j.ThinWrapper.MaxStatements, j.UnrelatedTuple.MinResults, j.LiteralCheckLoop.MinChecks, j.MovedCode.MinTokens} {
-		if t < 0 {
-			return fmt.Errorf("judgement: a threshold must not be negative")
-		}
+	if slices.Min([]int{j.ThinWrapper.MaxStatements, j.ThinWrapper.MaxTokens, j.UnrelatedTuple.MinResults, j.LiteralCheckLoop.MinChecks, j.MovedCode.MinTokens}) < 0 {
+		return fmt.Errorf("judgement: a threshold must not be negative")
 	}
 	if s := j.MovedCode.Similarity; s < 0 || s > 1 {
 		return fmt.Errorf("judgement: movedCode.similarity must be between 0 and 1")
+	}
+	return nil
+}
+
+func (a AcceptedPattern) validate() error {
+	if a.Detector != "" && !slices.Contains(judgeDetectors, a.Detector) {
+		return fmt.Errorf("unknown detector %q (have %v)", a.Detector, judgeDetectors)
+	}
+	if a.Path == "" && a.Symbol == "" {
+		return fmt.Errorf("needs a path or a symbol (to turn a detector off, disable it)")
+	}
+	if a.Reason == "" {
+		return fmt.Errorf("needs a reason")
+	}
+	for _, g := range []string{a.Path, a.Symbol} {
+		if _, err := compile(g); err != nil {
+			return fmt.Errorf("bad glob %q: %w", g, err)
+		}
 	}
 	return nil
 }

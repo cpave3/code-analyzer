@@ -14,7 +14,6 @@ import (
 // moves code. One that left a single statement behind is a rename that kept
 // the old name.
 func movedCode(r *run, cfg config.Judgement) []found {
-	similarity, minTokens := cfg.MovedCode.Limits()
 	var out []found
 	for _, c := range r.fresh {
 		body := inner(tokens(c.file.g, c.body, c.file.src))
@@ -22,13 +21,13 @@ func movedCode(r *run, cfg config.Judgement) []found {
 		for _, s := range r.sites(c) {
 			callers[s.caller] = true
 		}
-		if len(callers) != 1 || len(body) < minTokens {
+		if len(callers) != 1 || len(body) < cfg.MovedCode.Smallest() {
 			continue
 		}
 		var from []ancestor
 		best := 0.0
 		for _, a := range r.ancestors(c) {
-			if sim := similar(body, deleted(a.base, a.target)); sim >= similarity {
+			if sim := similar(body, deleted(a.base, a.target)); sim >= cfg.MovedCode.Threshold() {
 				from = append(from, a)
 				best = max(best, sim)
 			}
@@ -97,33 +96,38 @@ func similar(body, from []token) float64 {
 	if n == 0 || m == 0 || n*m > maxCells {
 		return 0
 	}
-	type cell struct{ score, matches int32 }
 	prev, cur := make([]cell, m+1), make([]cell, m+1)
 	var best cell
-	for i := 1; i <= n; i++ {
-		for j := 1; j <= m; j++ {
-			c := prev[j-1]
-			if body[i-1].text == from[j-1].text {
-				c.score, c.matches = c.score+2, c.matches+1
-			} else {
-				c.score--
+	for i := range body {
+		for j := range from {
+			step := cell{-1, 0}
+			if body[i].text == from[j].text {
+				step = cell{2, 1}
 			}
-			for _, gap := range []cell{prev[j], cur[j-1]} {
-				if gap.score-1 > c.score {
-					c = cell{gap.score - 1, gap.matches}
-				}
-			}
-			if c.score <= 0 {
-				c = cell{}
-			}
-			cur[j] = c
-			if c.score > best.score {
-				best = c
-			}
+			cur[j+1] = better(prev[j].plus(step), better(prev[j+1].plus(cell{-1, 0}), cur[j].plus(cell{-1, 0})))
+			best = better(best, cur[j+1])
 		}
 		prev, cur = cur, prev
 	}
 	return float64(best.matches) / float64(n)
+}
+
+// cell is an alignment's score and how many tokens it matched.
+type cell struct{ score, matches int32 }
+
+// plus adds a step, starting again once the score is spent.
+func (c cell) plus(step cell) cell {
+	if c.score+step.score <= 0 {
+		return cell{}
+	}
+	return cell{c.score + step.score, c.matches + step.matches}
+}
+
+func better(a, b cell) cell {
+	if b.score > a.score {
+		return b
+	}
+	return a
 }
 
 // ancestor is a changed callable that calls a new one, directly or through
@@ -138,27 +142,23 @@ type ancestor struct {
 func (r *run) ancestors(c *callable) []ancestor {
 	var out []ancestor
 	seen := map[*callable]bool{c: true}
-	direct := true
-	for level := []*callable{c}; len(level) > 0; direct = false {
-		var next []*callable
-		for _, x := range level {
-			for _, s := range r.sites(x) {
-				if seen[s.caller] {
-					continue
-				}
-				seen[s.caller] = true
-				if b := r.predecessor(s.caller); b != nil {
-					a := ancestor{target: s.caller, base: b}
-					if direct {
-						a.depth = s.depth
-					}
-					out = append(out, a)
-				} else {
-					next = append(next, s.caller)
-				}
+	for queue := []*callable{c}; len(queue) > 0; queue = queue[1:] {
+		for _, s := range r.sites(queue[0]) {
+			if seen[s.caller] {
+				continue
 			}
+			seen[s.caller] = true
+			b := r.predecessor(s.caller)
+			if b == nil {
+				queue = append(queue, s.caller)
+				continue
+			}
+			a := ancestor{target: s.caller, base: b}
+			if queue[0] == c {
+				a.depth = s.depth
+			}
+			out = append(out, a)
 		}
-		level = next
 	}
 	return out
 }
