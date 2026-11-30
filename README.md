@@ -281,22 +281,28 @@ codeeval hook install --tool legato [--dir DIR] [--copy] [--bin PATH] [--dry-run
 codeeval hook uninstall --tool legato [--dir DIR]
 ```
 
-- **Install:** makes `~/.legato/managed-hooks/codeeval` a link to the
-  `legato-hook/` folder of the release the command runs from, through the
-  `current` link beside the release when there is one, so moving `current`
-  upgrades the hook. Outside a release (a checkout's build), or with `--copy`
-  or `--bin`, it writes the files (`HOOK.yaml` and `stop-analyze.sh`) instead;
-  install again after an upgrade. A hook folder CodeEval did not write is
-  left alone.
+- **Install:** writes the hook's files (`HOOK.yaml` and `stop-analyze.sh`) to
+  `~/.legato/managed-hooks/codeeval`; install again after an upgrade. For a
+  release that `~/.local/share/codeeval/current` leads to, it makes that
+  folder a link to the release's `legato-hook/` instead, so moving `current`
+  upgrades the hook (`--copy` writes the files there too). A hook folder
+  CodeEval did not write is left alone.
 - **`--dir`:** CodeEval cannot read Legato's `managed_hooks.dir`. When that
   folder has moved, pass `--dir <folder>/codeeval`. Legato wants the folder
   (or link) named `codeeval`.
-- **The resource:** Legato must have a
-  [resource](https://github.com/cpave3/legato/blob/main/site/src/content/docs/agent-tools/managed-hooks.md#resources)
-  named `codeeval`: the binary, or a folder holding it. Rename the one for
-  the pinned CodeEval to that. Without it Legato leaves the hook off.
-  `CODEEVAL_BIN`, then `PATH`, are tried only if the resource holds no binary;
-  `--bin` sets `CODEEVAL_BIN`.
+- **The binary:** `HOOK.yaml` declares it in `requires.paths`, and Legato
+  mounts that path read-only for the hook only. No Legato resource is needed.
+  The path is the release's `current` link, else the folder of the binary
+  that ran the install, else the binary itself when it is not named
+  `codeeval`; `--bin` requires the binary given. The script looks in
+  `LEGATO_HOOK_PATH_CODEEVAL`, then `LEGATO_HOOK_RESOURCE_CODEEVAL`, then
+  `CODEEVAL_BIN`, then `PATH`.
+- **Which Legato:** one with `requires.paths` (LEG-730). An older one lists
+  the hook as invalid and leaves it off, so **upgrade Legato first, then
+  install the hook**. To keep an older Legato, copy the files (`--copy`) and
+  replace `requires` in `HOOK.yaml` with `resources: [codeeval]`, a resource
+  you define in Legato. The shipped file does not have both: a Legato with
+  `requires.paths` turns a hook off when a resource it names is not defined.
 - **What it checks:** `codeeval analyze --checks quick` on the working tree:
   v2 debt and the single-file defect rules, on changed files. It blocks on an
   introduced gate defect or a debt rise of more than `CODEEVAL_DEBT_BUDGET`
@@ -328,8 +334,8 @@ Both keep the fingerprint rule (the same failure never blocks twice) and
 `CODEEVAL_PATHS`, `CODEEVAL_DEBT_FAIL_ON` and `CODEEVAL_DEFECTS_FAIL_ON`.
 
 **Releases:** `scripts/release.sh [DIR]` (`task release`) builds a release
-folder: the binary, its README and skill, and `legato-hook/`, written by that
-binary's `hook install --tool legato --copy`.
+folder: the binary, its README and skill, and `legato-hook/`, whose `HOOK.yaml`
+requires `~/.local/share/codeeval/current`.
 
 ## Debt graph view (POC)
 

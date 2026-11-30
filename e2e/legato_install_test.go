@@ -86,11 +86,10 @@ func TestLegatoHookInstall(t *testing.T) {
 	}
 }
 
-// release is an installed release: scripts/release.sh's folder, reached
+// releaseIn installs a release in root: scripts/release.sh's folder, reached
 // through a `current` link as the operator's is.
-func release(t *testing.T) (root, bin string) {
+func releaseIn(t *testing.T, root string) (bin string) {
 	t.Helper()
-	root = t.TempDir()
 	script, _ := filepath.Abs(filepath.Join("..", "scripts", "release.sh"))
 	c := exec.Command("bash", script, filepath.Join(root, "abc123"))
 	c.Env = append(os.Environ(), "CODEEVAL_RELEASE_BIN="+binary)
@@ -100,7 +99,32 @@ func release(t *testing.T) (root, bin string) {
 	if err := os.Symlink("abc123", filepath.Join(root, "current")); err != nil {
 		t.Fatal(err)
 	}
-	return root, filepath.Join(root, "current", "codeeval")
+	return filepath.Join(root, "current", "codeeval")
+}
+
+// standardRoot is where releases go: what a release's HOOK.yaml requires.
+func standardRoot(home string) string {
+	return filepath.Join(home, ".local", "share", "codeeval")
+}
+
+// requiredPath is the one path of a manifest's requires, in the shape
+// Legato documents for requires.paths (LEG-730). A path with characters of
+// its own is a JSON string, which is YAML too.
+func requiredPath(t *testing.T, manifest string) string {
+	t.Helper()
+	b, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^requires:\n  paths:\n    - name: codeeval\n      path: (.+)\n[a-z]`).FindSubmatch(b)
+	if m == nil {
+		t.Fatalf("%s has no requires.paths:\n%s", manifest, b)
+	}
+	var path string
+	if json.Unmarshal(m[1], &path) != nil {
+		path = string(m[1])
+	}
+	return path
 }
 
 func runBin(t *testing.T, bin, home string, args ...string) run {
@@ -111,25 +135,95 @@ func runBin(t *testing.T, bin, home string, args ...string) run {
 	return runIn(t, home, args...)
 }
 
+// A release does not know where it will be installed: its manifest requires
+// the standard place, not the folder it was built in.
 func TestReleaseShipsTheLegatoHook(t *testing.T) {
-	root, _ := release(t)
-	home := t.TempDir()
+	root, home := t.TempDir(), t.TempDir()
+	releaseIn(t, root)
 	mustRun(t, home, "hook", "install", "--tool", "legato", "--copy")
-	for _, f := range []string{"HOOK.yaml", "stop-analyze.sh"} {
-		want, err := os.ReadFile(filepath.Join(legatoFolder(home), f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.ReadFile(filepath.Join(root, "abc123", "legato-hook", f))
-		if err != nil || !bytes.Equal(got, want) {
-			t.Errorf("the release's %s is not what the command writes (%v)", f, err)
-		}
+	want, err := os.ReadFile(filepath.Join(legatoFolder(home), "stop-analyze.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(root, "abc123", "legato-hook", "stop-analyze.sh")
+	got, err := os.ReadFile(script)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("the release's stop-analyze.sh is not what the command writes (%v)", err)
+	}
+	if fi, err := os.Stat(script); err != nil || fi.Mode().Perm()&0o111 != 0o111 {
+		t.Errorf("the release's stop-analyze.sh is not executable: %v", err)
+	}
+	if got := requiredPath(t, filepath.Join(root, "abc123", "legato-hook", "HOOK.yaml")); got != "~/.local/share/codeeval/current" {
+		t.Errorf("the release requires %s", got)
+	}
+}
+
+// The files an install writes require the install they came from.
+func TestLegatoHookRequiresTheInstall(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// install makes an install under root; its binary, and what the
+		// manifest should require.
+		install func(t *testing.T, root string) (bin, want string)
+		args    []string
+	}{
+		{"a checkout's build requires its folder", func(t *testing.T, root string) (string, string) {
+			return binary, filepath.Dir(binary)
+		}, nil},
+		{"a release requires its current link", func(t *testing.T, root string) (string, string) {
+			return releaseIn(t, root), filepath.Join(root, "current")
+		}, nil},
+		{"a release that is not current requires its own folder", func(t *testing.T, root string) (string, string) {
+			releaseIn(t, root)
+			os.Remove(filepath.Join(root, "current"))
+			return filepath.Join(root, "abc123", "codeeval"), filepath.Join(root, "abc123")
+		}, nil},
+		{"a binary of another name is required itself", func(t *testing.T, root string) (string, string) {
+			bin := filepath.Join(root, "codeeval-next")
+			if out, err := exec.Command("cp", binary, bin).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			return bin, bin
+		}, nil},
+		{"--bin is required itself", func(t *testing.T, root string) (string, string) {
+			return binary, binary
+		}, []string{"--bin", binary}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Characters YAML gives a meaning.
+			root := filepath.Join(t.TempDir(), "o'ne: #two")
+			if err := os.Mkdir(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			root, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin, want := c.install(t, root)
+			home := t.TempDir()
+			if r := runBin(t, bin, home, append([]string{"hook", "install", "--tool", "legato"}, c.args...)...); r.code != 0 {
+				t.Fatal(r.stderr)
+			} else if !strings.Contains(r.stdout, want) {
+				t.Errorf("the command does not say what the hook needs:\n%s", r.stdout)
+			}
+			if fi, err := os.Lstat(legatoFolder(home)); err != nil || !fi.IsDir() {
+				t.Fatalf("the files were not written: %v", err)
+			}
+			got := requiredPath(t, filepath.Join(legatoFolder(home), "HOOK.yaml"))
+			if got != want {
+				// The build's folder may be reached through a link.
+				if real, _ := filepath.EvalSymlinks(want); got != real {
+					t.Errorf("requires %s, want %s", got, want)
+				}
+			}
+		})
 	}
 }
 
 func TestLegatoHookLinksAnInstalledRelease(t *testing.T) {
-	root, bin := release(t)
 	home := t.TempDir()
+	root := standardRoot(home)
+	bin := releaseIn(t, root)
 	dir := legatoFolder(home)
 	install := func(args ...string) run {
 		t.Helper()
@@ -155,6 +249,9 @@ func TestLegatoHookLinksAnInstalledRelease(t *testing.T) {
 	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
 		t.Fatalf("--copy should replace the link with files: %v", err)
 	}
+	if got := requiredPath(t, filepath.Join(dir, "HOOK.yaml")); got != filepath.Join(root, "current") {
+		t.Errorf("--copy requires %s", got)
+	}
 	install()
 	if _, err := os.Readlink(dir); err != nil {
 		t.Errorf("installing again should replace CodeEval's own files with the link: %v", err)
@@ -171,8 +268,8 @@ func TestLegatoHookLinksAnInstalledRelease(t *testing.T) {
 }
 
 func TestLegatoHookLeavesOtherFilesAlone(t *testing.T) {
-	_, bin := release(t)
 	home := t.TempDir()
+	bin := releaseIn(t, standardRoot(home))
 	dir := legatoFolder(home)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -234,8 +331,10 @@ func TestLegatoManifest(t *testing.T) {
 	if got := field(`agent_tools: \[(.*?)\]`); got != "claude-code, chimera" {
 		t.Errorf("agent_tools %q", got)
 	}
-	if got := field(`resources: \[(.*?)\]`); got != "codeeval" {
-		t.Errorf("resources %q", got)
+	requiredPath(t, filepath.Join(legatoFolder(home), "HOOK.yaml"))
+	// Legato turns a hook off when a resource it names is not defined.
+	if regexp.MustCompile(`(?m)^resources:`).Match(b) {
+		t.Errorf("the manifest names a resource:\n%s", b)
 	}
 	if n, err := strconv.Atoi(field(`    timeout: (\d+)`)); err != nil || n <= 0 || n > 50 {
 		t.Errorf("stop timeout %d (%v), want at most 50", n, err)
@@ -278,8 +377,8 @@ func TestLegatoManifest(t *testing.T) {
 
 // Without a HOOK.yaml of CodeEval's, a script in the folder is the user's.
 func TestLegatoHookKeepsAScriptItDidNotWrite(t *testing.T) {
-	_, bin := release(t)
 	home := t.TempDir()
+	bin := releaseIn(t, standardRoot(home))
 	dir := legatoFolder(home)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

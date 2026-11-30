@@ -39,28 +39,46 @@ func LegatoDir() (string, error) {
 	return filepath.Join(home, ".legato", "managed-hooks", "codeeval"), nil
 }
 
-// ReleasedLegatoHook is the legato-hook folder of the release the running
-// binary belongs to, "" when it is in none (a checkout's build, say). A
-// `current` link to that release is kept in the path, so the folder follows
-// upgrades.
-func ReleasedLegatoHook() (string, error) {
+// legatoStandard is the path the embedded HOOK.yaml requires, which is also a
+// release's: a release cannot know where it will be installed.
+const legatoStandard = "~/.local/share/codeeval/current"
+
+// LegatoInstall is what a hook for the running binary requires: its release
+// (through a `current` link to it, so the hook follows upgrades), else the
+// binary's folder, else a binary of another name itself. link is the
+// release's legato-hook folder when linking that will do: its manifest
+// requires legatoStandard, so only when that leads to this release.
+func LegatoInstall() (path, link string, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
-		return "", err
+		return "", "", err
 	}
-	release := filepath.Dir(exe)
-	current := filepath.Join(filepath.Dir(release), "current")
-	if to, err := filepath.EvalSymlinks(current); err == nil && to == release {
-		release = current
+	if filepath.Base(exe) != "codeeval" {
+		return exe, "", nil
 	}
-	folder := filepath.Join(release, "legato-hook")
-	if own, err := ownLegatoFolder(folder); err != nil || !own {
-		return "", err
+	dir := filepath.Dir(exe)
+	if home, err := os.UserHomeDir(); err == nil {
+		standard := filepath.Join(home, strings.TrimPrefix(legatoStandard, "~"))
+		if leadsTo(standard, dir) {
+			folder := filepath.Join(standard, "legato-hook")
+			if own, err := ownLegatoFolder(folder); err != nil || !own {
+				return standard, "", err
+			}
+			return standard, folder, nil
+		}
 	}
-	return folder, nil
+	if current := filepath.Join(filepath.Dir(dir), "current"); leadsTo(current, dir) {
+		return current, "", nil
+	}
+	return dir, "", nil
+}
+
+func leadsTo(path, dir string) bool {
+	to, err := filepath.EvalSymlinks(path)
+	return err == nil && to == dir
 }
 
 // linkTarget is where a link leads, "" for anything else.
@@ -89,19 +107,36 @@ func ownLegatoFolder(dir string) (bool, error) {
 	return true, nil
 }
 
-// legatoContent is an embedded file as installed: the manifest's command
-// carries the pinned binary, when there is one.
+// legatoContent is an embedded file as installed: the manifest requires
+// o.Requires, and its command carries the pinned binary, when there is one.
 func legatoContent(name string, o Options) ([]byte, error) {
 	data, err := integrations.Files.ReadFile("legato/" + name)
-	if err != nil || name != legatoManifest || o.Bin == "" {
+	if err != nil || name != legatoManifest {
 		return data, err
 	}
-	// A JSON string is a YAML one, so any path can be written.
-	cmd, err := json.Marshal("CODEEVAL_BIN=" + shellQuote(o.Bin) + " ./stop-analyze.sh")
-	if err != nil {
-		return nil, err
+	content := string(data)
+	if o.Requires != "" {
+		if content, err = setYAML(content, "path: "+legatoStandard, "path: ", o.Requires); err != nil {
+			return nil, err
+		}
 	}
-	return []byte(strings.Replace(string(data), "command: ./stop-analyze.sh", "command: "+string(cmd), 1)), nil
+	if o.Bin != "" {
+		cmd := "CODEEVAL_BIN=" + shellQuote(o.Bin) + " ./stop-analyze.sh"
+		if content, err = setYAML(content, "command: ./stop-analyze.sh", "command: ", cmd); err != nil {
+			return nil, err
+		}
+	}
+	return []byte(content), nil
+}
+
+// setYAML replaces the field old with key and value. A JSON string is a YAML
+// one, so any value can be written.
+func setYAML(content, old, key, value string) (string, error) {
+	quoted, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return strings.Replace(content, old, key+string(quoted), 1), nil
 }
 
 // installLegato puts the managed hook's folder at o.Root: a link to o.Link,

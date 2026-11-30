@@ -45,7 +45,7 @@ func hookCmd(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	tool := fs.String("tool", "", "agent tool: claude-code or legato")
 	fs.StringVar(&f.dir, "dir", "", "claude-code: a directory inside the project (hooks go in its git top level; default .); legato: the hook's folder (default ~/.legato/managed-hooks/codeeval)")
-	fs.StringVar(&f.bin, "bin", "", "codeeval binary the hook runs (claude-code default: codeeval on PATH, else this binary; legato: only when its codeeval resource holds none)")
+	fs.StringVar(&f.bin, "bin", "", "codeeval binary the hook runs (claude-code default: codeeval on PATH, else this binary; legato: the path the hook requires, instead of this install)")
 	fs.StringVar(&f.config, "config", "", "claude-code: codeeval config file the hook passes to analyze")
 	fs.BoolVar(&f.copy, "copy", false, "legato: write the hook's files instead of linking the installed release's legato-hook folder")
 	dry := fs.Bool("dry-run", false, "show what would change without writing")
@@ -132,10 +132,12 @@ func legatoOptions(install bool, f hookFlags) (o hookinstall.Options, err error)
 	}
 	if f.bin != "" { // a pinned binary needs a manifest of its own
 		o.Bin, err = existingFile(f.bin)
+		o.Requires = o.Bin
 		return o, err
 	}
-	if !f.copy {
-		o.Link, err = hookinstall.ReleasedLegatoHook()
+	o.Requires, o.Link, err = hookinstall.LegatoInstall()
+	if f.copy {
+		o.Link = ""
 	}
 	return o, err
 }
@@ -146,7 +148,7 @@ func legatoDone(stdout io.Writer, o hookinstall.Options) {
 	} else {
 		fmt.Fprintf(stdout, "\nWrote the CodeEval managed hook for Legato in %s. Install again after upgrading codeeval: files do not follow it (a link to an installed release's legato-hook folder would).\n", o.Root)
 	}
-	fmt.Fprintln(stdout, "- Legato needs a resource named codeeval: the codeeval binary, or a folder holding it. Without it the hook is off.")
+	fmt.Fprintf(stdout, "- The hook requires %s (requires.paths). A Legato without requires.paths lists the hook as invalid and leaves it off: upgrade Legato first.\n", o.Requires)
 	fmt.Fprintln(stdout, "- Agents started from now on get it; turn it off in Settings > Agents > Managed hooks, or remove it with `codeeval hook uninstall --tool legato`.")
 	if name := filepath.Base(o.Root); name != "codeeval" {
 		fmt.Fprintf(stdout, "- Legato names a hook after its folder: link this folder in as codeeval (it is %s here).\n", name)
