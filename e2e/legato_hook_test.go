@@ -249,6 +249,129 @@ func TestLegatoStopJudgesOwnWorkAfterARebase(t *testing.T) {
 	a.want(a.stop(false), 2, "new work after a reset")
 }
 
+// mainMoves is other people's debt landing on the default branch, which the
+// agent's clone has fetched; the agent is back on its own branch.
+func (a *legatoAgent) mainMoves() {
+	a.t.Helper()
+	branch := a.git("rev-parse", "--abbrev-ref", "HEAD")
+	a.git("checkout", "-q", "main")
+	a.write("theirs.go", "package m\n"+branchy("Theirs", 30))
+	a.commit("theirs")
+	a.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	a.git("checkout", "-q", branch)
+}
+
+// wantOwnWork: the stop passes as it is, and once the agent adds debt, the
+// report names that alone, with the base and why.
+func (a *legatoAgent) wantOwnWork(base, why string) {
+	a.t.Helper()
+	a.want(a.stop(false), 0, "the agent's own change is within the budget")
+	a.write("more.go", "package m\n"+branchy("More", 22))
+	r := a.stop(false)
+	a.want(r, 2, "the agent's own debt")
+	if strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
+		a.t.Errorf("only the agent's own work should be reported:\n%s", r.stderr)
+	}
+	if want := "Base: " + a.git("rev-parse", base)[:12] + " (" + why + ")"; !strings.Contains(r.stderr, want) {
+		a.t.Errorf("the report should say %q:\n%s", want, r.stderr)
+	}
+}
+
+// Commits that came in from the default branch since the seed are never the
+// agent's, however they came in.
+func TestLegatoStopLeavesOutWhatMainBroughtIn(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		before func(a *legatoAgent) // before Legato starts the agent
+		update []string             // how the agent takes main in
+	}{
+		{"merge", nil, []string{"merge", "-q", "--no-edit", "main"}},
+		{"rebase", nil, []string{"rebase", "-q", "main"}},
+		{"merge into a branch begun before the agent", func(a *legatoAgent) {
+			a.write("earlier.go", "package m\n"+branchy("Earlier", 5))
+			a.commit("earlier")
+		}, []string{"merge", "-q", "--no-edit", "main"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newLegatoAgent(t)
+			a.git("checkout", "-q", "-b", "feature")
+			if c.before != nil {
+				c.before(a)
+			}
+			a.start()
+			a.write("mine.go", "package m\n"+branchy("Mine", 5))
+			a.commit("mine")
+			a.mainMoves()
+			a.git(c.update...)
+			a.wantOwnWork("main", "merge-base: main merged in")
+		})
+	}
+}
+
+// While nothing came in from the default branch, the base is the seed.
+func TestLegatoStopMeasuresFromTheSeed(t *testing.T) {
+	a := newLegatoAgent(t)
+	a.git("checkout", "-q", "-b", "feature")
+	a.write("earlier.go", "package m\n"+branchy("Earlier", 30))
+	a.commit("debt from before the agent")
+	a.start()
+	a.mainMoves() // fetched, not merged
+	a.write("mine.go", "package m\n"+branchy("Mine", 5))
+	a.commit("mine")
+	a.wantOwnWork(a.git("rev-parse", "HEAD~1"), "seed")
+}
+
+// The default branch is origin/HEAD's, else main or master, on origin or else
+// local. Without one, or with only the branch the agent is on, the seed is the
+// base, so what the agent committed is still checked.
+func TestLegatoStopFindsTheDefaultBranch(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		refs func(a *legatoAgent) // from a clone with origin/main and main
+		why  string               // "" for a block on main's debt too
+	}{
+		{"origin/HEAD", func(a *legatoAgent) {
+			a.git("branch", "-q", "-m", "main", "trunk")
+			a.git("update-ref", "refs/remotes/origin/trunk", "trunk")
+			a.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+			a.git("update-ref", "refs/remotes/origin/main", "trunk~1")
+		}, "merge-base: trunk merged in"},
+		{"origin/master", func(a *legatoAgent) {
+			a.git("branch", "-q", "-m", "main", "trunk")
+			a.git("update-ref", "refs/remotes/origin/master", "trunk")
+			a.git("update-ref", "-d", "refs/remotes/origin/main")
+		}, "merge-base: master merged in"},
+		{"local main", func(a *legatoAgent) {
+			a.git("update-ref", "-d", "refs/remotes/origin/main")
+		}, "merge-base: main merged in"},
+		{"none", func(a *legatoAgent) {
+			a.git("branch", "-q", "-m", "main", "trunk")
+			a.git("update-ref", "-d", "refs/remotes/origin/main")
+		}, ""},
+		{"only the branch the agent is on", func(a *legatoAgent) {
+			a.git("update-ref", "-d", "refs/remotes/origin/main")
+			a.git("checkout", "-q", "-B", "main")
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newLegatoAgent(t)
+			a.git("checkout", "-q", "-b", "feature")
+			a.mainMoves()
+			a.git("merge", "-q", "--ff-only", "main")
+			c.refs(a)
+			if c.why != "" {
+				a.wantOwnWork("HEAD", c.why)
+				return
+			}
+			r := a.stop(false)
+			a.want(r, 2, "no default branch to leave out")
+			if !strings.Contains(r.stderr, " (seed)") || !strings.Contains(r.stderr, "Theirs") {
+				t.Errorf("the base should be the seed:\n%s", r.stderr)
+			}
+		})
+	}
+}
+
 // Where the base comes from when there is no seed head.
 func TestLegatoStopBaseWithoutASeed(t *testing.T) {
 	for _, seed := range []string{"", `{"version":1,"head":""}`, `{"head":"0123456789012345678901234567890123456789"}`} {

@@ -8,12 +8,15 @@
 # (no binary, no state folder, a codeeval error), which Legato records as
 # failed and lets through.
 #
-# Base: the seed's head (the commit checked out when Legato started the
-# agent) while it is in HEAD's history. After a rebase or reset it is not, and
-# a diff from it would hold other people's merged work, so the base is then
-# the merge-base with the default branch. Without a seed head: CODEEVAL_BASE,
-# else the merge-base with the default branch, else HEAD. The report says
-# which was used.
+# Base: the later of the seed's head (the commit checked out when Legato
+# started the agent) and the merge-base with the default branch, so commits
+# that came in from there since (a merge, a rebase) are never the agent's.
+# After a rebase or reset that dropped the seed from HEAD's history it is the
+# merge-base too. Where neither holds the other (main merged into a branch
+# begun before the agent) it is the merge-base: the branch's own work. Without
+# a seed head: CODEEVAL_BASE, else the merge-base, else HEAD. The report says
+# which was used. The default branch is origin/HEAD, else main or master, on
+# origin or else local; without one, the seed, or HEAD if it was dropped.
 #
 # It differs from codeeval-stop-analyze.sh (the Claude Code hook) in that:
 #   - state (fingerprints shown, block count, cache) is in
@@ -75,25 +78,36 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0   # not a checkout
 git rev-parse -q --verify HEAD >/dev/null 2>&1 || exit 0        # no commit to compare with
 
 commit() { [ -n "$1" ] && git rev-parse -q --verify "$1^{commit}" 2>/dev/null; }
+ancestor() { git merge-base --is-ancestor "$1" "$2" 2>/dev/null; }
+# fork_point: the merge-base with the default branch, in fork, and that
+# branch, in from. A local branch that is checked out is HEAD, so no base.
 fork_point() {
-  local b
-  for b in "$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main; do
-    [ -n "$b" ] && base=$(git merge-base HEAD "$b" 2>/dev/null) && { why="merge-base with $b"; return; }
+  local b r=refs/remotes/origin here
+  here=$(git symbolic-ref -q HEAD)
+  for b in "$(git symbolic-ref -q $r/HEAD 2>/dev/null)" $r/main $r/master refs/heads/main refs/heads/master; do
+    [ -n "$b" ] && [ "$b" != "$here" ] && fork=$(git merge-base HEAD "$b" 2>/dev/null) || continue
+    from=${b#refs/*/} from=${from#origin/}
+    return
   done
-  base=$(git rev-parse HEAD) why="HEAD"
+  fork="" from=""
 }
+fork_point
 seed=$( { [ -r "${LEGATO_HOOK_SEED:-}" ] && json_str head < "$LEGATO_HOOK_SEED"; } 2>/dev/null)
 if seed=$(commit "$seed"); then
-  if git merge-base --is-ancestor "$seed" HEAD 2>/dev/null; then
-    base=$seed why="where Legato started the agent"
+  if ! ancestor "$seed" HEAD; then
+    base=${fork:-$(git rev-parse HEAD)} why=${fork:+merge-base}
+    why="${why:-HEAD}: history rewritten since the seed ${seed:0:12}"
+  elif [ -n "$fork" ] && ! ancestor "$fork" "$seed"; then
+    base=$fork why="merge-base: $from merged in"
   else
-    fork_point
-    why="$why; history was rewritten since Legato started the agent at ${seed:0:12}"
+    base=$seed why="seed"
   fi
 elif base=$(commit "${CODEEVAL_BASE:-}"); then
   why="CODEEVAL_BASE"
+elif [ -n "$fork" ]; then
+  base=$fork why="merge-base with $from"
 else
-  fork_point
+  base=$(git rev-parse HEAD) why="HEAD"
 fi
 
 args=(analyze --repo "$work" --base "$base" --working-tree --checks quick

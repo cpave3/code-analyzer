@@ -370,6 +370,38 @@ func TestStopHookAsksAboutEveryItem(t *testing.T) {
 	}
 }
 
+// Items left over from an earlier stop are still asked about after the default
+// branch is merged in, and its own code is not.
+func TestStopHookAsksAboutNothingMainBroughtIn(t *testing.T) {
+	const n = 30
+	h := newHookRepo(t, "judgement-leg727", "base")
+	h.git("checkout", "-q", "-B", "main")
+	h.git("checkout", "-q", "-b", "feature")
+	h.start("A", "startup")
+	commit := func(name, body string) {
+		os.WriteFile(filepath.Join(h.dir, "workflow", name), []byte(body), 0o644)
+		h.git("add", "-A")
+		h.git("commit", "-qm", name)
+	}
+	commit("many.go", manyThin(n))
+	all := []string{context(t, h.stop("A"))}
+	h.git("checkout", "-q", "main")
+	commit("theirs.go", strings.ReplaceAll(manyThin(n), "Wrapper", "Wrapperx"))
+	h.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	h.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	h.git("checkout", "-q", "feature")
+	h.git("merge", "-q", "--no-edit", "main")
+	for range 10 {
+		all = append(all, context(t, h.stop("A")))
+	}
+	if got := asked(all...); got != n {
+		t.Errorf("asked about %d of the session's %d items", got, n)
+	}
+	if strings.Contains(strings.Join(all, ""), "Wrapperx") {
+		t.Error("asked about code main brought in")
+	}
+}
+
 // Legato may drop what a pass offered, so blocks work through the items on
 // their own.
 func TestLegatoStopAsksAboutEveryItem(t *testing.T) {
