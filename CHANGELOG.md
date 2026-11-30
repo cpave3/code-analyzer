@@ -10,6 +10,13 @@ All versions are local proof-of-concept builds; there is no remote or release.
   one lists the hook as invalid. `hook install --tool legato` writes the
   install's own path, and links a release only when
   `~/.local/share/codeeval/current` leads to it; elsewhere it writes files.
+- **Commits merged in from the default branch are not the agent's** (CE-9):
+  the Legato hook and the Claude Code Stop hook measure from the later of
+  their own base and the merge-base with the default branch (`origin/HEAD`,
+  else `main` or `master`). Merging main in used to charge its debt to the
+  agent. The report names the base and why. The Claude Code hook also drops a
+  base that a rebase or amend took out of `HEAD`'s history.
+
 ## 0.9.3-poc
 
 - **Requires judgement** (CE-7): `check` and `analyze` list new code that may

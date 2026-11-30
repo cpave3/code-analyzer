@@ -191,6 +191,113 @@ func TestStopHookIsAdvisoryOnAnApprovedPR(t *testing.T) {
 	}
 }
 
+// onFeature is a session on a branch of its own, with origin/main at the
+// branch point.
+func onFeature(t *testing.T) *hookRepo {
+	t.Helper()
+	h := newHookRepo(t, "rename", "base")
+	h.git("checkout", "-q", "-B", "main")
+	h.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	h.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	h.git("checkout", "-q", "-b", "feature")
+	h.start("A", "startup")
+	return h
+}
+
+func (h *hookRepo) commitFile(name, body string) {
+	h.t.Helper()
+	if err := os.WriteFile(filepath.Join(h.dir, name), []byte("package delivery\n"+body), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", name)
+}
+
+func (h *hookRepo) passes() {
+	h.t.Helper()
+	if r := h.stop("A"); r.code != 0 || h.state("A", "checked-base") != h.git("rev-parse", "HEAD") {
+		h.t.Fatalf("the stop should pass: %d\n%s", r.code, r.stderr)
+	}
+}
+
+// mainMoves is other people's debt landing on the default branch.
+func (h *hookRepo) mainMoves() {
+	h.t.Helper()
+	h.git("checkout", "-q", "main")
+	h.commitFile("delivery/theirs.go", branchy("Theirs", 30))
+	h.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	h.git("checkout", "-q", "feature")
+}
+
+// Commits that came in from the default branch are never the session's: the
+// base is the later of the session's and the merge-base, and the merge-base
+// once the session's has left HEAD's history.
+func TestStopHookLeavesOutWhatMainBroughtIn(t *testing.T) {
+	merge, rebase := []string{"merge", "-q", "--no-edit", "main"}, []string{"rebase", "-q", "main"}
+	mine := func(h *hookRepo) { h.commitFile("delivery/mine.go", branchy("Mine", 5)) }
+	for _, c := range []struct {
+		name  string
+		setup func(h *hookRepo)
+		base  string
+		why   string
+	}{
+		{"merge", func(h *hookRepo) { mine(h); h.mainMoves(); h.git(merge...) }, "main", "merge-base: main merged in"},
+		{"rebase", func(h *hookRepo) { mine(h); h.mainMoves(); h.git(rebase...) }, "main", "merge-base: main merged in"},
+		{"merge after a passing stop", func(h *hookRepo) {
+			mine(h)
+			h.passes()
+			h.mainMoves()
+			h.git(merge...)
+		}, "main", "merge-base: main merged in"},
+		{"rebase of a branch begun before the session", func(h *hookRepo) {
+			mine(h)
+			h.start("A", "startup")
+			h.mainMoves()
+			h.git(rebase...)
+		}, "main", "merge-base: history rewritten"},
+		{"main moves, not merged", func(h *hookRepo) { mine(h); h.mainMoves() }, "HEAD~1", "seed"},
+		{"main moves after a passing stop, not merged", func(h *hookRepo) {
+			mine(h)
+			h.passes()
+			h.mainMoves()
+		}, "HEAD", "last passing stop"},
+		// The last passing stop's commit is gone; the session's start is not.
+		{"amended after a passing stop", func(h *hookRepo) {
+			mine(h)
+			h.passes()
+			h.git("commit", "-q", "--amend", "-m", "mine, again")
+		}, "HEAD~1", "seed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := onFeature(t)
+			c.setup(h)
+			base := h.git("rev-parse", c.base)[:12]
+			h.commitFile("delivery/more.go", branchy("More", 22))
+			r := h.stop("A")
+			if r.code != 2 || strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
+				t.Errorf("only the session's own work should be reported: exit %d\n%s", r.code, r.stderr)
+			}
+			if want := "base " + base + ", " + c.why; !strings.Contains(r.stderr, want) {
+				t.Errorf("the report should say %q:\n%s", want, r.stderr)
+			}
+		})
+	}
+}
+
+// Without a default branch the hook measures from the session's base.
+func TestStopHookWithoutADefaultBranch(t *testing.T) {
+	h := onFeature(t)
+	h.mainMoves()
+	h.git("merge", "-q", "--ff-only", "main")
+	h.git("branch", "-q", "-m", "main", "trunk")
+	for _, ref := range strings.Fields(h.git("for-each-ref", "--format=%(refname)", "refs/remotes/origin")) {
+		h.git("update-ref", "--no-deref", "-d", ref)
+	}
+	if r := h.stop("A"); r.code != 2 || !strings.Contains(r.stderr, ", seed") || !strings.Contains(r.stderr, "Theirs") {
+		t.Errorf("the base should be the session's: exit %d\n%s", r.code, r.stderr)
+	}
+}
+
 // SessionStart tells the agent how to run the same check before it pushes.
 func TestSessionStartGivesThePrePushCheck(t *testing.T) {
 	h := newHookRepo(t, "rename", "base")

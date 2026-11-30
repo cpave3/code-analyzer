@@ -14,11 +14,16 @@
 # Code feeds back to Claude. A background result describes the working tree
 # as it was at the previous stop, and says so.
 #
-# Base, first that exists: $CODEEVAL_BASE; the session's checked-base (HEAD
-# at its last stop that did not block, so a later turn is not blocked on
-# committed work an earlier check already covered); the session's
-# session-base (written by codeeval-session-base.sh); merge-base with
-# origin/main; HEAD.
+# Base: $CODEEVAL_BASE as it is, else the first in HEAD's history of the
+# session's checked-base (HEAD at its last stop that did not block, so a later
+# turn is not blocked on committed work an earlier check already covered) and
+# session-base (written by codeeval-session-base.sh), or the merge-base with
+# the default branch when that is not in the chosen commit's history: commits
+# that came in from there since (a merge, a rebase) are never the session's.
+# With neither in HEAD's history (a rebase, an amend) it is the merge-base.
+# The default branch is origin/HEAD, else main or master, on origin or else
+# local; without one, the session's base as it is, else HEAD. The report says
+# which was used.
 #
 # Debt may rise by up to CODEEVAL_DEBT_BUDGET points (default 10) before the
 # hook blocks: scoring/v2 is uncalibrated, and a safety check always adds
@@ -71,19 +76,43 @@ sid=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\
 dir="$gitdir/codeeval/${sid:-default}"
 mkdir -p "$dir" || exit 0
 valid() { [ -n "$1" ] && git rev-parse -q --verify "$1^{commit}" >/dev/null 2>&1; }
-# Each tier keeps its own checkpoint (checked-base, broad-base) on top of the
-# session's base, so a broad run still in flight never loses the commits the
-# quick tier has already moved past.
-since() {
-  local b=${CODEEVAL_BASE:-} f
-  for f in "$@" "$dir/session-base"; do
-    if ! valid "$b" && [ -s "$f" ]; then b=$(cat "$f"); fi
+ancestor() { git merge-base --is-ancestor "$1" "$2" 2>/dev/null; }
+# fork_point: the merge-base with the default branch, in fork, and that
+# branch, in from. A local branch that is checked out is HEAD, so no base.
+fork_point() {
+  local b r=refs/remotes/origin here
+  here=$(git symbolic-ref -q HEAD)
+  for b in "$(git symbolic-ref -q $r/HEAD 2>/dev/null)" $r/main $r/master refs/heads/main refs/heads/master; do
+    [ -n "$b" ] && [ "$b" != "$here" ] && fork=$(git merge-base HEAD "$b" 2>/dev/null) || continue
+    from=${b#refs/*/} from=${from#origin/}
+    return
   done
-  valid "$b" || b=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-  echo "$b"
+  fork="" from=""
 }
-base=$(since "$dir/checked-base")
-bbase=$(since "$dir/broad-base")
+fork_point
+# since CHECKPOINT: the base, in since, and why, in why. Each tier keeps its
+# own checkpoint (checked-base, broad-base) on top of the session's base, so a
+# broad run still in flight never loses the commits the quick tier has already
+# moved past.
+since() {
+  local f c gone=""
+  why="CODEEVAL_BASE" since=${CODEEVAL_BASE:-}
+  valid "$since" && return
+  for f in "$1" session-base; do
+    c=$(cat "$dir/$f" 2>/dev/null)
+    valid "$c" || continue
+    if ! ancestor "$c" HEAD; then gone=${gone:-$c}; continue; fi
+    why="seed" since=$c
+    [ "$f" = session-base ] || why="last passing stop"
+    [ -n "$fork" ] && ! ancestor "$fork" "$c" && since=$fork why="merge-base: $from merged in"
+    return
+  done
+  since=${fork:-${gone:-$(git rev-parse HEAD)}} why="HEAD"
+  [ -n "$fork" ] && why="merge-base with $from"
+  [ -n "$gone" ] && why="${fork:+merge-base: }history rewritten since ${gone:0:12}"
+}
+since broad-base; bbase=$since
+since checked-base; base=$since basewhy=$why
 head=$(git rev-parse -q --verify HEAD 2>/dev/null)
 mode=${CODEEVAL_STOP_CHECKS:-tiered}
 args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}"
@@ -152,7 +181,7 @@ else
 fi
 judge=$(items "$out") jbase=$base
 if valid "$(cat "$dir/judged-base" 2>/dev/null)"; then
-  jbase=$(cat "$dir/judged-base")
+  since judged-base; jbase=$since
   if [ "$jbase" != "$base" ] && jout=$("$bin" "${args[@]}" --base "$jbase" --checks quick --debt-fail-on none --defects-fail-on none 2>/dev/null); then
     judge=$(items "$jout")
   fi
@@ -221,7 +250,7 @@ if [ -n "$new" ]; then
 fi
 pending "$(unasked "$judge" "$judged")"
 {
-  echo "codeeval analyze (base ${base:0:12} → working tree) failed: fix what this change introduced, or explain in your reply why it is justified."
+  echo "codeeval analyze (base ${base:0:12}, $basewhy → working tree) failed: fix what this change introduced, or explain in your reply why it is justified."
   echo "This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code."
   echo
   report "$msg" | head -c $((9000 - ${#request}))

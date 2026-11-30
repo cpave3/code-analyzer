@@ -366,11 +366,20 @@ codeeval hook uninstall --tool legato [--dir DIR]
   v2 debt and the single-file defect rules, on changed files. It blocks on an
   introduced gate defect or a debt rise of more than `CODEEVAL_DEBT_BUDGET`
   points (default 10).
-- **Base:** the commit checked out when Legato started the agent (`head` in
-  its seed). After a rebase or reset that commit is no longer in `HEAD`'s
-  history, and the base is the merge-base with the default branch, so the
-  agent is never blamed for other people's merged work. Without a seed:
-  `CODEEVAL_BASE`, else that merge-base, else `HEAD`. The report says which.
+- **Base:** the later of the commit checked out when Legato started the agent
+  (`head` in its seed) and the merge-base with the default branch. Commits
+  that came in from the default branch since, by a merge or a rebase, are
+  never charged to the agent. When neither holds the other (the agent started
+  on a branch that already had commits, then merged main in), and after a
+  rebase or reset that dropped the seed from `HEAD`'s history, the base is the
+  merge-base: the branch's own work, with what it held before the agent.
+  Without a seed: `CODEEVAL_BASE`, else the merge-base, else `HEAD`. The
+  default branch is `origin/HEAD`, else `main` or `master`, on `origin` or
+  else local; a local branch that is checked out does not count. Without one,
+  the base is the seed, or `HEAD` if the seed was dropped. The report says
+  which and why (`seed`, `merge-base: main merged in`, `merge-base: history
+  rewritten …`). Work already on the default branch, such as commits the agent
+  pushed straight to it, is not measured.
 - **Judgement items:** a stop that passes hands each [judgement
   item](#requires-judgement) over once, as `additionalContext`, and does not
   block. Legato's runner reads a stop's context but does not forward it to the
@@ -387,7 +396,7 @@ How it differs from the Claude Code hook
 | | Claude Code hook | Legato managed hook |
 |---|---|---|
 | Where | one project's `.claude/` | every agent Legato starts |
-| Base | `SessionStart` script, moved at each passing stop | Legato's seed, fixed for the execution |
+| Base | `SessionStart` script, moved at each passing stop, or the merge-base if later | Legato's seed, fixed for the execution, or the merge-base if later |
 | State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR` only; nothing in the repository |
 | A stop after a block (`stop_hook_active`) | passes | is checked again; Legato caps blocks at 3 per turn and 20 per session |
 | Checks | quick, and broad in the background | quick only: Legato kills a hook's processes |

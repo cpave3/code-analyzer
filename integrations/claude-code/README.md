@@ -75,6 +75,14 @@ checked too:
   checkpoint, moved only to the `HEAD` a broad run started at once its
   result passes or has been shown, so commits made while a broad run is in
   flight are covered by the next one. `CODEEVAL_BASE` overrides both.
+- **Merged-in work:** commits that came in from the default branch since
+  that base, by a merge or a rebase, are never charged to the session: the
+  base is then the merge-base with the default branch. So is it when neither
+  the last passing stop's commit nor the session's start is in `HEAD`'s
+  history. As the merge-base can be older than the last passing stop, a stop
+  after a merge may count the branch's own earlier work again. The default
+  branch is found as for the [Legato hook](../../README.md); without one, the
+  session's base is used as it is. The report names the base and why.
 - **Per session:** state lives in `.git/codeeval/<session_id>/`
   (`session-base`, `checked-base`, `broad-base`, `hook-state{,.blocks}`, `judged{,-base}`, `broad/`), so
   another Claude session starting in the same checkout leaves this one's
