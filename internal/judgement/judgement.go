@@ -79,6 +79,7 @@ type Support struct {
 type Move struct {
 	Helper *model.Symbol `json:"-"` // the new callable
 	From   *model.Symbol `json:"-"` // the callable it left, in the target
+	Origin *model.Symbol `json:"-"` // and in the base
 	Depth  int           `json:"-"` // nesting at the call; 0 when the call is indirect
 }
 
@@ -112,7 +113,7 @@ func Run(in Input) *Section {
 	for _, d := range order {
 		off := slices.Contains(cfg.Disable, d)
 		s.Support = append(s.Support, Support{Detector: d, Languages: grammarIDs(), Disabled: off})
-		if off || detectors[d] == nil {
+		if off {
 			continue
 		}
 		for _, f := range detectors[d](r, cfg) {
@@ -136,18 +137,20 @@ func (s *Section) Limit(n int) {
 	}
 }
 
-// found is a detector's observation: the callable, the line (0 = the
-// callable's own) and what was seen.
+// found is a detector's observation: the callable, the lines in it (0 = all
+// of it) and what was seen.
 type found struct {
-	c      *callable
-	line   int
-	detail string
-	move   *Move
+	c         *callable
+	line, end int
+	detail    string
+	move      *Move
 }
 
 var detectors = map[string]func(*run, config.Judgement) []found{
 	config.JudgeThinWrapper: thinWrappers,
 	config.JudgeTuple:       unrelatedTuples,
+	config.JudgeLiteralLoop: literalCheckLoops,
+	config.JudgeMovedCode:   movedCode,
 }
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {
@@ -172,11 +175,8 @@ func (s *Section) add(r *run, detector string, f found, accept []config.Accepted
 			return
 		}
 	}
-	end := sym.EndLine
-	if f.line > 0 {
-		end = f.line
-	}
-	s.Items = append(s.Items, Item{File: sym.File, Symbol: sym.DisplayName(), Language: f.c.file.g.id, StartLine: line, EndLine: end, Signals: []Signal{sig}})
+	s.Items = append(s.Items, Item{File: sym.File, Symbol: sym.DisplayName(), Language: f.c.file.g.id,
+		StartLine: line, EndLine: cmp.Or(f.end, sym.EndLine), Signals: []Signal{sig}})
 }
 
 func accepted(f found, detector string, line int, accept []config.AcceptedPattern) (by, reason string, ok bool) {

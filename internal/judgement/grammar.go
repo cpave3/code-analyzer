@@ -37,6 +37,14 @@ type grammar struct {
 	effect func(n *sitter.Node) bool
 	// condition is what decides whether or how often a node's parts run.
 	condition func(n *sitter.Node) *sitter.Node
+	literals  map[string]bool
+	// branch kinds decide on a condition; check kinds are elements of a
+	// collection that can be a check.
+	branch, check map[string]bool
+	// loop is the loop a node is, over a collection that may be a literal.
+	loop func(n *sitter.Node, src []byte) (loop, bool)
+	// elements of a literal collection, nil for anything else.
+	elements func(n *sitter.Node) []*sitter.Node
 	// private: the symbol cannot be used outside its file or package.
 	private func(s *model.Symbol) bool
 	// samePlace: an identifier in one place can name the other's private
@@ -115,6 +123,11 @@ var goGrammar = &grammar{
 		}
 		return false
 	},
+	literals:   set("interpreted_string_literal", "raw_string_literal", "int_literal", "float_literal", "imaginary_literal", "rune_literal"),
+	branch:     set("if_statement", "expression_case", "type_case"),
+	check:      set("literal_value", "composite_literal", "unary_expression", "func_literal"),
+	loop:       goLoop,
+	elements:   goElements,
 	params:     goParams,
 	assignment: goAssignment,
 	effect:     func(n *sitter.Node) bool { return n.Kind() == "expression_statement" },
@@ -162,6 +175,16 @@ var tsGrammar = &grammar{
 			return true
 		}
 		return tsFunctions[n.Kind()]
+	},
+	literals: set("string", "template_string", "number", "regex", "jsx_text"),
+	branch:   set("if_statement", "switch_case", "ternary_expression"),
+	check:    set("object", "array", "arrow_function", "function_expression"),
+	loop:     tsLoop,
+	elements: func(n *sitter.Node) []*sitter.Node {
+		if n = unwrap(n); n == nil || n.Kind() != "array" {
+			return nil
+		}
+		return named(n)
 	},
 	params:     tsParams,
 	assignment: tsAssignment,
@@ -285,4 +308,67 @@ func tsAssignment(n *sitter.Node) ([]*sitter.Node, [][]*sitter.Node, bool) {
 		return []*sitter.Node{left}, [][]*sitter.Node{{n.ChildByFieldName("right")}}, left != nil
 	}
 	return nil, nil, false
+}
+
+func goLoop(n *sitter.Node, src []byte) (loop, bool) {
+	if n.Kind() != "for_statement" {
+		return loop{}, false
+	}
+	for _, c := range named(n) {
+		if c.Kind() != "range_clause" {
+			continue
+		}
+		l := loop{node: n, collection: c.ChildByFieldName("right"), body: n.ChildByFieldName("body")}
+		if left := named(c.ChildByFieldName("left")); len(left) > 0 {
+			l.variable = left[len(left)-1].Utf8Text(src)
+		}
+		return l, l.collection != nil && l.body != nil
+	}
+	return loop{}, false
+}
+
+func goElements(n *sitter.Node) []*sitter.Node {
+	if n == nil || n.Kind() != "composite_literal" {
+		return nil
+	}
+	if t := n.ChildByFieldName("type"); t == nil || t.Kind() != "slice_type" && !strings.HasSuffix(t.Kind(), "array_type") {
+		return nil
+	}
+	var out []*sitter.Node
+	for _, e := range named(n.ChildByFieldName("body")) {
+		if e.Kind() == "literal_element" {
+			e = e.NamedChild(0)
+		}
+		if e != nil {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+var tsLoopCalls = set("forEach", "find", "findIndex", "some", "every")
+
+func tsLoop(n *sitter.Node, src []byte) (loop, bool) {
+	switch n.Kind() {
+	case "for_in_statement":
+		l := loop{node: n, collection: n.ChildByFieldName("right"), body: n.ChildByFieldName("body")}
+		if left := n.ChildByFieldName("left"); left != nil {
+			l.variable = left.Utf8Text(src)
+		}
+		return l, l.collection != nil && l.body != nil
+	case "call_expression":
+		fn, args := n.ChildByFieldName("function"), n.ChildByFieldName("arguments")
+		if fn == nil || fn.Kind() != "member_expression" || !tsLoopCalls[fn.ChildByFieldName("property").Utf8Text(src)] || len(named(args)) == 0 {
+			return loop{}, false
+		}
+		each := named(args)[0]
+		l := loop{node: n, collection: fn.ChildByFieldName("object"), body: each}
+		for _, p := range []string{"parameter", "parameters"} {
+			if v := each.ChildByFieldName(p); v != nil {
+				l.variable = strings.Trim(v.Utf8Text(src), "()")
+			}
+		}
+		return l, true
+	}
+	return loop{}, false
 }

@@ -424,6 +424,8 @@ type CheckReport struct {
 	Guidance        []string         `json:"guidance"`
 	// Judgement is code to decide on. It has no part in Failed or the debt.
 	Judgement *judgement.Section `json:"judgement,omitempty"`
+	// Relocated is set when most of a debt drop is moved code.
+	Relocated *Relocation `json:"relocatedDebt,omitempty"`
 }
 
 // NewCheckReport compares two snapshots and lists factor changes within scope.
@@ -614,7 +616,11 @@ func (r *CheckReport) Decide(budget float64) {
 	}
 }
 
-// Limit keeps the first n introduced/worsened and improved factors (0 = all).
+// Limit keeps the first n introduced/worsened and improved factors, and
+// judgement items (0 = all).
 func (r *CheckReport) Limit(n int) {
 	r.Factors, r.Improved = limit(r.Factors, n), limit(r.Improved, n)
+	if r.Judgement != nil {
+		r.Judgement.Limit(n)
+	}
 }

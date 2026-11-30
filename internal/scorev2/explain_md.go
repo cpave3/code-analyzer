@@ -120,6 +120,9 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	fmt.Fprintln(w)
 	l, c := r.Ledger, r.Changed
 	fmt.Fprintf(w, "- **Debt in scope:** %.2f → %.2f (%+.2f)\n", r.ScopeDebtBefore, r.ScopeDebtAfter, r.ScopeDebtAfter-r.ScopeDebtBefore)
+	if r.Relocated != nil {
+		fmt.Fprintf(w, "- **Relocated code:** %s\n", r.Relocated.Note)
+	}
 	fmt.Fprintf(w, "- **Repository debt:** %+.2f (complexity %+.2f, nesting %+.2f, duplication %+.2f, architecture %+.2f)\n", l.Debt.Total, l.Debt.Complexity, l.Debt.Nesting, l.Debt.Duplication, l.Debt.Architecture)
 	fmt.Fprintf(w, "- **Changed callables:** decision points %+d, function base points %+d; modified pre-existing %d (decisions %d → %d), added %d\n\n",
 		c.NetDecisionPoints, c.NetBasePoints, c.Modified, c.ModifiedDecisions[0], c.ModifiedDecisions[1], c.Added)
@@ -140,6 +143,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 			writeFactor(w, i+1, f, true)
 		}
 	}
+	WriteJudgementMarkdown(w, r.Judgement, "##")
 	if len(r.Improved) > 0 {
 		fmt.Fprintf(w, "## Improved by this change (%d)\n\n", len(r.Improved))
 		for _, f := range r.Improved {

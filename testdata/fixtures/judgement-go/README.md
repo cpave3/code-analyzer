@@ -1,6 +1,6 @@
 Refactors that may only lower a score, one package per detector (CE-7).
 - positive: one item per detector. `thin.trimmed` (thin wrapper), `tuple.extras`
-  (unrelated tuple), the loop in `loop.Problems` (literal-check loop),
+  (unrelated tuple, and moved code), the loop in `loop.Problems` (literal-check loop),
   `moved.shipping` (moved code).
 - near-miss: code that resembles each and must not be reported; the comments say why.
 - relocated: `Price`'s branches move verbatim into `discounted` and `shipping`,

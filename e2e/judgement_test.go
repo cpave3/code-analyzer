@@ -2,6 +2,8 @@ package e2e
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -73,5 +75,233 @@ func TestJudgementUnrelatedTuple(t *testing.T) {
 	for _, sc := range []string{"judgement-go", "judgement-ts"} {
 		c, _ = judged(t, sc, "near-miss")
 		wantSignals(t, sc+" near miss", signals(c, "unrelated-tuple"))
+	}
+}
+
+// A loop over literal checks that were branches before.
+func TestJudgementLiteralCheckLoop(t *testing.T) {
+	c, _ := judged(t, "judgement-go", "positive")
+	wantSignals(t, "go", signals(c, "literal-check-loop"), "Problems literal-check-loop")
+	for _, it := range c.Judgement.Items {
+		if it.Symbol == "Problems" && (it.StartLine != 17 || it.EndLine != 24) {
+			t.Errorf("the item names the loop's line: %+v", it)
+		}
+	}
+	c, _ = judged(t, "judgement-ts", "positive")
+	wantSignals(t, "typescript", signals(c, "literal-check-loop"), "problems literal-check-loop", "firstProblem literal-check-loop")
+	for _, sc := range []string{"judgement-go", "judgement-ts"} {
+		c, _ = judged(t, sc, "near-miss")
+		wantSignals(t, sc+" near miss", signals(c, "literal-check-loop"))
+	}
+}
+
+// A new callable whose body is code its caller lost.
+func TestJudgementMovedCode(t *testing.T) {
+	for sc, want := range map[string][]string{
+		"judgement-go": {"shipping moved-code", "extras moved-code"}, // extras also returns an unrelated tuple
+		"judgement-ts": {"shipping moved-code"},
+	} {
+		c, _ := judged(t, sc, "positive")
+		wantSignals(t, sc, signals(c, "moved-code"), want...)
+		c, _ = judged(t, sc, "near-miss")
+		wantSignals(t, sc+" near miss", signals(c, "moved-code"))
+	}
+	for _, v := range []string{"wrapper", "renamed"} {
+		c, _ := judged(t, "rename", v)
+		wantSignals(t, "a rename is not moved code: "+v, signals(c, "moved-code"))
+	}
+	c, _ := judged(t, "judgement-go", "relocated")
+	wantSignals(t, "relocated", signals(c, "moved-code"), "shipping moved-code", "discounted moved-code")
+}
+
+// The agent's own splits of LEG-727.
+func TestJudgementLEG727(t *testing.T) {
+	c, _ := judged(t, "judgement-leg727", "split")
+	wantSignals(t, "leg-727", signals(c),
+		"keepSlotHookOffs thin-wrapper", "keepSlotHookOffs moved-code",
+		"Step.agentExtras unrelated-tuple",
+		"Definition.Problems literal-check-loop",
+		"taskSchema moved-code", "Field.acceptsJSON moved-code")
+	if len(c.Judgement.Items) != 5 {
+		t.Errorf("a callable with two signals is one decision: %d items", len(c.Judgement.Items))
+	}
+}
+
+// When moved code accounts for most of a debt drop, the report says so.
+func TestJudgementRelocatedDebt(t *testing.T) {
+	c, _ := judged(t, "judgement-go", "relocated")
+	if c.ScopeDebtAfter >= c.ScopeDebtBefore {
+		t.Fatalf("the fixture should drop debt: %v -> %v", c.ScopeDebtBefore, c.ScopeDebtAfter)
+	}
+	if c.Relocated == nil || c.Relocated.Points != c.ScopeDebtBefore-c.ScopeDebtAfter || c.Relocated.Drop != c.Relocated.Points {
+		t.Fatalf("the whole drop is relocated code: %+v", c.Relocated)
+	}
+	r := cli(t, "check", "--repo", repos["judgement-go"], "--base", "base", "--target", "relocated", "--no-cache")
+	if !strings.Contains(r.stdout, "debt down 4, of which ~4 is relocated code") {
+		t.Errorf("no relocated-debt note:\n%s", r.stdout)
+	}
+	for _, v := range []string{"near-miss", "positive"} {
+		if c, _ := judged(t, "judgement-go", v); (c.Relocated != nil) != (v == "positive") {
+			t.Errorf("%s: %+v (the near miss rewrote the code it took out)", v, c.Relocated)
+		}
+	}
+}
+
+// Judgement items never fail a check, and add no debt: with the detectors
+// off, everything else is the same.
+func TestJudgementHasNoEffectOnTheGate(t *testing.T) {
+	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code"]}}`)
+	for _, tc := range [][2]string{{"judgement-go", "positive"}, {"judgement-leg727", "split"}, {"judgement-ts", "positive"}} {
+		for _, failOn := range []string{"net-debt", "new-debt", "gates"} {
+			on, r1 := judged(t, tc[0], tc[1], "--fail-on", failOn)
+			none, r2 := judged(t, tc[0], tc[1], "--fail-on", failOn, "--config", off)
+			if len(on.Judgement.Items) == 0 || len(none.Judgement.Items) != 0 {
+				t.Fatalf("%v: %d items on, %d off", tc, len(on.Judgement.Items), len(none.Judgement.Items))
+			}
+			if r1.code != r2.code || on.Failed != none.Failed || on.ScopeDebtAfter != none.ScopeDebtAfter || len(on.Factors) != len(none.Factors) || on.Ledger.Debt != none.Ledger.Debt {
+				t.Errorf("%v --fail-on %s: judgement changed the check: exit %d and %d", tc, failOn, r1.code, r2.code)
+			}
+		}
+	}
+	// analyze passes with items listed, and quick lists them; broad leaves
+	// them to quick.
+	for checks, want := range map[string]bool{"all": true, "quick": true, "broad": false} {
+		r := cli(t, "analyze", "--repo", repos["judgement-go"], "--base", "base", "--target", "relocated", "--no-cache",
+			"--debt-fail-on", "new-debt", "--defects-fail-on", "gate", "--checks", checks)
+		if r.code != 0 || strings.Contains(r.stdout, "# Requires judgement") != want || strings.Contains(r.stdout, "Failure fingerprint") {
+			t.Errorf("--checks %s: exit %d, section %v\n%s", checks, r.code, !want, r.stdout)
+		}
+	}
+}
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "codeeval.json")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// Detectors, thresholds and accepted patterns are configuration.
+func TestJudgementConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+		accepted   int
+	}{
+		{"disable", `"disable": ["thin-wrapper", "moved-code"]`, []string{"extras unrelated-tuple", "Problems literal-check-loop"}, 0},
+		{"thresholds", `"thinWrapper": {"maxStatements": 1}, "unrelatedTuple": {"minResults": 3}, "literalCheckLoop": {"minChecks": 3}, "movedCode": {"minTokens": 60}`,
+			[]string{"trimmed thin-wrapper", "shipping moved-code"}, 0},
+		{"similarity", `"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop"], "movedCode": {"similarity": 1}`, []string{}, 0},
+		{"accept", `"accept": [{"detector": "thin-wrapper", "path": "thin/**", "reason": "named steps"}, {"symbol": "extras", "reason": "read together"}]`,
+			[]string{"Problems literal-check-loop", "shipping moved-code"}, 3},
+	} {
+		c, _ := judged(t, "judgement-go", "positive", "--config", writeConfig(t, `{"configVersion": 1, "judgement": {`+tc.body+`}}`))
+		wantSignals(t, tc.name, signals(c), tc.want...)
+		if len(c.Judgement.Accepted) != tc.accepted {
+			t.Errorf("%s: accepted %+v", tc.name, c.Judgement.Accepted)
+		}
+	}
+	// A codeeval-ignore comment keeps one item, with its reason.
+	c, _ := judged(t, "judgement-go", "near-miss")
+	if a := c.Judgement.Accepted; len(a) != 1 || a[0].Symbol != "dashed" || a[0].By != "comment" || a[0].Reason != "the domain's word for it" {
+		t.Errorf("accepted by comment: %+v", a)
+	}
+	for _, body := range []string{`"disable": ["thin"]`, `"accept": [{"symbol": "x"}]`, `"accept": [{"reason": "everything"}]`,
+		`"accept": [{"detector": "nope", "symbol": "x", "reason": "r"}]`, `"movedCode": {"similarity": 2}`, `"thinWrapper": {"maxStatements": -1}`} {
+		if r := cli(t, "check", "--repo", repos["judgement-go"], "--base", "base", "--target", "positive", "--config", writeConfig(t, `{"configVersion": 1, "judgement": {`+body+`}}`)); r.code != 1 || !strings.Contains(r.stderr, "judgement") {
+			t.Errorf("%s should be refused: exit %d %s", body, r.code, r.stderr)
+		}
+	}
+}
+
+// context is the additionalContext of a hook that did not block.
+func context(t *testing.T, r run) string {
+	t.Helper()
+	if strings.TrimSpace(r.stdout) == "" {
+		return ""
+	}
+	var out struct {
+		Decision           string
+		HookSpecificOutput struct{ HookEventName, AdditionalContext string }
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+		t.Fatalf("%v: %q", err, r.stdout)
+	}
+	if r.code != 0 || out.Decision != "" || out.HookSpecificOutput.HookEventName != "Stop" {
+		t.Errorf("judgement must not block: exit %d %q", r.code, r.stdout)
+	}
+	return out.HookSpecificOutput.AdditionalContext
+}
+
+var askedOf = []string{"keep it, with a one-line reason, or undo or redo it", "`keepSlotHookOffs`", "`Step.agentExtras`", "`Definition.Problems`", "`taskSchema`", "`Field.acceptsJSON`",
+	"Did this name add meaning, or only move a line?"}
+
+// The Claude Code hook asks about each item once, without blocking; a stop
+// that blocks lists the items beside what failed.
+func TestStopHookAsksAboutJudgementItems(t *testing.T) {
+	h := newHookRepo(t, "judgement-leg727", "base")
+	h.start("A", "startup")
+	h.git("checkout", "-q", "split", "--", ".")
+	r := h.stop("A")
+	got := context(t, r)
+	for _, want := range askedOf {
+		if !strings.Contains(got, want) {
+			t.Errorf("the hook should ask %q:\n%s", want, got)
+		}
+	}
+	if got := context(t, h.stop("A")); got != "" {
+		t.Errorf("an item is asked about once:\n%s", got)
+	}
+	if h.state("A", "hook-state.blocks") != "" {
+		t.Error("a judgement item spends no block")
+	}
+
+	// Debt over the budget blocks, and the items come with it.
+	h = newHookRepo(t, "judgement-leg727", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h.start("B", "startup")
+	h.git("checkout", "-q", "split", "--", ".")
+	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 20)), 0o644)
+	r = h.stop("B")
+	if r.code != 2 || !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 {
+		t.Errorf("a blocked stop lists both: exit %d\n%s", r.code, r.stderr)
+	}
+	if got := context(t, h.stop("B")); got != "" {
+		t.Errorf("items listed in a block are not asked again:\n%s", got)
+	}
+}
+
+// The Legato hook does the same in Legato's contract. Legato forwards a
+// stop's context once its runner supports it, so the items also come with
+// any block.
+func TestLegatoStopAsksAboutJudgementItems(t *testing.T) {
+	a := newLegatoAgent(t)
+	copyVariant := func(v string) {
+		if err := scenarios["judgement-leg727"].Materialize(v, a.work); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyVariant("base")
+	a.commit("base")
+	a.start()
+	copyVariant("split")
+	r := a.stop(false)
+	a.want(r, 0, "judgement items only")
+	got := context(t, r)
+	for _, want := range askedOf {
+		if !strings.Contains(got, want) {
+			t.Errorf("the hook should ask %q:\n%s", want, got)
+		}
+	}
+	r = a.stop(true)
+	if a.want(r, 0, "a second stop"); context(t, r) != "" {
+		t.Errorf("an item is asked about once:\n%s", r.stdout)
+	}
+	a.write("big.go", "package m\n"+branchy("Big", 40))
+	r = a.stop(false)
+	a.want(r, 2, "over the budget")
+	if !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 || len(r.stderr) > 9000 {
+		t.Errorf("a blocked stop lists both (%d bytes):\n%s", len(r.stderr), r.stderr)
 	}
 }
