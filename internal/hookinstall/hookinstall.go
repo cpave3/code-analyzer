@@ -1,6 +1,7 @@
-// Package hookinstall installs and removes CodeEval's agent hooks in a
-// project. It is the one part of CodeEval that writes into a repository,
-// and only when the user runs `codeeval hook install` there.
+// Package hookinstall installs and removes CodeEval's agent hooks: in a
+// project (Claude Code), or in a folder of their own (Legato). It is the one
+// part of CodeEval that writes into a repository, and only when the user
+// runs `codeeval hook install --tool claude-code` there.
 package hookinstall
 
 import (
@@ -19,9 +20,10 @@ const ToolClaudeCode = "claude-code"
 
 // Options configure an installation.
 type Options struct {
-	Root   string // project root (the git top level)
+	Root   string // project root (the git top level); for Legato, the hook's folder
 	Bin    string // codeeval binary for the hook ("" = codeeval on PATH)
 	Config string // codeeval config file for the hook (absolute), optional
+	Link   string // Legato: the released hook folder to link instead of writing files
 	DryRun bool
 }
 
@@ -38,7 +40,7 @@ var claudeScripts = []script{
 // Change is one file the installer wrote, would write or removed.
 type Change struct {
 	Path   string `json:"path"`
-	Action string `json:"action"` // created | updated | unchanged | removed
+	Action string `json:"action"` // created | updated | unchanged | removed | linked
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -236,12 +238,35 @@ func (sf *settingsFile) encode() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// Install writes the Claude Code hooks into o.Root/.claude and registers
-// them in .claude/settings.json. Running it again updates in place.
+func unknownTool(tool string) error {
+	return fmt.Errorf("unknown tool %q (supported: %s, %s)", tool, ToolClaudeCode, ToolLegato)
+}
+
+// Install writes a tool's hooks. Running it again updates in place.
 func Install(tool string, o Options) ([]Change, error) {
-	if tool != ToolClaudeCode {
-		return nil, fmt.Errorf("unknown tool %q (supported: %s)", tool, ToolClaudeCode)
+	switch tool {
+	case ToolClaudeCode:
+		return installClaudeCode(o)
+	case ToolLegato:
+		return installLegato(o)
 	}
+	return nil, unknownTool(tool)
+}
+
+// Uninstall removes what Install wrote.
+func Uninstall(tool string, o Options) ([]Change, error) {
+	switch tool {
+	case ToolClaudeCode:
+		return uninstallClaudeCode(o)
+	case ToolLegato:
+		return uninstallLegato(o)
+	}
+	return nil, unknownTool(tool)
+}
+
+// installClaudeCode writes the Claude Code hooks into o.Root/.claude and
+// registers them in .claude/settings.json.
+func installClaudeCode(o Options) ([]Change, error) {
 	settingsPath := filepath.Join(o.Root, ".claude", "settings.json")
 	settings, err := readSettings(settingsPath)
 	if err != nil {
@@ -271,12 +296,9 @@ func Install(tool string, o Options) ([]Change, error) {
 	return append(changes, ch), nil
 }
 
-// Uninstall removes the hook scripts and their settings entries; other
-// settings and hooks are kept.
-func Uninstall(tool string, o Options) ([]Change, error) {
-	if tool != ToolClaudeCode {
-		return nil, fmt.Errorf("unknown tool %q (supported: %s)", tool, ToolClaudeCode)
-	}
+// uninstallClaudeCode removes the hook scripts and their settings entries;
+// other settings and hooks are kept.
+func uninstallClaudeCode(o Options) ([]Change, error) {
 	settingsPath := filepath.Join(o.Root, ".claude", "settings.json")
 	settings, err := readSettings(settingsPath)
 	if err != nil {

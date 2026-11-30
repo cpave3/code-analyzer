@@ -2,6 +2,16 @@
 
 All versions are local proof-of-concept builds; there is no remote or release.
 
+## 0.9.2-poc
+
+- **`codeeval hook install|uninstall --tool legato`** (CE-2): a Legato managed
+  hook that runs the quick check on every agent Legato starts, when it ends
+  its turn. It links the installed release's `legato-hook/` folder, or writes
+  the files (`--copy`, or outside a release). The base is Legato's seed, or
+  the merge-base with the default branch once a rebase or reset has dropped
+  that commit from `HEAD`'s history. See README, "Legato managed hook".
+- **`scripts/release.sh`** builds a release folder, `legato-hook/` included.
+
 ## 0.9.1-poc
 
 Fixes from the hooks' first use in Legato (CE-4) and per-session hook state

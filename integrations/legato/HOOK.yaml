@@ -1,0 +1,12 @@
+# Written by `codeeval hook install --tool legato`; a reinstall overwrites it.
+name: codeeval
+description: CodeEval quick analysis (v2 debt and single-file defects) of the agent's changes at each stop
+agent_tools: [claude-code, chimera]   # Legato skips Chimera with a note until its Phase 2
+resources: [codeeval]
+yields_to:
+  claude_code_command: 'codeeval-(session-base|stop-(analyze|check))\.sh|codeeval\s+(analyze|check)'
+  chimera_hook: '*codeeval*'
+events:
+  stop:
+    command: ./stop-analyze.sh
+    timeout: 45                      # under Legato's 50 s Chimera clamp
