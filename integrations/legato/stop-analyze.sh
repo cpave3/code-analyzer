@@ -47,19 +47,20 @@ json_str() {
 state=${LEGATO_HOOK_STATE_DIR:-}
 [ -n "$state" ] && mkdir -p "$state" 2>/dev/null || failed "no state folder (LEGATO_HOOK_STATE_DIR=$state)"
 
-# The binary: the codeeval resource (a file, a folder holding codeeval, or
-# several of them joined with ":"), else CODEEVAL_BIN, else PATH.
+# The binary: the path HOOK.yaml requires (a file, or a folder holding
+# codeeval), else the codeeval resource of a Legato without requires.paths
+# (the same, or several joined with ":"), else CODEEVAL_BIN, else PATH.
 find_bin() {
   local p paths
   IFS=: read -r -a paths <<< "${LEGATO_HOOK_RESOURCE_CODEEVAL:-}"
-  for p in ${paths[@]+"${paths[@]}"} "${CODEEVAL_BIN:-}"; do
+  for p in "${LEGATO_HOOK_PATH_CODEEVAL:-}" ${paths[@]+"${paths[@]}"} "${CODEEVAL_BIN:-}"; do
     [ -n "$p" ] || continue
     [ -d "$p" ] && p="$p/codeeval"
     [ -f "$p" ] && [ -x "$p" ] && { echo "$p"; return; }
   done
   command -v "${CODEEVAL_BIN:-codeeval}" 2>/dev/null || command -v codeeval 2>/dev/null
 }
-bin=$(find_bin) || failed "no codeeval binary: name a Legato resource codeeval, or set CODEEVAL_BIN"
+bin=$(find_bin) || failed "no codeeval binary in the path HOOK.yaml requires (LEGATO_HOOK_PATH_CODEEVAL=${LEGATO_HOOK_PATH_CODEEVAL:-}): run codeeval hook install --tool legato again, or set CODEEVAL_BIN"
 
 work=$(printf '%s' "$input" | json_str work_dir)
 [ -n "$work" ] || work=$(printf '%s' "$input" | json_str cwd)

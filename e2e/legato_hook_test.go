@@ -104,7 +104,7 @@ func (a *legatoAgent) stopWith(input string, env ...string) run {
 	c.Dir = a.hook
 	c.Stdin = strings.NewReader(input)
 	c.Env = append(os.Environ(), "LEGATO_HOOK_NAME=codeeval", "LEGATO_HOOK_DIR="+a.hook, "LEGATO_HOOK_STATE_DIR="+a.state,
-		"LEGATO_HOOK_SEED="+a.seed, "LEGATO_HOOK_RESOURCE_CODEEVAL="+binary, "CODEEVAL_GH=no-such-gh",
+		"LEGATO_HOOK_SEED="+a.seed, "LEGATO_HOOK_PATH_CODEEVAL="+filepath.Dir(binary), "LEGATO_HOOK_RESOURCE_CODEEVAL=", "CODEEVAL_GH=no-such-gh",
 		"CODEEVAL_BIN=", "CODEEVAL_BASE=", "CODEEVAL_CONFIG=", "CODEEVAL_PATHS=", "CODEEVAL_DEBT_BUDGET=", "CODEEVAL_HOOK_MAX_BLOCKS=")
 	c.Env = append(append(c.Env, a.env...), env...)
 	var out, errb strings.Builder
@@ -268,22 +268,39 @@ func TestLegatoStopBaseWithoutASeed(t *testing.T) {
 	}
 }
 
-// The resource is a file or a folder, possibly one of several paths.
+// The binary is the path the hook requires (a file or a folder), else the
+// resource of an older Legato (possibly several paths), else CODEEVAL_BIN,
+// else PATH. Each is a fake that exits with its own code, which the report
+// names, so a later place never wins over an earlier one.
 func TestLegatoStopBinary(t *testing.T) {
 	a := newLegatoAgent(t)
 	a.write("b.go", "package m\n"+branchy("Big", 20))
 	empty := t.TempDir()
-	for i, env := range [][]string{
-		{"LEGATO_HOOK_RESOURCE_CODEEVAL=" + filepath.Dir(binary)},
-		{"LEGATO_HOOK_RESOURCE_CODEEVAL=" + empty + ":" + binary},
-		{"LEGATO_HOOK_RESOURCE_CODEEVAL=", "CODEEVAL_BIN=" + binary},
-		{"LEGATO_HOOK_RESOURCE_CODEEVAL=" + empty, "PATH=" + filepath.Dir(binary) + ":" + os.Getenv("PATH")},
-	} {
-		a.start()
-		a.want(a.stop(false, env...), 2, fmt.Sprint("binary ", i, env))
+	fake := func(code string) string {
+		p := filepath.Join(t.TempDir(), "codeeval")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\nexit "+code+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	a.start()
-	r := a.stop(false, "LEGATO_HOOK_RESOURCE_CODEEVAL=", "PATH=/usr/bin:/bin")
+	required, resource, chosen, onPath := fake("41"), fake("42"), fake("43"), fake("44")
+	path := "PATH=" + filepath.Dir(onPath) + ":" + os.Getenv("PATH")
+	for _, c := range []struct{ required, resource, chosen, want string }{
+		{required, resource, chosen, "41"},
+		{filepath.Dir(required), resource, chosen, "41"},
+		{empty, resource, chosen, "42"},
+		{"", resource, chosen, "42"},
+		{"", filepath.Dir(resource), chosen, "42"},
+		{"", empty + ":" + resource, chosen, "42"},
+		{"", "", chosen, "43"},
+		{empty, empty, "", "44"},
+	} {
+		r := a.stop(false, "LEGATO_HOOK_PATH_CODEEVAL="+c.required, "LEGATO_HOOK_RESOURCE_CODEEVAL="+c.resource, "CODEEVAL_BIN="+c.chosen, path)
+		if a.want(r, 1, fmt.Sprintf("%+v", c)); !strings.Contains(r.stderr, "exited "+c.want) {
+			t.Errorf("%+v ran another binary: %s", c, r.stderr)
+		}
+	}
+	r := a.stop(false, "LEGATO_HOOK_PATH_CODEEVAL=", "PATH=/usr/bin:/bin")
 	a.want(r, 1, "no binary")
 	if !strings.Contains(r.stderr, "codeeval") {
 		t.Errorf("a missing binary should say so: %q", r.stderr)
@@ -297,7 +314,7 @@ func TestLegatoStopFailsOpen(t *testing.T) {
 	broken := filepath.Join(t.TempDir(), "codeeval")
 	for _, code := range []string{"1", "2", "7"} {
 		os.WriteFile(broken, []byte("#!/bin/sh\necho broken >&2\nexit "+code+"\n"), 0o755)
-		r := a.stop(false, "LEGATO_HOOK_RESOURCE_CODEEVAL="+broken)
+		r := a.stop(false, "LEGATO_HOOK_PATH_CODEEVAL="+broken)
 		a.want(r, 1, "analyze exits "+code)
 		if !strings.Contains(r.stderr, "broken") {
 			t.Errorf("the failure's reason is lost: %q", r.stderr)
