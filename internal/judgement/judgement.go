@@ -88,7 +88,6 @@ type Move struct {
 type Section struct {
 	Version  string     `json:"version"`
 	Items    []Item     `json:"items"`
-	Omitted  int        `json:"itemsOmitted,omitempty"`
 	Accepted []Accepted `json:"accepted,omitempty"`
 	Support  []Support  `json:"detectors"`
 	Moves    []Move     `json:"-"`
@@ -128,14 +127,6 @@ func Run(in Input) *Section {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.File, b.File), cmp.Compare(a.StartLine, b.StartLine))
 	})
 	return s
-}
-
-// Limit keeps the first n items (0 = all).
-func (s *Section) Limit(n int) {
-	if n > 0 && len(s.Items) > n {
-		s.Omitted += len(s.Items) - n
-		s.Items = s.Items[:n]
-	}
 }
 
 // found is a detector's observation: the callable, the lines in it (0 = all

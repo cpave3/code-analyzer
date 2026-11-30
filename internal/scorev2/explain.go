@@ -616,11 +616,8 @@ func (r *CheckReport) Decide(budget float64) {
 	}
 }
 
-// Limit keeps the first n introduced/worsened and improved factors, and
-// judgement items (0 = all).
+// Limit keeps the first n introduced/worsened and improved factors (0 = all).
+// Judgement items are never cut: each needs a decision.
 func (r *CheckReport) Limit(n int) {
 	r.Factors, r.Improved = limit(r.Factors, n), limit(r.Improved, n)
-	if r.Judgement != nil {
-		r.Judgement.Limit(n)
-	}
 }

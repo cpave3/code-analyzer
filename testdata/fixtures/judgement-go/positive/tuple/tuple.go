@@ -12,7 +12,16 @@ type Launch struct {
 // Start describes a launch.
 func Start(l Launch, env []string) string {
 	engram, paths := extras(l, env)
-	return engram + "@" + paths
+	on, size := guarded(l, env)
+	return engram + "@" + paths + on + size
+}
+
+// guarded gives up early: a guard that returns nothing computes nothing.
+func guarded(l Launch, env []string) (string, string) {
+	if l.Off == "all" {
+		return "", ""
+	}
+	return strings.TrimSpace(l.With["on"]), strings.Join(env, ",")
 }
 
 func extras(l Launch, env []string) (string, string) {

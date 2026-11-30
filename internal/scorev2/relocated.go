@@ -95,7 +95,7 @@ func WriteJudgementMarkdown(w io.Writer, s *judgement.Section, heading string) {
 	if s == nil || len(s.Items)+len(s.Accepted) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "%s Requires judgement (%d)\n\n", heading, len(s.Items)+s.Omitted)
+	fmt.Fprintf(w, "%s Requires judgement (%d)\n\n", heading, len(s.Items))
 	if len(s.Items) > 0 {
 		fmt.Fprint(w, "Questions, not failures: these never fail the check and add no debt. Decide on each: keep it, with a one-line reason, or undo or redo it.\n\n")
 	}
@@ -105,9 +105,6 @@ func WriteJudgementMarkdown(w io.Writer, s *judgement.Section, heading string) {
 			sigs = append(sigs, fmt.Sprintf("**%s**: %s. %s", sig.Detector, sig.Detail, sig.Question))
 		}
 		fmt.Fprintf(w, "- [%s] `%s` at `%s`: %s\n", it.ID, esc(it.Symbol), locStr(Location{File: it.File, StartLine: it.StartLine, EndLine: it.EndLine}), strings.Join(sigs, " "))
-	}
-	if s.Omitted > 0 {
-		fmt.Fprintf(w, "\n%d more not listed.\n", s.Omitted)
 	}
 	for _, a := range s.Accepted {
 		fmt.Fprintf(w, "- Accepted (%s): %s in `%s`, `%s`: %s\n", a.By, a.Detector, esc(a.Symbol), a.File, a.Reason)

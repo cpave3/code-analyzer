@@ -103,7 +103,7 @@ args=(analyze --repo "$work" --base "$base" --working-tree --checks quick
 out=$("$bin" "${args[@]}" 2>"$state/analyze.err"); code=$?
 [ "$code" -eq 0 ] || [ "$code" -eq 3 ] || failed "codeeval analyze exited $code: $(tail -c 1000 "$state/analyze.err")"
 
-shown="$state/shown" blocks="$state/blocks" judged="$state/judged"
+shown="$state/shown" blocks="$state/blocks" judged="$state/judged" listed="$state/listed"
 approved() {
   local gh=${CODEEVAL_GH:-gh} t=() d
   [ "${CODEEVAL_HOOK_WHEN_APPROVED:-advisory}" = "advisory" ] && command -v "$gh" >/dev/null 2>&1 || return 1
@@ -120,24 +120,24 @@ ask() {
   asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    n=$((n + ${#line})); [ "$n" -gt 3500 ] && break
+    n=$((n + ${#line})); [ "$n" -gt 3500 ] && [ "${#asked[@]}" -gt 0 ] && break
     request="$request"$'\n'"$line"
     line=${line#- [}; asked+=("${line%%]*}")
   done <<< "$1"
 }
-# unasked ITEMS: those not asked about yet.
+# unasked ITEMS FILE: those whose IDs are not in the file.
 unasked() {
   local line id
   while IFS= read -r line; do
     id=${line#- [}; id=${id%%]*}
-    [ -n "$id" ] && ! grep -qx -- "$id" "$judged" 2>/dev/null && printf '%s\n' "$line"
+    [ -n "$id" ] && ! grep -qx -- "$id" "$2" 2>/dev/null && printf '%s\n' "$line"
   done <<< "$1"
 }
 json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
 # offer: a stop that passes hands the new items over as context, not a block.
 offer() {
   local new
-  new=$(unasked "$(items "$out")")
+  new=$(unasked "$(items "$out")" "$judged")
   [ -n "$new" ] && ! approved || return 0
   ask "$new"
   printf '%s\n' "${asked[@]}" >> "$judged"
@@ -157,8 +157,11 @@ if approved; then
 fi
 echo block >> "$blocks"
 request="" asked=()
-judge=$(items "$out")
-[ -n "$judge" ] && ask "$judge" && printf '%s\n' "${asked[@]}" >> "$judged"
+judge=$(unasked "$(items "$out")" "$listed")   # not "$judged": Legato may have dropped what a pass offered
+if [ -n "$judge" ]; then
+  ask "$judge"
+  printf '%s\n' "${asked[@]}" | tee -a "$listed" >> "$judged"
+fi
 
 msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified.
 Base: ${base:0:12} ($why), compared with the working tree.

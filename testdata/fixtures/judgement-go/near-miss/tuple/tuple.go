@@ -43,6 +43,24 @@ func size(text string) (int, int, error) {
 	return w, h, err
 }
 
+// pair: one condition chooses both values, returned directly.
+func pair(ok bool, a, b string) (string, int) {
+	if ok {
+		return strings.ToLower(a), len(strings.Fields(b))
+	}
+	return strings.ToUpper(a), strings.Count(b, "/")
+}
+
+// chosen: as pair, by a switch without a value.
+func chosen(n int, a, b string) (string, int) {
+	switch {
+	case n > 3:
+		return strings.ToLower(a), len(strings.Fields(b))
+	default:
+		return strings.ToUpper(a), strings.Count(b, "/")
+	}
+}
+
 // Box is a rectangle.
 type Box struct{ Left, Top, Right, Bottom int }
 
@@ -67,6 +85,8 @@ func lookup(_ context.Context, key string) string { return strings.ToLower(key) 
 // Size is a "WxH" text's parts, joined.
 func Size(text string) string {
 	w, h, _ := size(text)
+	pair(w > h, text, "a")
+	chosen(w, text, "b")
 	bw, bh := Box{Right: w, Bottom: h}.extent()
 	name, depth := chained(context.Background(), text)
 	label, _ := one(context.Background(), name)

@@ -134,9 +134,35 @@ func tsFields(n *sitter.Node, src []byte) []tsField {
 	return out
 }
 
+// tupleTyped: the return type is a tuple, or what is returned is `as const`.
 func (c *callable) tupleTyped() bool {
-	t := c.fn.ChildByFieldName("return_type")
-	return t != nil && strings.HasPrefix(strings.TrimLeft(t.Utf8Text(c.file.src), ": "), "[")
+	if isTupleType(c.fn.ChildByFieldName("return_type"), c.file.src) {
+		return true
+	}
+	for _, ret := range returnsOf(c.file.g, c.body) {
+		if v := ret.NamedChild(0); v != nil && v.Kind() == "as_expression" && strings.HasSuffix(v.Utf8Text(c.file.src), "as const") {
+			return true
+		}
+	}
+	return false
+}
+
+// isTupleType: [A, B], also when readonly, Readonly<> or promised.
+func isTupleType(t *sitter.Node, src []byte) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind() {
+	case "tuple_type":
+		return true
+	case "type_annotation", "readonly_type", "parenthesized_type":
+		return isTupleType(t.NamedChild(0), src)
+	case "generic_type":
+		name, args := t.ChildByFieldName("name"), t.ChildByFieldName("type_arguments")
+		wraps := name != nil && (name.Utf8Text(src) == "Promise" || name.Utf8Text(src) == "Readonly")
+		return wraps && args != nil && isTupleType(args.NamedChild(0), src)
+	}
+	return false
 }
 
 // destructured: `const {a, b} = f()` or `const [a, b] = await f()` in the file.

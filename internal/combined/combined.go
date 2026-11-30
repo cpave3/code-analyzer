@@ -398,7 +398,7 @@ func writeJudgementRows(w io.Writer, ck *scorev2.CheckReport) {
 		fmt.Fprintf(w, "| Relocated code | %s |\n", ck.Relocated.Note)
 	}
 	if ck.Judgement != nil {
-		fmt.Fprintf(w, "| Requires judgement (never fails) | %d item(s) |\n", len(ck.Judgement.Items)+ck.Judgement.Omitted)
+		fmt.Fprintf(w, "| Requires judgement (never fails) | %d item(s) |\n", len(ck.Judgement.Items))
 	}
 }
 

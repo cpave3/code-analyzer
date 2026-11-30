@@ -106,7 +106,7 @@ func (r *run) returned(c *callable) []inputs {
 	for i, nodes := range results {
 		out[i] = inputs{}
 		for _, n := range nodes {
-			out[i].add(fl.inputsOf(n))
+			out[i].add(fl.returnedInputs(n))
 		}
 	}
 	return out
@@ -216,6 +216,23 @@ func (fl *flow) read(n *sitter.Node) (direct, used inputs) {
 		return true
 	})
 	return direct, used
+}
+
+// returnedInputs is everything a returned value is computed from: its
+// expression, and the conditions that choose it. A constant is not chosen: a
+// guard that gives up early computes nothing.
+func (fl *flow) returnedInputs(n *sitter.Node) inputs {
+	out := fl.inputsOf(n)
+	if len(out) == 0 {
+		return out
+	}
+	body := fl.c.body.Id()
+	for p := n; p != nil && p.Id() != body; p = p.Parent() {
+		if cond := fl.c.file.g.condition(p); cond != nil && !fl.errorOnly(cond) {
+			out.add(fl.inputsOf(cond))
+		}
+	}
+	return out
 }
 
 // inputsOf is everything an expression is computed from, through locals.

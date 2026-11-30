@@ -2,8 +2,10 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -59,7 +61,8 @@ func TestJudgementThinWrapper(t *testing.T) {
 		}
 	}
 	c, _ = judged(t, "judgement-ts", "positive")
-	wantSignals(t, "typescript", signals(c, "thin-wrapper"), "trimmed thin-wrapper", "Store.key thin-wrapper", "tail thin-wrapper")
+	wantSignals(t, "typescript", signals(c, "thin-wrapper"), "trimmed thin-wrapper", "Store.key thin-wrapper", "tail thin-wrapper",
+		"fixed thin-wrapper", "awaited thin-wrapper", "literal thin-wrapper")
 	for _, sc := range []string{"judgement-go", "judgement-ts"} {
 		c, _ = judged(t, sc, "near-miss")
 		wantSignals(t, sc+" near miss", signals(c, "thin-wrapper"))
@@ -69,9 +72,10 @@ func TestJudgementThinWrapper(t *testing.T) {
 // Several values computed from nothing in common.
 func TestJudgementUnrelatedTuple(t *testing.T) {
 	c, _ := judged(t, "judgement-go", "positive")
-	wantSignals(t, "go", signals(c, "unrelated-tuple"), "extras unrelated-tuple")
+	wantSignals(t, "go", signals(c, "unrelated-tuple"), "extras unrelated-tuple", "guarded unrelated-tuple")
 	c, _ = judged(t, "judgement-ts", "positive")
-	wantSignals(t, "typescript", signals(c, "unrelated-tuple"), "extras unrelated-tuple", "tail unrelated-tuple")
+	wantSignals(t, "typescript", signals(c, "unrelated-tuple"), "extras unrelated-tuple", "tail unrelated-tuple",
+		"fixed unrelated-tuple", "awaited unrelated-tuple", "literal unrelated-tuple")
 	for _, sc := range []string{"judgement-go", "judgement-ts"} {
 		c, _ = judged(t, sc, "near-miss")
 		wantSignals(t, sc+" near miss", signals(c, "unrelated-tuple"))
@@ -190,12 +194,12 @@ func TestJudgementConfig(t *testing.T) {
 		want       []string
 		accepted   int
 	}{
-		{"disable", `"disable": ["thin-wrapper", "moved-code"]`, []string{"extras unrelated-tuple", "Problems literal-check-loop"}, 0},
+		{"disable", `"disable": ["thin-wrapper", "moved-code"]`, []string{"extras unrelated-tuple", "guarded unrelated-tuple", "Problems literal-check-loop"}, 0},
 		{"thresholds", `"thinWrapper": {"maxStatements": 1}, "unrelatedTuple": {"minResults": 3}, "literalCheckLoop": {"minChecks": 3}, "movedCode": {"minTokens": 60}`,
 			[]string{"trimmed thin-wrapper", "shipping moved-code"}, 0},
 		{"similarity", `"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop"], "movedCode": {"similarity": 1}`, []string{}, 0},
 		{"accept", `"accept": [{"detector": "thin-wrapper", "path": "thin/**", "reason": "named steps"}, {"symbol": "extras", "reason": "read together"}]`,
-			[]string{"Problems literal-check-loop", "shipping moved-code"}, 3},
+			[]string{"Problems literal-check-loop", "shipping moved-code", "guarded unrelated-tuple"}, 3},
 	} {
 		c, _ := judged(t, "judgement-go", "positive", "--config", writeConfig(t, `{"configVersion": 1, "judgement": {`+tc.body+`}}`))
 		wantSignals(t, tc.name, signals(c), tc.want...)
@@ -303,5 +307,91 @@ func TestLegatoStopAsksAboutJudgementItems(t *testing.T) {
 	a.want(r, 2, "over the budget")
 	if !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 || len(r.stderr) > 9000 {
 		t.Errorf("a blocked stop lists both (%d bytes):\n%s", len(r.stderr), r.stderr)
+	}
+}
+
+// manyThin is a change with n thin wrappers, each with one caller.
+func manyThin(n int) string {
+	var b strings.Builder
+	b.WriteString("package workflow\n")
+	for i := range n {
+		fmt.Fprintf(&b, "\nfunc UseWrapper%[1]d(n int) int { return thinWrapper%[1]d(n) + %[1]d }\n\nfunc thinWrapper%[1]d(n int) int { return n * %[1]d }\n", i)
+	}
+	return b.String()
+}
+
+func asked(texts ...string) int {
+	seen := map[string]bool{}
+	for _, t := range texts {
+		for _, m := range regexp.MustCompile("`thinWrapper[0-9]+` at").FindAllString(t, -1) {
+			seen[m] = true
+		}
+	}
+	return len(seen)
+}
+
+// Every item is asked about, a batch at a stop, even once its code is
+// committed and the base has moved past it. Code undone meanwhile is not.
+func TestStopHookAsksAboutEveryItem(t *testing.T) {
+	const n = 30
+	h := newHookRepo(t, "judgement-leg727", "base")
+	h.start("A", "startup")
+	path := filepath.Join(h.dir, "workflow", "many.go")
+	os.WriteFile(path, []byte(manyThin(n)), 0o644)
+	h.git("add", "-A")
+	h.git("commit", "-qm", "many")
+	first := context(t, h.stop("A"))
+	if got := asked(first); got == 0 || got == n {
+		t.Fatalf("the first stop offers a batch: %d of %d", got, n)
+	}
+	if got, head := h.state("A", "checked-base"), h.git("rev-parse", "HEAD"); got != head {
+		t.Fatalf("a pass still moves the debt base: %q, want %s", got, head)
+	}
+	all := []string{first}
+	for range 10 {
+		all = append(all, context(t, h.stop("A")))
+	}
+	if got := asked(all...); got != n {
+		t.Errorf("asked about %d of %d items", got, n)
+	}
+	if all[len(all)-1] != "" || h.state("A", "judged-base") != "" {
+		t.Errorf("nothing is left to ask: %q, judged-base %q", all[len(all)-1], h.state("A", "judged-base"))
+	}
+
+	h.start("B", "startup")
+	os.WriteFile(filepath.Join(h.dir, "workflow", "more.go"), []byte(strings.ReplaceAll(manyThin(n), "Wrapper", "Wrapperx")), 0o644)
+	h.git("add", "-A")
+	h.git("commit", "-qm", "more")
+	context(t, h.stop("B"))
+	h.git("rm", "-q", "workflow/more.go")
+	h.git("commit", "-qm", "undo")
+	if got := context(t, h.stop("B")); got != "" {
+		t.Errorf("undone code is not asked about:\n%s", got)
+	}
+}
+
+// Legato may drop what a pass offered, so blocks work through the items on
+// their own.
+func TestLegatoStopAsksAboutEveryItem(t *testing.T) {
+	const n = 25
+	a := newLegatoAgent(t)
+	a.write("many.go", strings.Replace(manyThin(n), "package workflow", "package m", 1))
+	var passed, blocked []string
+	for range 6 {
+		r := a.stop(false)
+		a.want(r, 0, "items only")
+		passed = append(passed, context(t, r))
+	}
+	if got := asked(passed...); got != n {
+		t.Errorf("passes asked about %d of %d", got, n)
+	}
+	for i := range 4 {
+		a.write(fmt.Sprintf("big%d.go", i), "package m\n"+branchy(fmt.Sprintf("Big%d", i), 20+i))
+		r := a.stop(false, "CODEEVAL_HOOK_MAX_BLOCKS=9")
+		a.want(r, 2, "a block")
+		blocked = append(blocked, r.stderr)
+	}
+	if got := asked(blocked...); got != n {
+		t.Errorf("blocks listed %d of %d", got, n)
 	}
 }

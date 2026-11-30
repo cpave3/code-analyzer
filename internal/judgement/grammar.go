@@ -135,7 +135,7 @@ var goGrammar = &grammar{
 			return n.ChildByFieldName("condition")
 		case "for_statement":
 			return n.NamedChild(0) // the range or for clause, or the condition
-		case "expression_switch_statement", "type_switch_statement":
+		case "expression_switch_statement", "type_switch_statement", "expression_case":
 			return n.ChildByFieldName("value")
 		}
 		return nil
@@ -189,13 +189,13 @@ var tsGrammar = &grammar{
 	effect:     func(n *sitter.Node) bool { return n.Kind() == "expression_statement" },
 	condition: func(n *sitter.Node) *sitter.Node {
 		switch n.Kind() {
-		case "if_statement", "while_statement":
+		case "if_statement", "while_statement", "do_statement":
 			return n.ChildByFieldName("condition")
 		case "for_in_statement":
 			return n.ChildByFieldName("right")
 		case "for_statement":
 			return n.ChildByFieldName("condition")
-		case "switch_statement":
+		case "switch_statement", "switch_case":
 			return n.ChildByFieldName("value")
 		}
 		return nil

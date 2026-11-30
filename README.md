@@ -255,7 +255,7 @@ target, steps, acceptance criteria and caution.
 - **check:** lists the factors a change *introduced* or *worsened* in scope.
   For a worsened factor the target is relative to its pre-change value. It
   also lists what the change improved, the decision-point and base-point
-  split, and the advisory gates.
+  split, and the advisory gates. `--top` cuts factors, never judgement items.
 - **Renames:** a callable renamed or moved, or whose body moved to a new
   name, is compared with its old self (structural similarity of the bodies),
   so only what the change added to it counts.
@@ -285,13 +285,14 @@ each: keep it, with a one-line reason, or undo or redo it.
 | Detector | Reports | Not reported |
 |---|---|---|
 | `thin-wrapper` | a new private function with one caller, at most 2 statements and 50 tokens, and no test that names it | exported, called or used elsewhere, named in a test |
-| `unrelated-tuple` | a new function returning several values (errors aside) computed with no shared input: no parameter, member of one, call or local | values from the same loop, text or call; plain arithmetic; one value and an error |
+| `unrelated-tuple` | a new function returning several values (errors aside) computed with no shared input: no parameter, member of one, call or local | values from the same loop, text, call or deciding condition; plain arithmetic; one value and an error |
 | `literal-check-loop` | a loop over a literal collection of objects or closures, where at least 2 and half of them were branches (ifs, cases) the change removed | a table of new checks; a table that gained a row; a list of strings |
 | `moved-code` | a new function with one caller, at least 80% of whose body (20 tokens or more) is code the change deleted from that caller, directly or through other new functions | several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
 
 Both languages, Go and TypeScript, have all four; C# has none yet. Differences:
 - *Private* is unexported in its package (Go) or file (TypeScript).
-- A TypeScript tuple is a returned array or object that is typed as a tuple or
+- A TypeScript tuple is a returned array or object that is typed as a tuple
+  (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
   destructured in the same file. TypeScript loops include `forEach`, `find`,
   `findIndex`, `some` and `every` on a literal.
 - A function nested in another is part of it, as for complexity, so a helper
@@ -368,7 +369,8 @@ codeeval hook uninstall --tool legato [--dir DIR]
   item](#requires-judgement) over once, as `additionalContext`, and does not
   block. Legato's runner reads a stop's context but does not forward it to the
   agent yet; until it does, the agent sees the items when a stop blocks for
-  something else, which lists them all.
+  something else. One stop holds as many as fit in 3,500 characters, and
+  passes and blocks each work through them all.
 - **Exit codes:** 2 blocks, with the report (at most 9,000 characters) on
   stderr; 0 passes; 1 means it could not check, which Legato records as
   failed and lets through.
