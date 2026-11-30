@@ -24,7 +24,10 @@ type Options struct {
 	Bin    string // codeeval binary for the hook ("" = codeeval on PATH)
 	Config string // codeeval config file for the hook (absolute), optional
 	Link   string // Legato: the released hook folder to link instead of writing files
-	DryRun bool
+	// Requires is, for Legato, the path the hook needs: the folder holding
+	// codeeval, or the binary.
+	Requires string
+	DryRun   bool
 }
 
 type script struct {

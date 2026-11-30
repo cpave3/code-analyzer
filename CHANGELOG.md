@@ -2,6 +2,14 @@
 
 All versions are local proof-of-concept builds; there is no remote or release.
 
+## Unreleased
+
+- **The Legato hook declares its binary in `requires.paths`** (CE-8) instead
+  of naming a Legato resource, so it is on without one. It needs a Legato
+  with `requires.paths` (LEG-730): **upgrade Legato first**, since an older
+  one lists the hook as invalid. `hook install --tool legato` writes the
+  install's own path, and links a release only when
+  `~/.local/share/codeeval/current` leads to it; elsewhere it writes files.
 ## 0.9.3-poc
 
 - **Requires judgement** (CE-7): `check` and `analyze` list new code that may
