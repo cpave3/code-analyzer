@@ -167,8 +167,25 @@ func TestLegatoHookRequiresTheInstall(t *testing.T) {
 		install func(t *testing.T, root string) (bin, want string)
 		args    []string
 	}{
-		{"a checkout's build requires its folder", func(t *testing.T, root string) (string, string) {
-			return binary, filepath.Dir(binary)
+		// Not its folder: Legato makes what a hook requires read-only, and
+		// agents build there.
+		{"a build requires its binary alone", func(t *testing.T, root string) (string, string) {
+			bin := filepath.Join(root, "bin", "codeeval")
+			if out, err := exec.Command("install", "-D", binary, bin).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			return bin, bin
+		}, nil},
+		{"a build reached through a link requires the binary it leads to", func(t *testing.T, root string) (string, string) {
+			bin := filepath.Join(root, "codeeval")
+			if out, err := exec.Command("cp", binary, bin).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			link := filepath.Join(t.TempDir(), "codeeval")
+			if err := os.Symlink(bin, link); err != nil {
+				t.Fatal(err)
+			}
+			return link, bin
 		}, nil},
 		{"a release requires its current link", func(t *testing.T, root string) (string, string) {
 			return releaseIn(t, root), filepath.Join(root, "current")
@@ -211,10 +228,7 @@ func TestLegatoHookRequiresTheInstall(t *testing.T) {
 			}
 			got := requiredPath(t, filepath.Join(legatoFolder(home), "HOOK.yaml"))
 			if got != want {
-				// The build's folder may be reached through a link.
-				if real, _ := filepath.EvalSymlinks(want); got != real {
-					t.Errorf("requires %s, want %s", got, want)
-				}
+				t.Errorf("requires %s, want %s", got, want)
 			}
 		})
 	}

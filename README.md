@@ -285,21 +285,18 @@ codeeval hook uninstall --tool legato [--dir DIR]
   `~/.legato/managed-hooks/codeeval`; install again after an upgrade. For a
   release that `~/.local/share/codeeval/current` leads to, it makes that
   folder a link to the release's `legato-hook/` instead, so moving `current`
-  upgrades the hook of agents started after that (`--copy` writes files). A hook folder
-  CodeEval did not write is left alone.
+  upgrades the hook of agents started after that (`--copy` writes files). A
+  hook folder CodeEval did not write is left alone.
 - **`--dir`:** CodeEval cannot read Legato's `managed_hooks.dir`. When that
   folder has moved, pass `--dir <folder>/codeeval`. Legato wants the folder
   (or link) named `codeeval`.
 - **The binary:** `HOOK.yaml` declares it in `requires.paths`, and Legato
   mounts that path read-only for the hook only. No Legato resource is needed.
-  The path is the release's `current` link, else the folder of the binary
-  that ran the install, else the binary itself when it is not named
-  `codeeval`; `--bin` requires the binary given. When it is missing the hook
-  is off (`off:missing-dependency`). A sandboxed agent cannot write to it, so
-  install from a release, not from a folder agents build into, such as
-  `$GOBIN`. The script looks in
-  `LEGATO_HOOK_PATH_CODEEVAL`, then `LEGATO_HOOK_RESOURCE_CODEEVAL`, then
-  `CODEEVAL_BIN`, then `PATH`.
+  The path is the release's folder (its `current` link when there is one),
+  else the binary that ran the install; `--bin` requires the binary given.
+  When it is missing the hook is off (`off:missing-dependency`). A sandboxed
+  agent cannot write to it. The script looks in `LEGATO_HOOK_PATH_CODEEVAL`,
+  then `LEGATO_HOOK_RESOURCE_CODEEVAL`, then `CODEEVAL_BIN`, then `PATH`.
 - **Which Legato:** one with `requires.paths` (LEG-730). An older one lists
   the hook as invalid and leaves it off, so **upgrade Legato first, then
   install the hook**. To keep an older Legato, copy the files (`--copy`) and

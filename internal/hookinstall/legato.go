@@ -43,11 +43,12 @@ func LegatoDir() (string, error) {
 // release's: a release cannot know where it will be installed.
 const legatoStandard = "~/.local/share/codeeval/current"
 
-// LegatoInstall is what a hook for the running binary requires: its release
-// (through a `current` link to it, so the hook follows upgrades), else the
-// binary's folder, else a binary of another name itself. link is the
-// release's legato-hook folder when linking that will do: its manifest
-// requires legatoStandard, so only when that leads to this release.
+// LegatoInstall is what a hook for the running binary requires: its release's
+// folder (through a `current` link to it, so the hook follows upgrades), else
+// the binary alone, since Legato makes what a hook requires read-only and
+// agents may build in the binary's folder. link is the release's legato-hook
+// folder when linking that will do: its manifest requires legatoStandard, so
+// only when that leads to this release.
 func LegatoInstall() (path, link string, err error) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -56,18 +57,15 @@ func LegatoInstall() (path, link string, err error) {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return "", "", err
 	}
-	if filepath.Base(exe) != "codeeval" {
-		return exe, "", nil
-	}
 	dir := filepath.Dir(exe)
+	released, err := ownLegatoFolder(filepath.Join(dir, "legato-hook"))
+	if err != nil || !released || filepath.Base(exe) != "codeeval" {
+		return exe, "", err
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		standard := filepath.Join(home, strings.TrimPrefix(legatoStandard, "~"))
 		if leadsTo(standard, dir) {
-			folder := filepath.Join(standard, "legato-hook")
-			if own, err := ownLegatoFolder(folder); err != nil || !own {
-				return standard, "", err
-			}
-			return standard, folder, nil
+			return standard, filepath.Join(standard, "legato-hook"), nil
 		}
 	}
 	if current := filepath.Join(filepath.Dir(dir), "current"); leadsTo(current, dir) {
