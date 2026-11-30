@@ -334,6 +334,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 		fmt.Fprintf(w, "| Change size | %d changed supported source lines in %d files |\n", ck.Size.ChangedSupportedLines, ck.Size.ChangedSupportedFiles)
 		fmt.Fprintf(w, "| Debt Δ (codebase) | %+.2f: complexity %+.2f, nesting %+.2f, duplication %+.2f, architecture %+.2f |\n", l.Total, l.Complexity, l.Nesting, l.Duplication, l.Architecture)
 		fmt.Fprintf(w, "| Debt in scope | %.2f → %.2f |\n", ck.ScopeDebtBefore, ck.ScopeDebtAfter)
+		writeJudgementRows(w, ck)
 		fmt.Fprintf(w, "| Debt factors | %d introduced or worsened, %d reduced or removed |\n", r.FactorsWorse, r.FactorsBetter)
 		fmt.Fprintf(w, "| Decision points (changed scope) | %+d |\n", ck.Changed.NetDecisionPoints)
 		fmt.Fprintf(w, "| Defects | introduced %d gate, %d advisory · resolved %d · unchanged %d |\n", d.Totals.Gate, d.Totals.Advisory, len(d.Resolved), d.Persisting)
@@ -369,9 +370,14 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if r.explain != nil {
 		scorev2.WriteExplainMarkdown(&sec, r.explain, detailed)
 	} else {
-		scorev2.WriteCheckMarkdown(&sec, r.check)
+		ck := *r.check
+		ck.Judgement = nil // a section of its own, below
+		scorev2.WriteCheckMarkdown(&sec, &ck)
 	}
 	fmt.Fprintln(w, demote(sec.Bytes()))
+	if r.check != nil {
+		scorev2.WriteJudgementMarkdown(w, r.check.Judgement, "#")
+	}
 	sec.Reset()
 	fmt.Fprintln(w, "# Defects (rules/v1)")
 	rules.WriteMarkdown(&sec, d)
@@ -383,6 +389,16 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	fmt.Fprintln(w)
 	for _, n := range r.Notes {
 		fmt.Fprintf(w, "- %s\n", n)
+	}
+}
+
+// writeJudgementRows summarises what the check asks about but never fails on.
+func writeJudgementRows(w io.Writer, ck *scorev2.CheckReport) {
+	if ck.Relocated != nil {
+		fmt.Fprintf(w, "| Relocated code | %s |\n", ck.Relocated.Note)
+	}
+	if ck.Judgement != nil {
+		fmt.Fprintf(w, "| Requires judgement (never fails) | %d item(s) |\n", len(ck.Judgement.Items))
 	}
 }
 

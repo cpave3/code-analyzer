@@ -1,0 +1,198 @@
+// Package judgement finds refactors that may only lower a score: code whose
+// shape is objective, but whose worth takes judgement. Its findings are
+// questions for whoever made the change. They never fail a check and carry no
+// debt.
+//
+// Every detector looks only at what a change introduced: callables that are
+// new in the target, and the changed callables that call them. A callable that
+// was renamed (Input.Renamed, its old name gone) is not new.
+//
+// Detectors read Tree-sitter syntax trees through a grammar (grammar.go), so a
+// language is supported once it has one. Nothing is type-checked: calls are
+// matched by name.
+package judgement
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/cameron/code-evaluator/internal/change"
+	"github.com/cameron/code-evaluator/internal/config"
+	"github.com/cameron/code-evaluator/internal/index"
+	"github.com/cameron/code-evaluator/internal/model"
+	"github.com/cameron/code-evaluator/internal/rules"
+)
+
+// Version identifies the detectors' semantics.
+const Version = "judgement/v1"
+
+// The questions each detector asks, in the order items are listed.
+var questions = map[string]string{
+	config.JudgeMovedCode:   "Did the extraction reduce complexity, or just relocate it?",
+	config.JudgeLiteralLoop: "Is the table clearer than the branches it replaced?",
+	config.JudgeTuple:       "Should these be two functions, or stay inline?",
+	config.JudgeThinWrapper: "Did this name add meaning, or only move a line?",
+}
+
+var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper}
+
+// Signal is one detector's observation about an item.
+type Signal struct {
+	Detector string `json:"detector"`
+	Detail   string `json:"detail"`
+	Question string `json:"question"`
+}
+
+// Item is one piece of code to decide on.
+type Item struct {
+	// ID is stable while the same detectors report the same code, so a hook
+	// can ask about an item once.
+	ID        string   `json:"id"`
+	File      string   `json:"file"`
+	Symbol    string   `json:"symbol"`
+	Language  string   `json:"language"`
+	StartLine int      `json:"startLine"`
+	EndLine   int      `json:"endLine"`
+	Signals   []Signal `json:"signals"`
+}
+
+// Accepted is a signal the project decided to keep.
+type Accepted struct {
+	Detector string `json:"detector"`
+	File     string `json:"file"`
+	Symbol   string `json:"symbol"`
+	By       string `json:"by"` // config | comment
+	Reason   string `json:"reason"`
+}
+
+// Support says where a detector works.
+type Support struct {
+	Detector  string   `json:"detector"`
+	Languages []string `json:"languages"`
+	Disabled  bool     `json:"disabled,omitempty"`
+}
+
+// Move is code that left a callable for a new one, nearly unchanged.
+type Move struct {
+	Helper *model.Symbol `json:"-"` // the new callable
+	From   *model.Symbol `json:"-"` // the callable it left, in the target
+	Origin *model.Symbol `json:"-"` // and in the base
+	Depth  int           `json:"-"` // nesting at the call; 0 when the call is indirect
+}
+
+// Section is the "Requires judgement" part of a check.
+type Section struct {
+	Version  string     `json:"version"`
+	Items    []Item     `json:"items"`
+	Accepted []Accepted `json:"accepted,omitempty"`
+	Support  []Support  `json:"detectors"`
+	Moves    []Move     `json:"-"`
+}
+
+// Input is a change to look at.
+type Input struct {
+	Base, Target *index.Snapshot
+	Change       *change.Set
+	Config       *config.Config
+	// Renamed maps a target callable's key to the base callable it descends
+	// from.
+	Renamed map[string]*model.Symbol
+	InScope func(path string) bool
+}
+
+// Run looks for code that requires judgement.
+func Run(in Input) *Section {
+	r := load(in)
+	defer r.close()
+	s := &Section{Version: Version, Items: []Item{}}
+	cfg := in.Config.Judgement
+	for _, d := range order {
+		off := slices.Contains(cfg.Disable, d)
+		s.Support = append(s.Support, Support{Detector: d, Languages: slices.Sorted(maps.Keys(grammars)), Disabled: off})
+		if off {
+			continue
+		}
+		for _, f := range detectors[d](r, cfg) {
+			s.add(r, d, f, cfg.Accept)
+		}
+	}
+	for i := range s.Items {
+		s.Items[i].ID = id(s.Items[i])
+	}
+	slices.SortStableFunc(s.Items, func(a, b Item) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(a.File, b.File), cmp.Compare(a.StartLine, b.StartLine))
+	})
+	return s
+}
+
+// found is a detector's observation: the callable, the lines in it (0 = all
+// of it) and what was seen.
+type found struct {
+	c         *callable
+	line, end int
+	detail    string
+	move      *Move
+}
+
+var detectors = map[string]func(*run, config.Judgement) []found{
+	config.JudgeThinWrapper: thinWrappers,
+	config.JudgeTuple:       unrelatedTuples,
+	config.JudgeLiteralLoop: literalCheckLoops,
+	config.JudgeMovedCode:   movedCode,
+}
+
+func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {
+	sym := f.c.sym
+	if r.in.InScope != nil && !r.in.InScope(sym.File) {
+		return
+	}
+	if f.move != nil {
+		s.Moves = append(s.Moves, *f.move) // accepted code is still relocated code
+	}
+	line := cmp.Or(f.line, sym.StartLine)
+	if by, reason, ok := accepted(f, detector, line, accept); ok {
+		s.Accepted = append(s.Accepted, Accepted{detector, sym.File, sym.DisplayName(), by, reason})
+		return
+	}
+	sig := Signal{Detector: detector, Detail: f.detail, Question: questions[detector]}
+	for i, it := range s.Items {
+		// One decision per new callable, whatever was seen in it. A finding
+		// inside a callable is about those lines.
+		if f.line == 0 && it.File == sym.File && it.Symbol == sym.DisplayName() && it.StartLine == sym.StartLine {
+			s.Items[i].Signals = append(s.Items[i].Signals, sig)
+			return
+		}
+	}
+	s.Items = append(s.Items, Item{File: sym.File, Symbol: sym.DisplayName(), Language: f.c.file.g.id,
+		StartLine: line, EndLine: cmp.Or(f.end, sym.EndLine), Signals: []Signal{sig}})
+}
+
+func accepted(f found, detector string, line int, accept []config.AcceptedPattern) (by, reason string, ok bool) {
+	if reason, ok := rules.Suppression(f.c.file.src, line, "judgement/"+detector); ok {
+		return "comment", reason, true
+	}
+	for _, a := range accept {
+		if a.Matches(detector, f.c.sym.File, f.c.sym.DisplayName()) {
+			return "config", a.Reason, true
+		}
+	}
+	return "", "", false
+}
+
+func rank(it Item) int { return slices.Index(order, it.Signals[0].Detector) }
+
+func id(it Item) string {
+	parts := []string{it.File, it.Symbol}
+	for _, s := range it.Signals {
+		parts = append(parts, s.Detector)
+		if s.Detector == config.JudgeLiteralLoop {
+			parts = append(parts, s.Detail) // a callable may hold several loops
+		}
+	}
+	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return "j-" + hex.EncodeToString(h[:4])
+}

@@ -35,6 +35,9 @@ type Config struct {
 	// Defects configures `codeeval defects` (internal/rules). Omitted when
 	// empty so existing configuration hashes are unchanged.
 	Defects Defects `json:"defects,omitzero"`
+	// Judgement configures the "Requires judgement" section of a check
+	// (internal/judgement). Omitted when empty, as Defects is.
+	Judgement Judgement `json:"judgement,omitzero"`
 }
 
 // Defects configures the defect rules.
@@ -120,6 +123,9 @@ func Load(path string) (*Config, error) {
 		if r.From == "" || (r.To == "" && len(r.Only) == 0) {
 			return nil, fmt.Errorf("config %s: architecture rule %q needs from and either to or only", path, r.Name)
 		}
+	}
+	if err := c.Judgement.validate(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {
 		if _, err := compile(g); err != nil {

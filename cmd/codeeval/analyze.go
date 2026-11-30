@@ -185,6 +185,9 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	d.Base, d.Target = &b.rev, &t.rev
 	out := combined.Change(ck, d)
 	out.Checks = a.checks
+	if a.checks == "broad" {
+		ck.Judgement = nil // the quick check's job, as debt is
+	}
 	if a.checks != "quick" {
 		bc, tc := clones.Analyze(b.snap, a.cfg, a.langs, a.scope.Match), clones.Analyze(t.snap, a.cfg, a.langs, a.scope.Match)
 		tc.NearMisses, tc.Fragments = clones.Introduced(bc.NearMisses, tc.NearMisses), clones.Introduced(bc.Fragments, tc.Fragments)

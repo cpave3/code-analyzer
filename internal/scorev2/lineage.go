@@ -15,7 +15,7 @@ import (
 // one renamed or moved, possibly with edits.
 const HeirSimilarity = 0.5
 
-// lineage maps each changed target callable's key to the base callable it
+// Lineage maps each changed target callable's key to the base callable it
 // descends from, so a check compares a callable with its own past rather
 // than reporting a rename as new debt.
 //
@@ -25,7 +25,7 @@ const HeirSimilarity = 0.5
 // wrapper that calls the new name), takes over that old callable's lineage.
 // Each old callable has at most one heir; the most similar pair wins.
 // change.Set keeps its own exact-body rename pairing for scoring/v1.
-func lineage(cs *change.Set) map[string]*model.Symbol {
+func Lineage(cs *change.Set) map[string]*model.Symbol {
 	l := collect(cs)
 	usedT, usedB := map[*model.Symbol]bool{}, map[*model.Symbol]bool{}
 	for _, p := range l.pairs() {
