@@ -1,0 +1,1 @@
+Not Go: the TypeScript fixtures are read, not built.
