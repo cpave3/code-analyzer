@@ -21,6 +21,11 @@ tasks:
     cmds:
       - go install ./cmd/codeeval
 
+  release:
+    desc: Build a release folder with the binary and legato-hook/ (task release -- DIR; default bin/release/<commit>)
+    cmds:
+      - ./scripts/release.sh {{.CLI_ARGS}}
+
   link:
     desc: Build codeeval and symlink it into $GOBIN (defaults to $GOPATH/bin)
     cmds:

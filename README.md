@@ -25,6 +25,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt, score, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
+| `codeeval hook install --tool legato` | Give the quick check to every agent Legato starts, as a [Legato managed hook](#legato-managed-hook) (`uninstall` removes it) | – |
 | `codeeval rules` | The defect rules and which languages implement each, with per-language coverage notes | – |
 | `codeeval attribution --base A --target B --group-by model,harness,workflow [--defects]` | Per-step v2 debt deltas (and defects) grouped by commit provenance: which model, harness and workflow made each change | v2 (+ `rules/v1`) |
 | `codeeval languages` / `analyzers` / `version` | Adapters and their limits, analyzers, version | – |
@@ -269,6 +270,66 @@ templates (a skill and a Stop hook) are in
 samples in `examples/legato/fix/`. The remediation text is rule-based guidance,
 not a guarantee. The numbers are uncalibrated structural proxies, and nothing
 here checks behaviour.
+
+## Legato managed hook
+
+[Legato](https://github.com/cpave3/legato) gives *managed hooks* to the agents
+it starts. CodeEval's checks what an agent changed each time it ends its turn:
+
+```bash
+codeeval hook install --tool legato [--dir DIR] [--copy] [--bin PATH] [--dry-run]
+codeeval hook uninstall --tool legato [--dir DIR]
+```
+
+- **Install:** makes `~/.legato/managed-hooks/codeeval` a link to the
+  `legato-hook/` folder of the release the command runs from, through the
+  `current` link beside the release when there is one, so moving `current`
+  upgrades the hook. Outside a release (a checkout's build), or with `--copy`
+  or `--bin`, it writes the files (`HOOK.yaml` and `stop-analyze.sh`) instead;
+  install again after an upgrade. A hook folder CodeEval did not write is
+  left alone.
+- **`--dir`:** CodeEval cannot read Legato's `managed_hooks.dir`. When that
+  folder has moved, pass `--dir <folder>/codeeval`. Legato wants the folder
+  (or link) named `codeeval`.
+- **The resource:** Legato must have a
+  [resource](https://github.com/cpave3/legato/blob/main/site/src/content/docs/agent-tools/managed-hooks.md#resources)
+  named `codeeval`: the binary, or a folder holding it. Rename the one for
+  the pinned CodeEval to that. Without it Legato leaves the hook off.
+  `CODEEVAL_BIN`, then `PATH`, are tried only if the resource holds no binary;
+  `--bin` sets `CODEEVAL_BIN`.
+- **What it checks:** `codeeval analyze --checks quick` on the working tree:
+  v2 debt and the single-file defect rules, on changed files. It blocks on an
+  introduced gate defect or a debt rise of more than `CODEEVAL_DEBT_BUDGET`
+  points (default 10).
+- **Base:** the commit checked out when Legato started the agent (`head` in
+  its seed). After a rebase or reset that commit is no longer in `HEAD`'s
+  history, and the base is the merge-base with the default branch, so the
+  agent is never blamed for other people's merged work. Without a seed:
+  `CODEEVAL_BASE`, else that merge-base, else `HEAD`. The report says which.
+- **Exit codes:** 2 blocks, with the report (at most 9,000 characters) on
+  stderr; 0 passes; 1 means it could not check, which Legato records as
+  failed and lets through.
+
+How it differs from the Claude Code hook
+([integrations/claude-code/](integrations/claude-code/README.md)):
+
+| | Claude Code hook | Legato managed hook |
+|---|---|---|
+| Where | one project's `.claude/` | every agent Legato starts |
+| Base | `SessionStart` script, moved at each passing stop | Legato's seed, fixed for the execution |
+| State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR` only; nothing in the repository |
+| A stop after a block (`stop_hook_active`) | passes | is checked again; Legato caps blocks at 3 per turn and 20 per session |
+| Checks | quick, and broad in the background | quick only: Legato kills a hook's processes |
+| Off switch | `CODEEVAL_HOOK=off` | Legato's Settings > Agents > Managed hooks |
+| Approved pull request | tells the user, does not block | does not block; Legato does not show the message yet |
+
+Both keep the fingerprint rule (the same failure never blocks twice) and
+`CODEEVAL_HOOK_MAX_BLOCKS` (default 3), and read `CODEEVAL_CONFIG`,
+`CODEEVAL_PATHS`, `CODEEVAL_DEBT_FAIL_ON` and `CODEEVAL_DEFECTS_FAIL_ON`.
+
+**Releases:** `scripts/release.sh [DIR]` (`task release`) builds a release
+folder: the binary, its README and skill, and `legato-hook/`, written by that
+binary's `hook install --tool legato --copy`.
 
 ## Debt graph view (POC)
 
