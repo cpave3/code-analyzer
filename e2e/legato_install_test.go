@@ -1,0 +1,210 @@
+package e2e
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// runIn runs codeeval with HOME set to a scratch folder, so the default
+// --dir lands there.
+func runIn(t *testing.T, home string, args ...string) run {
+	t.Helper()
+	cmd := exec.Command(binary, args...)
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	err := cmd.Run()
+	r := run{stdout: out.String(), stderr: errb.String()}
+	if ee, ok := err.(*exec.ExitError); ok {
+		r.code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func legatoFolder(home string) string {
+	return filepath.Join(home, ".legato", "managed-hooks", "codeeval")
+}
+
+func mustRun(t *testing.T, home string, args ...string) run {
+	t.Helper()
+	r := runIn(t, home, args...)
+	if r.code != 0 {
+		t.Fatalf("codeeval %v: exit %d\n%s", args, r.code, r.stderr)
+	}
+	return r
+}
+
+func TestLegatoHookInstall(t *testing.T) {
+	home := t.TempDir()
+	dir := legatoFolder(home)
+
+	r := mustRun(t, home, "hook", "install", "--tool", "legato", "--dry-run")
+	for _, f := range []string{"HOOK.yaml", "stop-analyze.sh"} {
+		if !strings.Contains(r.stdout, "would be created   "+filepath.Join(dir, f)) {
+			t.Errorf("dry run does not list %s:\n%s", f, r.stdout)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".legato")); err == nil {
+		t.Error("a dry run wrote files")
+	}
+
+	mustRun(t, home, "hook", "install", "--tool", "legato")
+	if _, err := os.Stat(filepath.Join(dir, "HOOK.yaml")); err != nil {
+		t.Error(err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "stop-analyze.sh")); err != nil || fi.Mode().Perm()&0o111 != 0o111 {
+		t.Errorf("stop-analyze.sh missing or not executable: %v", err)
+	}
+	if r := mustRun(t, home, "hook", "install", "--tool", "legato"); strings.Count(r.stdout, "unchanged") != 2 {
+		t.Errorf("a second install should change nothing:\n%s", r.stdout)
+	}
+
+	other := filepath.Join(home, ".legato", "managed-hooks", "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, home, "hook", "uninstall", "--tool", "legato", "--dry-run")
+	if _, err := os.Stat(dir); err != nil {
+		t.Error("a dry-run uninstall removed the folder")
+	}
+	mustRun(t, home, "hook", "uninstall", "--tool", "legato")
+	if _, err := os.Stat(dir); err == nil {
+		t.Error("uninstall left the folder")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("uninstall removed another hook's folder")
+	}
+}
+
+// release is an installed release: scripts/release.sh's folder, reached
+// through a `current` link as the operator's is.
+func release(t *testing.T) (root, bin string) {
+	t.Helper()
+	root = t.TempDir()
+	script, _ := filepath.Abs(filepath.Join("..", "scripts", "release.sh"))
+	c := exec.Command("bash", script, filepath.Join(root, "abc123"))
+	c.Env = append(os.Environ(), "CODEEVAL_RELEASE_BIN="+binary)
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("release.sh: %v\n%s", err, out)
+	}
+	if err := os.Symlink("abc123", filepath.Join(root, "current")); err != nil {
+		t.Fatal(err)
+	}
+	return root, filepath.Join(root, "current", "codeeval")
+}
+
+func runBin(t *testing.T, bin, home string, args ...string) run {
+	t.Helper()
+	old := binary
+	binary = bin
+	defer func() { binary = old }()
+	return runIn(t, home, args...)
+}
+
+func TestReleaseShipsTheLegatoHook(t *testing.T) {
+	root, _ := release(t)
+	home := t.TempDir()
+	mustRun(t, home, "hook", "install", "--tool", "legato", "--copy")
+	for _, f := range []string{"HOOK.yaml", "stop-analyze.sh"} {
+		want, err := os.ReadFile(filepath.Join(legatoFolder(home), f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(root, "abc123", "legato-hook", f))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("the release's %s is not what the command writes (%v)", f, err)
+		}
+	}
+}
+
+func TestLegatoHookLinksAnInstalledRelease(t *testing.T) {
+	root, bin := release(t)
+	home := t.TempDir()
+	dir := legatoFolder(home)
+	install := func(args ...string) run {
+		t.Helper()
+		r := runBin(t, bin, home, append([]string{"hook", "install", "--tool", "legato"}, args...)...)
+		if r.code != 0 {
+			t.Fatalf("install %v: exit %d\n%s", args, r.code, r.stderr)
+		}
+		return r
+	}
+	install("--dry-run")
+	if _, err := os.Lstat(dir); err == nil {
+		t.Error("a dry run linked the folder")
+	}
+	install()
+	want := filepath.Join(root, "current", "legato-hook")
+	if got, err := os.Readlink(dir); err != nil || got != want {
+		t.Fatalf("link = %q (%v), want %s", got, err, want)
+	}
+	if r := install(); !strings.Contains(r.stdout, "unchanged") {
+		t.Errorf("a second install should change nothing:\n%s", r.stdout)
+	}
+	install("--copy")
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
+		t.Fatalf("--copy should replace the link with files: %v", err)
+	}
+	install()
+	if _, err := os.Readlink(dir); err != nil {
+		t.Errorf("installing again should replace CodeEval's own files with the link: %v", err)
+	}
+	if r := runBin(t, bin, home, "hook", "uninstall", "--tool", "legato"); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		t.Error("uninstall left the link")
+	}
+	if _, err := os.Stat(filepath.Join(want, "HOOK.yaml")); err != nil {
+		t.Errorf("uninstall followed the link into the release: %v", err)
+	}
+}
+
+func TestLegatoHookLeavesOtherFilesAlone(t *testing.T) {
+	_, bin := release(t)
+	home := t.TempDir()
+	dir := legatoFolder(home)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	theirs := filepath.Join(dir, "HOOK.yaml")
+	os.WriteFile(theirs, []byte("name: codeeval\n"), 0o644)
+	for _, args := range [][]string{{"install"}, {"install", "--copy"}, {"uninstall"}} {
+		r := runBin(t, bin, home, append([]string{"hook", args[0], "--tool", "legato"}, args[1:]...)...)
+		if r.code == 0 || !strings.Contains(r.stderr, "not written by codeeval") {
+			t.Errorf("%v over somebody else's hook: exit %d %s", args, r.code, r.stderr)
+		}
+	}
+	if b, _ := os.ReadFile(theirs); string(b) != "name: codeeval\n" {
+		t.Error("somebody else's HOOK.yaml was changed")
+	}
+
+	os.Remove(theirs)
+	mustRun(t, home, "hook", "install", "--tool", "legato", "--copy")
+	note := filepath.Join(dir, "notes.txt")
+	os.WriteFile(note, []byte("mine"), 0o644)
+	if r := runBin(t, bin, home, "hook", "install", "--tool", "legato"); r.code == 0 {
+		t.Error("linking must not drop a file CodeEval did not write")
+	}
+	mustRun(t, home, "hook", "uninstall", "--tool", "legato")
+	if _, err := os.Stat(note); err != nil {
+		t.Error("uninstall removed a file CodeEval did not write")
+	}
+}
+
+func TestLegatoHookPinnedBinary(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "codeeval")
+	mustRun(t, home, "hook", "install", "--tool", "legato", "--dir", dir, "--bin", binary)
+	b, err := os.ReadFile(filepath.Join(dir, "HOOK.yaml"))
+	if err != nil || !strings.Contains(string(b), `command: "CODEEVAL_BIN='`+binary+`' ./stop-analyze.sh"`) {
+		t.Errorf("--bin is not in the manifest (%v):\n%s", err, b)
+	}
+}
