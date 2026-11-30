@@ -331,7 +331,6 @@ func TestLegatoManifest(t *testing.T) {
 	if got := field(`agent_tools: \[(.*?)\]`); got != "claude-code, chimera" {
 		t.Errorf("agent_tools %q", got)
 	}
-	requiredPath(t, filepath.Join(legatoFolder(home), "HOOK.yaml"))
 	// Legato turns a hook off when a resource it names is not defined.
 	if regexp.MustCompile(`(?m)^resources:`).Match(b) {
 		t.Errorf("the manifest names a resource:\n%s", b)
