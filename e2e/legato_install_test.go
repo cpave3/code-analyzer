@@ -2,9 +2,12 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -206,5 +209,69 @@ func TestLegatoHookPinnedBinary(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(dir, "HOOK.yaml"))
 	if err != nil || !strings.Contains(string(b), `command: "CODEEVAL_BIN='`+binary+`' ./stop-analyze.sh"`) {
 		t.Errorf("--bin is not in the manifest (%v):\n%s", err, b)
+	}
+}
+
+// The manifest follows Legato's rules (internal/engine/managedhooks there).
+func TestLegatoManifest(t *testing.T) {
+	home := t.TempDir()
+	mustRun(t, home, "hook", "install", "--tool", "legato")
+	b, err := os.ReadFile(filepath.Join(legatoFolder(home), "HOOK.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	field := func(pattern string) string {
+		t.Helper()
+		m := regexp.MustCompile("(?m)^" + pattern).FindSubmatch(b)
+		if m == nil {
+			t.Fatalf("HOOK.yaml has no %s:\n%s", pattern, b)
+		}
+		return string(m[1])
+	}
+	if got, want := field(`name: (\S+)$`), filepath.Base(legatoFolder(home)); got != want {
+		t.Errorf("name %q, want the folder's name %q", got, want)
+	}
+	if got := field(`agent_tools: \[(.*?)\]`); got != "claude-code, chimera" {
+		t.Errorf("agent_tools %q", got)
+	}
+	if got := field(`resources: \[(.*?)\]`); got != "codeeval" {
+		t.Errorf("resources %q", got)
+	}
+	if n, err := strconv.Atoi(field(`    timeout: (\d+)`)); err != nil || n <= 0 || n > 50 {
+		t.Errorf("stop timeout %d (%v), want at most 50", n, err)
+	}
+	if got := field(`    command: (\S+)$`); got != "./stop-analyze.sh" {
+		t.Errorf("command %q", got)
+	}
+
+	// A repository with the Claude Code hook has the same check: the pattern
+	// matches every command that install writes.
+	yields := regexp.MustCompile(field(`  claude_code_command: '(.*)'$`))
+	project := t.TempDir()
+	git(t, project, "init", "-q")
+	mustRun(t, project, "hook", "install", "--tool", "claude-code", "--bin", binary)
+	b, err = os.ReadFile(filepath.Join(project, ".claude", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Hooks map[string][]struct{ Hooks []struct{ Command string } }
+	}
+	if err := json.Unmarshal(b, &settings); err != nil {
+		t.Fatal(err)
+	}
+	commands := 0
+	for event, groups := range settings.Hooks {
+		for _, g := range groups {
+			for _, h := range g.Hooks {
+				commands++
+				if !yields.MatchString(h.Command) {
+					t.Errorf("yields_to does not match the %s command %q", event, h.Command)
+				}
+			}
+		}
+	}
+	if commands < 2 {
+		t.Errorf("found %d commands in the generated settings.json", commands)
 	}
 }

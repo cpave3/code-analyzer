@@ -1,2 +1,134 @@
 #!/usr/bin/env bash
-exit 0
+# Legato managed hook, "stop": before an agent ends its turn, check what it
+# changed since Legato started it with `codeeval analyze --checks quick` (v2
+# debt, and the single-file defect rules on the changed files). Written by
+# `codeeval hook install --tool legato`.
+#
+# Exit 2 blocks, with the report on stderr; 0 passes; 1 is "could not check"
+# (no binary, no state folder, a codeeval error), which Legato records as
+# failed and lets through.
+#
+# Base: the seed's head (the commit checked out when Legato started the
+# agent) while it is in HEAD's history. After a rebase or reset it is not, and
+# a diff from it would hold other people's merged work, so the base is then
+# the merge-base with the default branch. Without a seed head: CODEEVAL_BASE,
+# else the merge-base with the default branch, else HEAD. The report says
+# which was used.
+#
+# It differs from codeeval-stop-analyze.sh (the Claude Code hook) in that:
+#   - state (fingerprints shown, block count, cache) is in
+#     $LEGATO_HOOK_STATE_DIR, per execution; nothing goes in the repository;
+#   - it re-checks when stop_hook_active is set: Legato caps the blocks;
+#   - there is no background check: Legato kills the hook's process group;
+#   - Legato turns it on and off, not CODEEVAL_HOOK.
+# As there, the same failure never blocks twice, at most
+# CODEEVAL_HOOK_MAX_BLOCKS (default 3) stops are blocked, debt may rise by
+# CODEEVAL_DEBT_BUDGET points (default 10), and once the branch's pull request
+# is approved (gh pr view) a failure is reported without blocking
+# (CODEEVAL_HOOK_WHEN_APPROVED=block keeps blocking).
+#
+# Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
+# CODEEVAL_PATHS, CODEEVAL_DEBT_FAIL_ON, CODEEVAL_DEBT_BUDGET,
+# CODEEVAL_DEFECTS_FAIL_ON, CODEEVAL_HOOK_MAX_BLOCKS,
+# CODEEVAL_HOOK_WHEN_APPROVED, CODEEVAL_GH.
+set -u
+export GIT_OPTIONAL_LOCKS=0   # never refresh the agent's index
+input=$(cat)
+failed() { echo "codeeval hook: $*" >&2; exit 1; }
+
+# json_str KEY: the first string value of KEY on stdin. A quoted key inside
+# another string is escaped (\"key\"), so it does not match.
+json_str() {
+  tr -d '\n' | grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"([^\"\\\\]|\\\\.)*\"" | head -1 |
+    sed -E -e 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//' -e 's/"$//' \
+      -e 's/\\u0026/\&/g' -e 's/\\u003[cC]/</g' -e 's/\\u003[eE]/>/g' -e 's/\\(["\/\\])/\1/g'
+}
+
+state=${LEGATO_HOOK_STATE_DIR:-}
+[ -n "$state" ] && mkdir -p "$state" 2>/dev/null || failed "no state folder (LEGATO_HOOK_STATE_DIR=$state)"
+
+# The binary: the codeeval resource (a file, a folder holding codeeval, or
+# several of them joined with ":"), else CODEEVAL_BIN, else PATH.
+find_bin() {
+  local p paths
+  IFS=: read -r -a paths <<< "${LEGATO_HOOK_RESOURCE_CODEEVAL:-}"
+  for p in ${paths[@]+"${paths[@]}"} "${CODEEVAL_BIN:-}"; do
+    [ -n "$p" ] || continue
+    [ -d "$p" ] && p="$p/codeeval"
+    [ -f "$p" ] && [ -x "$p" ] && { echo "$p"; return; }
+  done
+  command -v "${CODEEVAL_BIN:-codeeval}" 2>/dev/null || command -v codeeval 2>/dev/null
+}
+bin=$(find_bin) || failed "no codeeval binary: name a Legato resource codeeval, or set CODEEVAL_BIN"
+
+work=$(printf '%s' "$input" | json_str work_dir)
+[ -n "$work" ] || work=$(printf '%s' "$input" | json_str cwd)
+[ -n "$work" ] || work=$(pwd)
+cd "$work" 2>/dev/null || failed "cannot enter the work tree $work"
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0   # not a checkout: nothing to check
+git rev-parse -q --verify HEAD >/dev/null 2>&1 || exit 0        # no commit to compare with
+
+commit() { [ -n "$1" ] && git rev-parse -q --verify "$1^{commit}" 2>/dev/null; }
+fork_point() {
+  local b
+  for b in "$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)" origin/main; do
+    [ -n "$b" ] && base=$(git merge-base HEAD "$b" 2>/dev/null) && { why="merge-base with $b"; return; }
+  done
+  base=$(git rev-parse HEAD) why="HEAD"
+}
+seed=$( { [ -r "${LEGATO_HOOK_SEED:-}" ] && json_str head < "$LEGATO_HOOK_SEED"; } 2>/dev/null)
+if seed=$(commit "$seed"); then
+  if git merge-base --is-ancestor "$seed" HEAD 2>/dev/null; then
+    base=$seed why="where Legato started the agent"
+  else
+    fork_point
+    why="$why; history was rewritten since Legato started the agent at ${seed:0:12}"
+  fi
+elif base=$(commit "${CODEEVAL_BASE:-}"); then
+  why="CODEEVAL_BASE"
+else
+  fork_point
+fi
+
+args=(analyze --repo "$work" --base "$base" --working-tree --checks quick
+  --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
+  --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --format md)
+[ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
+[ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
+out=$("$bin" "${args[@]}" 2>"$state/analyze.err"); code=$?
+[ "$code" -eq 0 ] && exit 0
+[ "$code" -eq 3 ] || failed "codeeval analyze exited $code: $(tail -c 1000 "$state/analyze.err")"
+
+shown="$state/shown" blocks="$state/blocks"
+fp=$(printf '%s\n' "$out" | sed -n 's/^Failure fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)
+[ -n "$fp" ] && [ -f "$shown" ] && grep -qx "$fp" "$shown" && exit 0   # this failure was shown
+count=$( [ -f "$blocks" ] && wc -l < "$blocks" || echo 0 )
+[ "$count" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && exit 0   # session budget spent
+echo "${fp:-unknown}" >> "$shown"
+
+approved() {
+  local gh=${CODEEVAL_GH:-gh} t=() d
+  [ "${CODEEVAL_HOOK_WHEN_APPROVED:-advisory}" = "advisory" ] && command -v "$gh" >/dev/null 2>&1 || return 1
+  command -v timeout >/dev/null 2>&1 && t=(timeout 10)
+  d=$(${t[@]+"${t[@]}"} "$gh" pr view --json reviewDecision -q .reviewDecision 2>/dev/null) && [ "$d" = "APPROVED" ]
+}
+if approved; then
+  printf '{"systemMessage": "CodeEval found new findings since %s, but this branch'"'"'s pull request is already approved, so the stop was not blocked. To see them: codeeval analyze --base %s --working-tree --checks quick"}\n' "${base:0:12}" "${base:0:12}"
+  exit 0
+fi
+echo block >> "$blocks"
+
+msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified.
+Base: ${base:0:12} ($why), compared with the working tree.
+This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code.
+
+$out"
+# Legato's limit is 10,000 characters with its own prefix. Counted in bytes,
+# and cut at a line's end, so no character is split.
+LC_ALL=C
+if [ "${#msg}" -gt 9000 ]; then
+  msg=${msg:0:8900}
+  msg="${msg%$'\n'*}"$'\n'"(report cut to fit)"
+fi
+printf '%s\n' "$msg" >&2
+exit 2

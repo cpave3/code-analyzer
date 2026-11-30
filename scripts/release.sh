@@ -20,4 +20,5 @@ else
 fi
 cp "$root/integrations/claude-code/README.md" "$dir/README.md"
 cp "$root/integrations/claude-code/skills/codeeval-complexity/SKILL.md" "$dir/SKILL.md"
-"$dir/codeeval" hook install --tool legato --copy --dir "$dir/legato-hook"
+"$dir/codeeval" hook install --tool legato --copy --dir "$dir/legato-hook" >/dev/null
+echo "$dir"
