@@ -27,6 +27,11 @@
 # is approved (gh pr view) a failure is reported without blocking
 # (CODEEVAL_HOOK_WHEN_APPROVED=block keeps blocking).
 #
+# Code that requires judgement is not a failure: a stop that passes hands each
+# item over once, as additionalContext, and a stop that blocks for something
+# else lists them too. Legato's runner does not forward a stop's context yet;
+# until it does, the agent sees the items with a block.
+#
 # Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
 # CODEEVAL_PATHS, CODEEVAL_DEBT_FAIL_ON, CODEEVAL_DEBT_BUDGET,
 # CODEEVAL_DEFECTS_FAIL_ON, CODEEVAL_HOOK_MAX_BLOCKS,
@@ -97,39 +102,81 @@ args=(analyze --repo "$work" --base "$base" --working-tree --checks quick
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 out=$("$bin" "${args[@]}" 2>"$state/analyze.err"); code=$?
-[ "$code" -eq 0 ] && exit 0
-[ "$code" -eq 3 ] || failed "codeeval analyze exited $code: $(tail -c 1000 "$state/analyze.err")"
+[ "$code" -eq 0 ] || [ "$code" -eq 3 ] || failed "codeeval analyze exited $code: $(tail -c 1000 "$state/analyze.err")"
 
-shown="$state/shown" blocks="$state/blocks"
-fp=$(printf '%s\n' "$out" | sed -n 's/^Failure fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)
-[ -n "$fp" ] && [ -f "$shown" ] && grep -qx "$fp" "$shown" && exit 0   # this failure was shown
-count=$( [ -f "$blocks" ] && wc -l < "$blocks" || echo 0 )
-[ "$count" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && exit 0   # session budget spent
-echo "${fp:-unknown}" >> "$shown"
-
+shown="$state/shown" blocks="$state/blocks" judged="$state/judged" listed="$state/listed"
 approved() {
   local gh=${CODEEVAL_GH:-gh} t=() d
   [ "${CODEEVAL_HOOK_WHEN_APPROVED:-advisory}" = "advisory" ] && command -v "$gh" >/dev/null 2>&1 || return 1
   command -v timeout >/dev/null 2>&1 && t=(timeout 10)
   d=$(${t[@]+"${t[@]}"} "$gh" pr view --json reviewDecision -q .reviewDecision 2>/dev/null) && [ "$d" = "APPROVED" ]
 }
+# Code that requires judgement never fails a check: its items are asked about
+# once each, without blocking, and come along with any block.
+items() { printf '%s\n' "$1" | grep -E '^- \[j-[0-9a-f]+\] '; }
+report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# Requires judgement/} !skip'; }
+# ask ITEMS: the request, and (in asked) the IDs that fit in it.
+ask() {
+  local line n=0
+  asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n + ${#line})); [ "$n" -gt 3500 ] && [ "${#asked[@]}" -gt 0 ] && break
+    request="$request"$'\n'"$line"
+    line=${line#- [}; asked+=("${line%%]*}")
+  done <<< "$1"
+}
+# unasked ITEMS FILE: those whose IDs are not in the file.
+unasked() {
+  local line id
+  while IFS= read -r line; do
+    id=${line#- [}; id=${id%%]*}
+    [ -n "$id" ] && ! grep -qx -- "$id" "$2" 2>/dev/null && printf '%s\n' "$line"
+  done <<< "$1"
+}
+json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
+# offer: a stop that passes hands the new items over as context, not a block.
+offer() {
+  local new
+  new=$(unasked "$(items "$out")" "$judged")
+  [ -n "$new" ] && ! approved || return 0
+  ask "$new"
+  printf '%s\n' "${asked[@]}" >> "$judged"
+  printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request")"
+}
+
+[ "$code" -eq 0 ] && { offer; exit 0; }
+fp=$(printf '%s\n' "$out" | sed -n 's/^Failure fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)
+[ -n "$fp" ] && [ -f "$shown" ] && grep -qx "$fp" "$shown" && { offer; exit 0; }   # this failure was shown
+count=$( [ -f "$blocks" ] && wc -l < "$blocks" || echo 0 )
+[ "$count" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && { offer; exit 0; }   # session budget spent
+echo "${fp:-unknown}" >> "$shown"
+
 if approved; then
   printf '{"systemMessage": "CodeEval found new findings since %s, but this branch'"'"'s pull request is already approved, so the stop was not blocked. To see them: codeeval analyze --base %s --working-tree --checks quick"}\n' "${base:0:12}" "${base:0:12}"
   exit 0
 fi
 echo block >> "$blocks"
+request="" asked=()
+judge=$(unasked "$(items "$out")" "$listed")   # not "$judged": Legato may have dropped what a pass offered
+if [ -n "$judge" ]; then
+  ask "$judge"
+  printf '%s\n' "${asked[@]}" | tee -a "$listed" >> "$judged"
+fi
 
 msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified.
 Base: ${base:0:12} ($why), compared with the working tree.
 This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code.
 
-$out"
+$(report "$out")"
 # Legato's limit is 10,000 characters with its own prefix. Counted in bytes,
 # and cut at a line's end, so no character is split.
 LC_ALL=C
-if [ "${#msg}" -gt 9000 ]; then
-  msg=${msg:0:8900}
+limit=$((9000 - ${#request}))
+if [ "${#msg}" -gt "$limit" ]; then
+  msg=${msg:0:$((limit - 100))}
   msg="${msg%$'\n'*}"$'\n'"(report cut to fit)"
 fi
 printf '%s\n' "$msg" >&2
+[ -n "$request" ] && printf '\n%s\n' "$request" >&2
 exit 2

@@ -28,6 +28,12 @@
 # keeps blocking). SessionStart prints the same quick check for the agent to
 # run before it pushes.
 #
+# Code that requires judgement (thin wrappers, unrelated tuples, literal-check
+# loops, moved code) is not a failure. A stop that passes hands each item to
+# the agent once, as additionalContext (exit 0, no decision), and a stop that
+# blocks for something else lists them too. A batch is bounded; the rest is
+# asked about at the next stops, from judged-base once the base has moved on.
+#
 # Escape hatches, so the hook never traps an agent in a fixing loop or forces
 # it to "fix" a false positive:
 #   - it blocks at most once per turn (stop_hook_active);
@@ -40,7 +46,7 @@
 #   - a false positive can be suppressed in code with a reasoned comment
 #     `codeeval-ignore <rule-id>: <reason>` (listed in reports, not hidden).
 # State is per Claude session, in <git-dir>/codeeval/<session_id>/:
-# session-base, checked-base, broad-base, hook-state{,.blocks} and broad/ (reset by
+# session-base, checked-base, broad-base, hook-state{,.blocks}, judged{,-base} and broad/ (reset by
 # codeeval-session-base.sh when that session starts).
 #
 # Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
@@ -86,6 +92,7 @@ args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 state="$dir/hook-state"
 broad="$dir/broad"
+judged="$dir/judged"
 
 fingerprint() { printf '%s\n' "$1" | sed -n 's/^Failure fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1; }
 shown() { [ -n "$1" ] && [ -f "$state" ] && grep -qx "$1" "$state"; }
@@ -99,11 +106,56 @@ approved() {
   d=$(${t[@]+"${t[@]}"} "$gh" pr view --json reviewDecision -q .reviewDecision 2>/dev/null) && [ "$d" = "APPROVED" ]
 }
 
+# Code that requires judgement never fails a check: its items are asked about
+# once each, without blocking, and come along with any block.
+items() { printf '%s\n' "$1" | grep -E '^- \[j-[0-9a-f]+\] '; }
+report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# Requires judgement/} !skip'; }
+# ask ITEMS: the request, and (in asked) the IDs that fit in it.
+ask() {
+  local line n=0
+  asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n + ${#line})); [ "$n" -gt 3500 ] && [ "${#asked[@]}" -gt 0 ] && break
+    request="$request"$'\n'"$line"
+    line=${line#- [}; asked+=("${line%%]*}")
+  done <<< "$1"
+}
+# unasked ITEMS FILE: those whose IDs are not in the file.
+unasked() {
+  local line id
+  while IFS= read -r line; do
+    id=${line#- [}; id=${id%%]*}
+    [ -n "$id" ] && ! grep -qx -- "$id" "$2" 2>/dev/null && printf '%s\n' "$line"
+  done <<< "$1"
+}
+json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
+# offer: a stop that passes hands the new items over as context, not a block.
+offer() {
+  local new
+  new=$(unasked "$judge" "$judged")
+  [ -n "$new" ] && ! approved || { pending ""; return 0; }
+  ask "$new"
+  printf '%s\n' "${asked[@]}" >> "$judged"
+  pending "$(unasked "$judge" "$judged")"
+  printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request")"
+}
+# pending ITEMS: while items are left to ask about, the next stop looks for
+# them from the same base, however far the checked base has moved.
+pending() { if [ -n "$1" ]; then echo "$jbase" > "$dir/judged-base"; else rm -f "$dir/judged-base"; fi; }
+
 # 1. The foreground check.
 if [ "$mode" = "all" ]; then
   out=$("$bin" "${args[@]}" --base "$base" 2>/dev/null); code=$?
 else
   out=$("$bin" "${args[@]}" --base "$base" --checks quick 2>/dev/null); code=$?
+fi
+judge=$(items "$out") jbase=$base
+if valid "$(cat "$dir/judged-base" 2>/dev/null)"; then
+  jbase=$(cat "$dir/judged-base")
+  if [ "$jbase" != "$base" ] && jout=$("$bin" "${args[@]}" --base "$jbase" --checks quick --debt-fail-on none --defects-fail-on none 2>/dev/null); then
+    judge=$(items "$jout")
+  fi
 fi
 msg="" fps=()
 if [ "$code" -eq 3 ]; then
@@ -151,9 +203,9 @@ if [ "$mode" = "tiered" ]; then
   fi
 fi
 
-[ -z "$msg" ] && { checked; exit 0; }   # pass, already shown, or a tool error: never block on our own failure
+[ -z "$msg" ] && { checked; offer; exit 0; }   # pass, already shown, or a tool error: never block on our own failure
 blocks=$( [ -f "$state.blocks" ] && wc -l < "$state.blocks" || echo 0 )
-[ "$blocks" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && { checked; exit 0; }   # session budget spent
+[ "$blocks" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && { checked; offer; exit 0; }   # session budget spent
 printf '%s\n' "${fps[@]}" >> "$state"
 if approved; then
   checked
@@ -161,10 +213,18 @@ if approved; then
   exit 0
 fi
 echo block >> "$state.blocks"
+request="" asked=()
+new=$(unasked "$judge" "$judged")
+if [ -n "$new" ]; then
+  ask "$new"
+  printf '%s\n' "${asked[@]}" >> "$judged"
+fi
+pending "$(unasked "$judge" "$judged")"
 {
   echo "codeeval analyze (base ${base:0:12} → working tree) failed: fix what this change introduced, or explain in your reply why it is justified."
   echo "This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code."
   echo
-  printf '%s\n' "$msg" | head -c 9000
+  report "$msg" | head -c $((9000 - ${#request}))
+  [ -n "$request" ] && printf '\n%s\n' "$request"
 } >&2
 exit 2

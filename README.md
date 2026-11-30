@@ -255,7 +255,7 @@ target, steps, acceptance criteria and caution.
 - **check:** lists the factors a change *introduced* or *worsened* in scope.
   For a worsened factor the target is relative to its pre-change value. It
   also lists what the change improved, the decision-point and base-point
-  split, and the advisory gates.
+  split, and the advisory gates. `--top` cuts factors, never judgement items.
 - **Renames:** a callable renamed or moved, or whose body moved to a new
   name, is compared with its old self (structural similarity of the bodies),
   so only what the change added to it counts.
@@ -263,6 +263,8 @@ target, steps, acceptance criteria and caution.
   in scope rises), `gates`, or `none`. `--debt-budget N` lets a change add
   up to N points before `net-debt` (the rise) or `new-debt` (the sum the
   introduced and worsened factors added) fails; gates ignore it.
+- **Requires judgement:** see [below](#requires-judgement). Never part of a
+  failure.
 
 JSON schemas are `codeeval.explain/v2` and `codeeval.check/v2`. Claude Code
 templates (a skill and a Stop hook) are in
@@ -270,6 +272,63 @@ templates (a skill and a Stop hook) are in
 samples in `examples/legato/fix/`. The remediation text is rule-based guidance,
 not a guarantee. The numbers are uncalibrated structural proxies, and nothing
 here checks behaviour.
+
+### Requires judgement
+
+A change can lower its debt without getting simpler. `check` and `analyze`
+(all and quick) list new code of that kind under **Requires judgement**
+(`judgement/v1`, JSON `judgement`), each with the code, what was seen and the
+question to answer. An item is a question: it never fails a check, adds no
+debt and is in no fingerprint or budget. Whoever made the change decides on
+each: keep it, with a one-line reason, or undo or redo it.
+
+| Detector | Reports | Not reported |
+|---|---|---|
+| `thin-wrapper` | a new private function with one caller, at most 2 statements and 50 tokens, and no test that names it | exported, called or used elsewhere, named in a test |
+| `unrelated-tuple` | a new function returning several values (errors aside) computed with no shared input: no parameter, member of one, call or local | values from the same loop, text, call or deciding condition; plain arithmetic; one value and an error |
+| `literal-check-loop` | a loop over a literal collection of objects or closures, where at least 2 and half of them were branches (ifs, cases) the change removed | a table of new checks; a table that gained a row; a list of strings |
+| `moved-code` | a new function with one caller, at least 80% of whose body (20 tokens or more) is code the change deleted from that caller, directly or through other new functions | several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
+
+Both languages, Go and TypeScript, have all four; C# has none yet. Differences:
+- *Private* is unexported in its package (Go) or file (TypeScript).
+- A TypeScript tuple is a returned array or object that is typed as a tuple
+  (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
+  destructured in the same file. TypeScript loops include `forEach`, `find`,
+  `findIndex`, `some` and `every` on a literal.
+- A function nested in another is part of it, as for complexity, so a helper
+  inside a component is not seen.
+
+Calls are matched by name, so a same-named function or field hides a thin
+wrapper rather than making one up. Everything is compared with the base: code
+that was written and moved within the change was never in the base, so it is
+not *moved*.
+
+**Relocated debt:** when moved code accounts for at least half of a debt drop,
+the report says so: *debt down 40, of which ~30 is relocated code*. If debt did
+not fall in total, it is compared with what came off existing callables: *debt
++3, after 12 taken off existing code, of which ~10 is relocated code*. It is an
+estimate: what the callables would owe with the moved code inlined again
+(at most what they owed before), less what they and the new functions owe now.
+Accepting an item does not change it.
+
+To keep an item for good, put
+`codeeval-ignore judgement/<detector>: <reason>` on or above it, or list it in
+the configuration. Both are shown in the report as accepted.
+
+```json
+{"configVersion": 1, "judgement": {
+  "disable": ["unrelated-tuple"],
+  "thinWrapper": {"maxStatements": 2, "maxTokens": 50},
+  "unrelatedTuple": {"minResults": 2},
+  "literalCheckLoop": {"minChecks": 2},
+  "movedCode": {"similarity": 0.8, "minTokens": 20},
+  "accept": [{"detector": "thin-wrapper", "path": "internal/cli/**", "symbol": "new*", "reason": "constructors are named"}]
+}}
+```
+
+Left out, a threshold is the one shown. In `accept`, an empty `detector` means
+every one; `path` and `symbol` are globs, and one of them and a `reason` are
+required.
 
 ## Legato managed hook
 
@@ -312,6 +371,12 @@ codeeval hook uninstall --tool legato [--dir DIR]
   history, and the base is the merge-base with the default branch, so the
   agent is never blamed for other people's merged work. Without a seed:
   `CODEEVAL_BASE`, else that merge-base, else `HEAD`. The report says which.
+- **Judgement items:** a stop that passes hands each [judgement
+  item](#requires-judgement) over once, as `additionalContext`, and does not
+  block. Legato's runner reads a stop's context but does not forward it to the
+  agent yet; until it does, the agent sees the items when a stop blocks for
+  something else. One stop holds as many as fit in 3,500 characters, and
+  passes and blocks each work through them all.
 - **Exit codes:** 2 blocks, with the report (at most 9,000 characters) on
   stderr; 0 passes; 1 means it could not check, which Legato records as
   failed and lets through.
@@ -696,7 +761,8 @@ findings deterministically and adds the result to the report schema.
 ```
 
 Each report records `configVersion`, a hash of the effective config and the
-`scoringVersion` (`scoring/v1`). The `defects` section and `only` lists are
+`scoringVersion` (`scoring/v1`). The `defects` and
+[`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged.
 
@@ -727,6 +793,10 @@ Go and Kotlin (`partial`), and an odd filename (`util/odd name ü.go`).
 TypeScript pairs (`testdata/fixtures/ts`): reuse versus a renamed copy
 (duplication 0 vs -1), extraction versus in-place nesting (complexity 0 vs
 -1), and an introduced directory cycle (dependencies -2).
+
+Judgement fixtures (`judgement-go`, `judgement-ts`) have a positive case and a
+near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
+that prompted it. They are read with `check`, not `evaluate`.
 
 ```bash
 go test ./...                    # unit, contract and e2e (real CLI subprocess) tests

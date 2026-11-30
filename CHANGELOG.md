@@ -10,6 +10,18 @@ All versions are local proof-of-concept builds; there is no remote or release.
   one lists the hook as invalid. `hook install --tool legato` writes the
   install's own path, and links a release only when
   `~/.local/share/codeeval/current` leads to it; elsewhere it writes files.
+## 0.9.3-poc
+
+- **Requires judgement** (CE-7): `check` and `analyze` list new code that may
+  only lower a score (thin wrappers, unrelated tuples, literal-check loops,
+  moved code), in Go and TypeScript, each with the question to answer. Items
+  never fail a check and add no debt. Configured under `judgement`. See
+  README, "Requires judgement".
+- **Relocated debt:** the report says when at least half of a debt drop is code
+  that only moved ("debt down 40, of which ~30 is relocated code").
+- **Hooks:** a stop that passes hands each new item to the agent once, as
+  `additionalContext`, without blocking; a stop that blocks lists them too.
+  Legato does not forward a stop's context yet.
 
 ## 0.9.2-poc
 

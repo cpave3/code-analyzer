@@ -8,6 +8,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
+	"github.com/cameron/code-evaluator/internal/judgement"
 	"github.com/cameron/code-evaluator/internal/model"
 	"github.com/cameron/code-evaluator/internal/report"
 )
@@ -421,6 +422,10 @@ type CheckReport struct {
 	FailOn          string           `json:"failOn"`
 	DebtBudget      float64          `json:"debtBudget"` // debt points a change may add before net-debt or new-debt fails
 	Guidance        []string         `json:"guidance"`
+	// Judgement is code to decide on. It has no part in Failed or the debt.
+	Judgement *judgement.Section `json:"judgement,omitempty"`
+	// Relocated is set when most of a debt drop is moved code.
+	Relocated *Relocation `json:"relocatedDebt,omitempty"`
 }
 
 // NewCheckReport compares two snapshots and lists factor changes within scope.
@@ -436,7 +441,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 
 	// Each changed target callable's base predecessor, following renames and
 	// moved bodies.
-	pred := lineage(cs)
+	pred := Lineage(cs)
 	heir := map[string]string{} // base key → target key
 	for t, b := range pred {
 		heir[b.Key] = t
@@ -612,6 +617,7 @@ func (r *CheckReport) Decide(budget float64) {
 }
 
 // Limit keeps the first n introduced/worsened and improved factors (0 = all).
+// Judgement items are never cut: each needs a decision.
 func (r *CheckReport) Limit(n int) {
 	r.Factors, r.Improved = limit(r.Factors, n), limit(r.Improved, n)
 }

@@ -81,6 +81,15 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
   inverting the shared piece. TypeScript directory cycles are legal: treat
   them as coupling to review.
 
+## Requires judgement
+
+Items under "Requires judgement" never fail a check. Decide on each before you
+finish: keep it and say why in one line, or undo or redo it. "The check passes"
+is not a reason. When the report says a debt drop is relocated code, do not
+present the drop as an improvement. Use
+`codeeval-ignore judgement/<detector>: <reason>` only for code you would keep
+whatever the score.
+
 ## Do not
 
 - Do not split functions mechanically just to get under the threshold. If the

@@ -65,6 +65,27 @@ coverage gaps are explicit and listed. Trees are parsed once per run and
 shared by all rules. Values shared across rules, such as the TS resolver,
 manifests and module lists, are memoised per language.
 
+### Judgement (`internal/judgement`)
+
+```
+change.Set + lineage ─▶ new callables and the changed ones that call them, as Tree-sitter trees of the changed files
+                     ─▶ each detector (through a grammar: Go, TypeScript) ─▶ items, accepted items, moves
+                     ─▶ scorev2.CheckReport.AddJudgement: the section, and the relocated-debt note from the moves
+```
+
+Judgement items are not rules: rules have a severity and can gate, and these
+must not be able to. They are attached to the check report after it has
+decided, so no fail mode, fingerprint or budget can read them. A detector asks
+the grammar what a node is, so a language is supported once it has a grammar.
+
+- *Moved code* is a local alignment (match 2, gap or mismatch -1) of the new
+  body with the tokens on the lines its caller lost. Containment alone would
+  let common tokens scattered over a large deletion add up to a copy.
+- *Unrelated tuple* is data flow without order: a local depends on everything
+  ever assigned to it and on the conditions that guard it, except conditions on
+  an error alone. `s.With` and `s.hookOffs()` are different inputs; `s` as a
+  whole overlaps both.
+
 ## Key decisions
 
 - **Scores are per analyzer, with no rollup**, even within a dimension

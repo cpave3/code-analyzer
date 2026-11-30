@@ -13,6 +13,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/engine"
 	"github.com/cameron/code-evaluator/internal/index"
+	"github.com/cameron/code-evaluator/internal/judgement"
 	"github.com/cameron/code-evaluator/internal/languages"
 	"github.com/cameron/code-evaluator/internal/report"
 	"github.com/cameron/code-evaluator/internal/scorev2"
@@ -224,6 +225,7 @@ func checkReport(ev *engine.Evaluator, cfg *config.Config, b, t side, scope scor
 	}
 	r := scorev2.NewCheckReport(ev.RepoName(), cfg.Hash(), b.rev, t.rev, b.snap, t.snap, scorev2.Analyze(b.snap, cfg, w), scorev2.Analyze(t.snap, cfg, w), cs, scope, failOn)
 	r.Decide(budget)
+	r.AddJudgement(judgement.Run(judgement.Input{Base: b.snap, Target: t.snap, Change: cs, Config: cfg, Renamed: scorev2.Lineage(cs), InScope: scope.Match}))
 	return r, nil
 }
 
