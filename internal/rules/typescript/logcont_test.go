@@ -54,6 +54,16 @@ export async function last(id: string) {
   }
 }
 
+export async function saved(id: string): Promise<boolean> {
+  try {
+    await fetchUser(id);
+    return true;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+
 export function fireAndForget(id: string) {
   fetchUser(id).catch((e) => console.error(e));
   return id;

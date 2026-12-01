@@ -28,6 +28,10 @@ class A {
         try { return Parse(); }
         catch (Exception e) { _logger.LogError(e, "parse"); throw; }
     }
+    bool Saved() {
+        try { Parse(); return true; }
+        catch (Exception e) { Console.WriteLine(e); return false; }
+    }
     void Last() {
         try { Parse(); }
         catch (Exception e) { Console.WriteLine(e); }

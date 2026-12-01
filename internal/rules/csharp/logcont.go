@@ -46,7 +46,8 @@ func catchVerdict(f *rules.File, try *sitter.Node, stmts []*sitter.Node) string 
 	case logs == len(stmts) && rules.Followed(try):
 		return "execution continues"
 	case logs == len(stmts)-1 && stmts[logs].Kind() == "return_statement":
-		if vals := rules.Named(stmts[logs]); len(vals) == 1 && csConstant[vals[0].Kind()] {
+		// Returning false tells the caller the operation failed.
+		if vals := rules.Named(stmts[logs]); len(vals) == 1 && csConstant[vals[0].Kind()] && f.Text(vals[0]) != "false" {
 			return "a constant (`" + rules.Norm(f.Text(vals[0])) + "`) is returned"
 		}
 	}

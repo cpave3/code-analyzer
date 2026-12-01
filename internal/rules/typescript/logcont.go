@@ -34,7 +34,8 @@ func logCall(f *rules.File, e *sitter.Node) bool {
 }
 
 // handlerVerdict says what a handler's statements do after logging: "" when
-// they do anything but log, or log and return a constant.
+// they do anything but log, or log and return a constant. Returning false is
+// not reported: it tells the caller the operation failed.
 func handlerVerdict(f *rules.File, stmts []*sitter.Node) string {
 	logs := 0
 	for logs < len(stmts) && logCall(f, stmts[logs]) {
@@ -46,7 +47,7 @@ func handlerVerdict(f *rules.File, stmts []*sitter.Node) string {
 	case logs == len(stmts):
 		return continues
 	case logs == len(stmts)-1 && stmts[logs].Kind() == "return_statement":
-		if vals := rules.Named(stmts[logs]); len(vals) == 1 && constantValue(f, vals[0]) {
+		if vals := rules.Named(stmts[logs]); len(vals) == 1 && constantValue(f, vals[0]) && f.Text(vals[0]) != "false" {
 			return "a constant (`" + rules.Norm(f.Text(vals[0])) + "`) is returned"
 		}
 	}
