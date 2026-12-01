@@ -100,7 +100,10 @@ the grammar what a node is, so a language is supported once it has a grammar.
 - *Change island* is reachability by name over the target. Each identifier
   in a file with new symbols is attributed to the innermost new symbol around
   it (a method to its new type), else to older code; a file without new
-  symbols contributes its parse result's references. A name used by older
+  symbols contributes its parse result's references. An identifier is a
+  declaration only as the name of a declaration kind each grammar lists; a
+  JSX tag, a generic or qualified type and an import specifier also have a
+  name field, and are uses. A name used by older
   code, an entry point or library surface wires that symbol, and wiring
   spreads along what wired symbols use. What is left, joined by references in
   groups of two or more, is checked once more against the text of older code

@@ -53,6 +53,10 @@ type grammar struct {
 	// names are the kinds that can refer to a declaration by name; opaque
 	// kinds (comments, strings) hold none.
 	names, opaque map[string]bool
+	// declares are the kinds whose name field declares that name. Other kinds
+	// with a name field refer to one: a JSX tag, a generic or qualified type,
+	// an import or export specifier.
+	declares map[string]bool
 }
 
 var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}
@@ -147,6 +151,9 @@ var goGrammar = &grammar{
 	samePlace: func(a, b *model.Symbol) bool { return a.Package == b.Package },
 	names:     set("identifier", "type_identifier", "field_identifier"),
 	opaque:    set("comment", "interpreted_string_literal", "raw_string_literal"),
+	// Not qualified_type: pkg.Type names a type.
+	declares: set("function_declaration", "method_declaration", "method_elem", "type_spec", "type_alias", "const_spec", "var_spec",
+		"field_declaration", "parameter_declaration", "variadic_parameter_declaration", "type_parameter_declaration", "import_spec"),
 }
 
 func isUpper(name string) bool { return strings.ToUpper(name[:1]) == name[:1] && name[0] != '_' }
@@ -209,6 +216,13 @@ var tsGrammar = &grammar{
 	samePlace: func(a, b *model.Symbol) bool { return a.File == b.File },
 	names:     set("identifier", "type_identifier", "property_identifier", "shorthand_property_identifier"),
 	opaque:    set("comment", "string", "regex"),
+	// Not jsx_*_element, generic_type, nested_type_identifier,
+	// import_specifier, export_specifier or type_predicate: their name refers.
+	declares: set("function_declaration", "generator_function_declaration", "function_expression", "generator_function", "function_signature",
+		"class_declaration", "abstract_class_declaration", "class", "interface_declaration", "type_alias_declaration", "enum_declaration",
+		"module", "internal_module", "variable_declarator", "method_definition", "method_signature", "abstract_method_signature",
+		"public_field_definition", "property_signature", "index_signature", "enum_assignment", "enum_body", "required_parameter",
+		"optional_parameter", "type_parameter", "mapped_type_clause"),
 }
 
 // tsFunction is the function a value holds: itself, or the first argument of

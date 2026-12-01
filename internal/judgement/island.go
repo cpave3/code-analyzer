@@ -159,7 +159,7 @@ func (is *islands) walk(p string, spans []span) {
 			return false
 		case n.Kind() == "export_statement":
 			defaultExport(n, file.src, spans)
-		case g.names[n.Kind()] && !declares(n):
+		case g.names[n.Kind()] && !g.declaredName(n):
 			name := n.Utf8Text(file.src)
 			if sp := innermost(spans, sitterutil.Line(n)); sp != nil && !sp.n.root {
 				sp.n.refs[name] = true
@@ -196,10 +196,12 @@ func hasChild(n *sitter.Node, kind string) bool {
 	return false
 }
 
-// declares: n is the name of the declaration it is in.
-func declares(n *sitter.Node) bool {
+// declaredName: n is the name a declaration declares, not a use of it. Only
+// declaration kinds count: a JSX tag, a generic or qualified type and an
+// import specifier also hold a name field, and that name is a use.
+func (g *grammar) declaredName(n *sitter.Node) bool {
 	p := n.Parent()
-	if p == nil {
+	if p == nil || !g.declares[p.Kind()] {
 		return false
 	}
 	name := p.ChildByFieldName("name")

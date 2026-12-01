@@ -4,6 +4,8 @@ package report
 import (
 	"strconv"
 	"strings"
+
+	"example.com/island/internal/layout"
 )
 
 // Row is one line of a report.
@@ -27,7 +29,11 @@ func Render(rows []Row) string {
 
 func header() string { return "name\n" }
 
-func footer(rows []Row) string { return "rows " + count(rows) + "\n" }
+func footer(rows []Row) string {
+	return "rows " + count(rows) + " width " + strconv.Itoa(gridFor(rows).Width()) + "\n"
+}
+
+func gridFor(rows []Row) layout.Grid { return layout.Grid{Cols: len(rows)} }
 
 func count(rows []Row) string { return strconv.Itoa(len(rows)) }
 

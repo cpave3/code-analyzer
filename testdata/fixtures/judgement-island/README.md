@@ -10,5 +10,7 @@ Base: a Go report package used by `cmd/app`, and a TypeScript package whose entr
   `fmtx.Title` outside `internal/`, `farewell` in the package entry, a default export, a route file's
   `GET`, a `vite.config.ts`), a new method of an existing type (`Row.String`), a lone unused function
   (`orphan`, the dead-code rules' case), and `format`/`formatCell`, hidden because an older variable is
-  also named `format`.
+  also named `format`. New wired code that names other new code only in a position with a name field
+  that is not a declaration also wires it: a JSX tag (`Header` renders `<Picker />`), a generic type
+  (`measure` returns `Options<string>`) and a qualified type (`gridFor` returns `layout.Grid`).
 The TypeScript files are read, not built.
