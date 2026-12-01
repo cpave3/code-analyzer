@@ -424,9 +424,13 @@ type CheckReport struct {
 	Failed          bool             `json:"failed"`
 	FailOn          string           `json:"failOn"`
 	// Blocking is why fail-on structure failed (set only in that mode).
-	Blocking   []Block  `json:"blocking,omitempty"`
-	DebtBudget float64  `json:"debtBudget"` // debt points a change may add before net-debt or new-debt fails
-	Guidance   []string `json:"guidance"`
+	Blocking []Block `json:"blocking,omitempty"`
+	// API and Dependencies are exported-API and internal-dependency changes
+	// in scope: information for a reviewer, never a failure.
+	API          []APIChange        `json:"apiChanges,omitempty"`
+	Dependencies []DependencyChange `json:"dependencyChanges,omitempty"`
+	DebtBudget   float64            `json:"debtBudget"` // debt points a change may add before net-debt or new-debt fails
+	Guidance     []string           `json:"guidance"`
 	// Judgement is code to decide on. It has no part in Failed or the debt.
 	Judgement *judgement.Section `json:"judgement,omitempty"`
 	// Relocated is set when most of a debt drop is moved code.
@@ -451,6 +455,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	}
 	r.Size = size(cs)
 	r.Size.addContext(cs, target)
+	r.API, r.Dependencies = apiChanges(cs, base, target, scope), dependencyChanges(base, target, scope)
 	r.Ledger = ledger(before.Codebase, after.Codebase)
 	r.Changed = changed(base, target, cs)
 	r.Gates = gates(r.Ledger, r.Changed)

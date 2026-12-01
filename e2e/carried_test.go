@@ -39,3 +39,34 @@ func TestCheckStatesSyntaxErrorsAndTestChurn(t *testing.T) {
 		t.Errorf("neither: %+v", ck.Size)
 	}
 }
+
+// What scoring/v1's scope and dependencies analyzers listed for a reviewer,
+// check lists too: exported API added, removed (with the files that used
+// it), renamed or re-signed, and internal dependencies added or removed.
+// Information only: none of it fails a check.
+func TestCheckListsAPIAndDependencyChanges(t *testing.T) {
+	ck, r := checked(t, "layering", "base", "bad")
+	if len(ck.API) != 1 || ck.API[0].Change != "added" || ck.API[0].Symbol != "Store.Dump" ||
+		len(ck.Dependencies) != 1 || ck.Dependencies[0] != (scorev2.DependencyChange{Change: "added", Language: "go", From: "internal/store", To: "internal/cli", Location: ck.Dependencies[0].Location}) ||
+		ck.Dependencies[0].Location.File != "internal/store/dump.go" || r.code != 0 {
+		t.Errorf("layering bad: %+v %+v exit %d", ck.API, ck.Dependencies, r.code)
+	}
+	if ck, _ = checked(t, "cycle", "base", "decouple"); len(ck.Dependencies) != 1 || ck.Dependencies[0].Change != "removed" || ck.Dependencies[0].From != "a" {
+		t.Errorf("decouple: %+v", ck.Dependencies)
+	}
+	ck, _ = checked(t, "edge", "base", "added-deleted")
+	var got []string
+	for _, a := range ck.API {
+		got = append(got, a.Change+" "+a.Symbol)
+	}
+	if strings.Join(got, ", ") != "added Classify, removed Legacy" || ck.API[1].Location.File == "" {
+		t.Errorf("added-deleted: %+v", ck.API)
+	}
+	md := cli(t, "check", "--repo", repos["layering"], "--base", "base", "--target", "bad", "--no-cache").stdout
+	if !strings.Contains(md, "- **Exported API:** added `Store.Dump`") || !strings.Contains(md, "- **Dependencies:** added internal/store → internal/cli") {
+		t.Errorf("markdown:\n%s", md)
+	}
+	if ck, _ = checked(t, "layering", "base", "bad", "--path", "internal/api"); len(ck.API)+len(ck.Dependencies) != 0 {
+		t.Errorf("out of scope: %+v %+v", ck.API, ck.Dependencies)
+	}
+}

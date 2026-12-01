@@ -311,7 +311,12 @@ target, steps, acceptance criteria and caution.
 - **check:** lists the factors a change *introduced* or *worsened* in scope.
   It also states, as context, the test files the change touched (never
   evidence of correctness), and names changed files with syntax errors,
-  whose metrics come from error recovery and may be wrong.
+  whose metrics come from error recovery and may be wrong. It lists, as
+  information for a reviewer and never a failure, the exported API the
+  change added, removed (with the number of other files that used the
+  name, by name), renamed or re-signed, and the internal dependencies
+  (between packages or modules) it added or removed (JSON `apiChanges`,
+  `dependencyChanges`; the Markdown shows at most 10 of each).
   For a worsened factor the target is relative to its pre-change value. It
   also lists what the change improved, the cognitive complexity of the
   changed callables, and the advisory gates. `--top` cuts factors, never

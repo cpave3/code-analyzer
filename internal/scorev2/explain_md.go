@@ -136,6 +136,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	fmt.Fprintf(w, "- **Repository debt:** %+.2f (%s)\n", l.Debt.Total, l.Debt.PartsText(true))
 	fmt.Fprintf(w, "- **Changed callables:** cognitive %+d; modified pre-existing %d (cognitive %d → %d), added %d\n\n",
 		c.NetCognitive, c.Modified, c.ModifiedCognitive[0], c.ModifiedCognitive[1], c.Added)
+	writeChanges(w, r.API, r.Dependencies)
 	WriteActions(w, r.Blocking, r.Actions, "##", r.actionCap)
 	fmt.Fprint(w, "| Gate | Result |\n|---|---|\n")
 	for _, g := range r.Gates {
