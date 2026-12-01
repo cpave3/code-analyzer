@@ -176,7 +176,7 @@ func (is *islands) walk(p string, spans []span) {
 // the file's path.
 func defaultExport(n *sitter.Node, src []byte, spans []span) {
 	decl := n.ChildByFieldName("declaration")
-	if decl == nil || !hasChild(n, "default") {
+	if decl == nil || !rules.HasChild(n, "default") {
 		return
 	}
 	if name := decl.ChildByFieldName("name"); name != nil {
@@ -187,8 +187,6 @@ func defaultExport(n *sitter.Node, src []byte, spans []span) {
 		}
 	}
 }
-
-func hasChild(n *sitter.Node, kind string) bool { return rules.HasChild(n, kind) }
 
 // declaredName: n is the name a declaration declares, not a use of it. Only
 // declaration kinds count: a JSX tag, a generic or qualified type and an
