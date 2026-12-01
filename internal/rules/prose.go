@@ -34,6 +34,10 @@ var narration = []struct {
 	{"temporary", regexp.MustCompile(`\btemporary (?:fix|hack|workaround|solution|implementation|code|stub|measure)\b`)},
 }
 
+// quoted is text in double quotes or backticks: a comment that quotes a
+// phrase is about the phrase, not narrating an edit.
+var quoted = regexp.MustCompile("\"[^\"]*\"|`[^`]*`|“[^”]*”")
+
 // CommentBody is a comment's text without its markers (//, /* */, #, leading
 // *) and surrounding space, on one line.
 func CommentBody(text string) string {
@@ -71,7 +75,7 @@ func Tooling(body string) bool {
 // change that wrote it ("now uses", "changed to", "as requested") or defers
 // the work ("for now", "placeholder"), or "".
 func Narration(body string) string {
-	b := strings.ToLower(strings.TrimSpace(body))
+	b := strings.ToLower(strings.TrimSpace(quoted.ReplaceAllString(body, " ")))
 	b = strings.TrimLeft(b, "-–— ")
 	for _, n := range narration {
 		if n.re.MatchString(b) {

@@ -34,19 +34,20 @@ func TestNarration(t *testing.T) {
 		}
 	}
 	for _, body := range []string{
-		"Now returns the current time.",                 // doc comment of a function named Now
-		"returns the new value",                         // describes the code
-		"used to compute the checksum",                  // "used to" as "employed to"
-		"keys no longer referenced are dropped",         // runtime state
-		"previously seen keys",                          // adjective
-		"removed entries are skipped",                   // adjective
-		"added items go to the end",                     // adjective
-		"writes to a temporary file",                    // a temp file
-		"the input's placeholder text",                  // UI placeholder
-		"%s placeholders are filled from args",          // format placeholders
-		"fixed-size buffer",                             // adjective
-		"the refactored tree passes too",                // a test scenario, not an edit
-		"x is updated to the latest value on each tick", // runtime, not the edit
+		"Now returns the current time.",                       // doc comment of a function named Now
+		"returns the new value",                               // describes the code
+		"used to compute the checksum",                        // "used to" as "employed to"
+		"keys no longer referenced are dropped",               // runtime state
+		"previously seen keys",                                // adjective
+		"removed entries are skipped",                         // adjective
+		"added items go to the end",                           // adjective
+		"writes to a temporary file",                          // a temp file
+		"the input's placeholder text",                        // UI placeholder
+		"%s placeholders are filled from args",                // format placeholders
+		"fixed-size buffer",                                   // adjective
+		"the refactored tree passes too",                      // a test scenario, not an edit
+		"x is updated to the latest value on each tick",       // runtime, not the edit
+		`matches phrases ("now uses", "for now") in comments`, // quoted, so about the phrase
 	} {
 		if got := Narration(body); got != "" {
 			t.Errorf("%q: false friend matched %q", body, got)
