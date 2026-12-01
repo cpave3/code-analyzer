@@ -5,7 +5,7 @@ import type { CheckRow, Suggestion, Tally } from "../core/api";
 import { EmptyState, ErrorBanner, Skeleton } from "../components/states";
 import { useChecks } from "../core/data";
 import { useTheme } from "../core/theme";
-import { filterRows, OUTCOMES, shares, suggestionsByCheck, thresholdText, type Outcome } from "../lib/checks";
+import { filterRows, OUTCOME_NAMES, OUTCOMES, shares, suggestionsByCheck, thresholdText, type Outcome } from "../lib/checks";
 import { fmt } from "../lib/format";
 
 export default function Checks() {
@@ -42,13 +42,13 @@ function TallyTable({ tally }: { tally: Tally }) {
   const [open, setOpen] = useState<string | null>(null);
   const rows = useMemo(() => filterRows(tally.checks, query), [tally, query]);
   const suggested = useMemo(() => suggestionsByCheck(tally), [tally]);
-  const c: Record<Outcome, string> = { fixed: tokens.good, kept: tokens.components.parameters, suppressed: tokens.dim };
+  const c: Record<Outcome, string> = { fixed: tokens.good, kept: tokens.components.parameters, suppressed: tokens.dim, notRechecked: tokens.line };
   return (
     <section className="card" aria-labelledby="tally">
       <div className="head">
         <h2 id="tally">Tally per check</h2>
         <span className="note">
-          by items raised · fixed: gone while the base stayed; kept: still raised at the session's end, or committed; suppressed: ignored or accepted later
+          by items raised · fixed: rechecked and gone; kept: still raised at the session's end, or committed; suppressed: ignored or accepted later; not rechecked: gone, but no later run evaluated it
         </span>
         <div className="spacer" />
         <input type="search" aria-label="Filter checks" placeholder="Filter by check" value={query} onChange={(e) => setQuery(e.target.value)} style={{ width: 200 }} />
@@ -66,11 +66,11 @@ function TallyTable({ tally }: { tally: Tally }) {
                 {OUTCOMES.map((o) => (
                   <span key={o} style={{ marginRight: 10, fontWeight: 400 }}>
                     <span className="sw" style={{ background: c[o] }} />
-                    {o}
+                    {OUTCOME_NAMES[o]}
                   </span>
                 ))}
               </th>
-              {["Fixed", "Kept", "Suppressed", "Up", "Down", "Sessions"].map((h) => (
+              {["Fixed", "Kept", "Suppressed", "Not rechecked", "Up", "Down", "Sessions"].map((h) => (
                 <th key={h} scope="col" className="r">
                   {h}
                 </th>
@@ -93,7 +93,7 @@ function TallyTable({ tally }: { tally: Tally }) {
                   <td>
                     <OutcomeBar row={r} c={c} />
                   </td>
-                  {[r.fixed, r.kept, r.suppressed, r.up, r.down, r.votingSessions].map((v, i) => (
+                  {[r.fixed, r.kept, r.suppressed, r.notRechecked, r.up, r.down, r.votingSessions].map((v, i) => (
                     <td key={i} className="r">
                       {fmt(v)}
                     </td>
@@ -117,7 +117,7 @@ function OutcomeBar({ row, c }: { row: CheckRow; c: Record<Outcome, string> }) {
   const s = shares(row);
   if (!row.raised) return <span className="dim">not raised</span>;
   return (
-    <div className="stack" role="img" aria-label={`${row.fixed} fixed, ${row.kept} kept, ${row.suppressed} suppressed`}>
+    <div className="stack" role="img" aria-label={`${row.fixed} fixed, ${row.kept} kept, ${row.suppressed} suppressed, ${row.notRechecked} not rechecked`}>
       {OUTCOMES.filter((o) => s[o] > 0).map((o) => (
         <div key={o} style={{ width: `${100 * s[o]}%`, background: c[o] }} />
       ))}
@@ -128,7 +128,7 @@ function OutcomeBar({ row, c }: { row: CheckRow; c: Record<Outcome, string> }) {
 function Detail({ row, suggestion }: { row: CheckRow; suggestion?: Suggestion }) {
   return (
     <tr>
-      <td colSpan={9} style={{ background: "var(--track)" }}>
+      <td colSpan={10} style={{ background: "var(--track)" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
           {row.recentReasons.length ? (
             <div>

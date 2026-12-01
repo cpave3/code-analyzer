@@ -202,9 +202,10 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	d := rules.NewReport(a.reg, rules.Run(a.reg, b.snap, a.cfg, a.langs, opt), rules.Run(a.reg, t.snap, a.cfg, a.langs, opt), a.defFail)
 	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, b.snap, t.snap)
 	ck.Config = d.Config
-	if a.raised != nil {
-		a.raised.Base = b.rev.Commit
-		a.raised.Raised, a.raised.Suppressed = tally.Items(ck, d)
+	if r := a.raised; r != nil {
+		r.Base, r.Checks, r.Scope, r.Config = b.rev.Commit, a.checks, a.scope.Paths, a.cfg.Hash()
+		r.Skipped = tally.Unevaluated(config.Checks(a.reg.Checks()), ck, d)
+		r.Raised, r.Suppressed = tally.Items(ck, d)
 	}
 	out := combined.Change(ck, d)
 	out.Checks = a.checks

@@ -42,8 +42,11 @@ type Row struct {
 	Fixed      int    `json:"fixed"`
 	Kept       int    `json:"kept"`
 	Suppressed int    `json:"suppressed"`
-	Up         int    `json:"up"`
-	Down       int    `json:"down"`
+	// NotRechecked items went away while no later run evaluated them; the
+	// suggestions leave them out.
+	NotRechecked int `json:"notRechecked"`
+	Up           int `json:"up"`
+	Down         int `json:"down"`
 	// Sessions is how many distinct sessions voted (votes without one are
 	// not counted).
 	Sessions int `json:"votingSessions"`
@@ -136,6 +139,8 @@ func Summarize(votes []Vote, runs []Run, since Since, checks []config.Check) *Su
 			r.Kept++
 		case Suppressed:
 			r.Suppressed++
+		case NotRechecked:
+			r.NotRechecked++
 		}
 	}
 	tallyVotes(votes, after, row)
@@ -187,11 +192,13 @@ func tallyVotes(votes []Vote, after func(string) bool, row func(string) *Row) {
 	}
 }
 
-// suggest is the level change a check's tally points to, if any.
+// suggest is the level change a check's tally points to, if any. Items
+// that were not rechecked count for neither.
 func suggest(r Row, def config.Level) (Suggestion, bool) {
 	var why []string
-	if r.Raised >= OffRaised && r.Fixed == 0 {
-		why = append(why, fmt.Sprintf("raised %d times and never fixed (threshold %d)", r.Raised, OffRaised))
+	decided := r.Raised - r.NotRechecked
+	if decided >= OffRaised && r.Fixed == 0 {
+		why = append(why, fmt.Sprintf("raised %d times and never fixed (threshold %d)", decided, OffRaised))
 	}
 	if r.Sessions >= OffDownSessions && r.Up == 0 && r.Down > 0 {
 		why = append(why, fmt.Sprintf("down votes from %d sessions and no up votes (threshold %d)", r.Sessions, OffDownSessions))
@@ -199,9 +206,9 @@ func suggest(r Row, def config.Level) (Suggestion, bool) {
 	if len(why) > 0 {
 		return Suggestion{r.Check, rulesEntry(r.Check, config.Off), strings.Join(why, "; ")}, true
 	}
-	if def == config.Advisory && config.Category(r.Check) != config.JudgementCategory && r.Raised >= PromoteRaised && r.Fixed == r.Raised {
+	if def == config.Advisory && config.Category(r.Check) != config.JudgementCategory && decided >= PromoteRaised && r.Fixed == decided {
 		return Suggestion{r.Check, rulesEntry(r.Check, config.Gate),
-			fmt.Sprintf("advisory by default, raised %d times and fixed every time (threshold %d)", r.Raised, PromoteRaised)}, true
+			fmt.Sprintf("advisory by default, raised %d times and fixed every time (threshold %d)", decided, PromoteRaised)}, true
 	}
 	return Suggestion{}, false
 }
@@ -226,17 +233,17 @@ func WriteMarkdown(w io.Writer, s *Summary) {
 		fmt.Fprintln(w, "Nothing recorded yet: `codeeval vote` records votes, and the hooks (`analyze --tally`) what checks raised.")
 		return
 	}
-	fmt.Fprintln(w, "| Check | Raised | Fixed | Kept | Suppressed | Up | Down | Voting sessions | Recent reasons |")
-	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|")
+	fmt.Fprintln(w, "| Check | Raised | Fixed | Kept | Suppressed | Not rechecked | Up | Down | Voting sessions | Recent reasons |")
+	fmt.Fprintln(w, "|---|---|---|---|---|---|---|---|---|---|")
 	for _, r := range s.Checks {
 		var reasons []string
 		for _, x := range r.Reasons {
 			reasons = append(reasons, cell(x))
 		}
-		fmt.Fprintf(w, "| `%s` | %d | %d | %d | %d | %d | %d | %d | %s |\n", r.Check, r.Raised, r.Fixed, r.Kept, r.Suppressed, r.Up, r.Down, r.Sessions, strings.Join(reasons, "; "))
+		fmt.Fprintf(w, "| `%s` | %d | %d | %d | %d | %d | %d | %d | %d | %s |\n", r.Check, r.Raised, r.Fixed, r.Kept, r.Suppressed, r.NotRechecked, r.Up, r.Down, r.Sessions, strings.Join(reasons, "; "))
 	}
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Raised counts items, once per session however often raised. Fixed: gone while the base stayed; kept: still raised by the session's last run, or committed as the base moved on; suppressed: a later run suppressed or accepted it.")
+	fmt.Fprintln(w, "Raised counts items, once per session however often raised. Fixed: a later run with the same base, configuration and scope evaluated the check and did not raise it; kept: still raised by the session's last run, or committed as the base moved on; suppressed: a later run suppressed or accepted it; not rechecked: gone, but no later run evaluated it (another tier, scope or configuration). Suggestions leave out items not rechecked.")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "## Suggestions (never applied)")
 	fmt.Fprintln(w)

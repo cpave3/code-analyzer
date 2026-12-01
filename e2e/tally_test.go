@@ -84,7 +84,7 @@ func TestAnalyzeTally(t *testing.T) {
 		suppressed = append(suppressed, it.Check+" "+it.Key)
 	}
 	// --top 1 cuts the report, not the record.
-	if r.V != 1 || r.Session != "s1" || r.Base != git(t, dir, "rev-parse", "HEAD") || !strings.HasSuffix(r.Time, "Z") ||
+	if r.V != 2 || r.Session != "s1" || r.Base != git(t, dir, "rev-parse", "HEAD") || !strings.HasSuffix(r.Time, "Z") ||
 		strings.Join(raised, ", ") != "debt/complexity cog:b.go:Big, debt/length len:b.go:Big, lost-errors/empty-handler b.go|"+keyOf(t, args, "lost-errors/empty-handler") ||
 		len(suppressed) != 1 || !strings.HasPrefix(suppressed[0], "lost-errors/empty-handler b.go|") {
 		t.Errorf("run %+v\nraised %v\nsuppressed %v", r, raised, suppressed)
@@ -132,7 +132,7 @@ func TestHooksTallyTheirSession(t *testing.T) {
 	a.write("b.go", "package m\n"+branchy("Big", 26))
 	a.stop(false, "LEGATO_EXECUTION_ID=ex-1")
 	runs = runsIn(t, filepath.Join(a.work, ".git"))
-	if len(runs) != 1 || runs[0].Session != "ex-1" || len(runs[0].Raised) != 2 || runs[0].Raised[0] != (tally.Item{Check: "debt/complexity", Key: "cog:b.go:Big"}) {
+	if len(runs) != 1 || runs[0].Session != "ex-1" || len(runs[0].Raised) != 2 || runs[0].Raised[0] != (tally.Item{Check: "debt/complexity", Key: "cog:b.go:Big", File: "b.go", Lang: "go"}) {
 		t.Errorf("Legato hook runs %+v", runs)
 	}
 }
@@ -173,7 +173,7 @@ func TestVotesReport(t *testing.T) {
 	}
 	md := cliEnv(t, h.dir, nil, "votes")
 	again := cliEnv(t, h.dir, nil, "votes")
-	if md.stdout != again.stdout || !strings.Contains(md.stdout, "| `"+check+"` | 1 | 1 | 0 | 0 | 1 | 0 | 1 | fair: the wrapper added nothing |") || !strings.Contains(md.stdout, "## Suggestions (never applied)") {
+	if md.stdout != again.stdout || !strings.Contains(md.stdout, "| `"+check+"` | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 1 | fair: the wrapper added nothing |") || !strings.Contains(md.stdout, "## Suggestions (never applied)") {
 		t.Errorf("markdown:\n%s", md.stdout)
 	}
 	if r := cliEnv(t, h.dir, nil, "votes", "--since", "yesterday"); r.code != 2 {
@@ -249,5 +249,41 @@ func TestTallyNeverHoldsUpTheVerdict(t *testing.T) {
 	}
 	if plain.code != 3 || code != 3 || out.String() != plain.stdout || !strings.Contains(errb.String(), "--tally: not recorded:") || !strings.Contains(errb.String(), "not a regular file") {
 		t.Errorf("exit %d (plain %d)\nstderr: %s", code, plain.code, errb.String())
+	}
+}
+
+// A run that did not evaluate an item does not fix it: on the same source
+// and base, quick defers the cross-file rule that all raised, and a run
+// scoped to another folder does not see the file; votes says "not
+// rechecked", not fixed.
+func TestTallyFixedNeedsARecheck(t *testing.T) {
+	for name, second := range map[string][]string{"quick": {"--checks", "quick"}, "other scope": {"--checks", "all", "--path", "elsewhere"}} {
+		dir := tallyRepo(t)
+		if err := os.WriteFile(filepath.Join(dir, "c.go"), []byte("package m\n\nfunc helper() int { return 1 }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"analyze", "--repo", dir, "--no-cache", "--base", "HEAD", "--working-tree", "--tally", "s"}
+		cli(t, append(args, "--checks", "all")...)
+		cli(t, append(args, second...)...)
+		runs := runsIn(t, filepath.Join(dir, ".git"))
+		if len(runs) != 2 || runs[0].V != 2 || runs[0].Checks != "all" || runs[1].Config != runs[0].Config {
+			t.Fatalf("%s: runs %+v", name, runs)
+		}
+		var s tally.Summary
+		if err := json.Unmarshal([]byte(cli(t, "votes", "--repo", dir, "--format", "json").stdout), &s); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, r := range s.Checks {
+			if r.Check == "dead-code/unused-private-function" {
+				found = true
+				if r.Raised != 1 || r.Fixed != 0 || r.NotRechecked != 1 {
+					t.Errorf("%s: %+v", name, r)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: unused-private-function never raised: %+v", name, s.Checks)
+		}
 	}
 }

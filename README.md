@@ -861,10 +861,18 @@ its place is refused at once, on stderr, and never changes the verdict
 (readers refuse them too):
 
 ```json
-{"v":1,"session":"<id>","time":"2026-12-01T10:00:00Z","base":"<commit>",
- "raised":[{"check":"debt/complexity","key":"cog:svc/a.go:Handle"},{"check":"lost-errors/empty-handler","key":"svc/a.go|Handle|empty-if:err"},{"check":"judgement/thin-wrapper","key":"svc/a.go|newX","id":"j-1a2b3c4d"}],
- "suppressed":[{"check":"lost-errors/empty-handler","key":"svc/b.go|Close|empty-if:err"}]}
+{"v":2,"session":"<id>","time":"2026-12-01T10:00:00Z","base":"<commit>",
+ "checks":"quick","scope":["svc"],"config":"a656fa0ae8e4c954",
+ "skipped":["dead-code/unused-export","dead-code/unused-private-function@go"],
+ "raised":[{"check":"debt/complexity","key":"cog:svc/a.go:Handle","file":"svc/a.go","lang":"go"},{"check":"lost-errors/empty-handler","key":"svc/a.go|Handle|empty-if:err","file":"svc/a.go","lang":"go"},{"check":"judgement/thin-wrapper","key":"svc/a.go|newX","file":"svc/a.go","lang":"go","id":"j-1a2b3c4d"}],
+ "suppressed":[{"check":"lost-errors/empty-handler","key":"svc/b.go|Close|empty-if:err","file":"svc/b.go","lang":"go"}]}
 ```
+
+`checks`, `scope` (`--path`, left out for everything) and `config` (the
+configuration hash) say what the run evaluated, and `skipped` the checks it
+did not (off, deferred to the other tier, unavailable): a name, or
+`name@language` where it evaluated the rule in other languages. Version 1
+lines, which say none of this, are read as runs that evaluated everything.
 
 `raised` is every introduced or worsened debt factor (named
 `debt/<component>`, keyed by its identity), introduced defect finding (its
@@ -876,15 +884,19 @@ same item. The Claude Code hook records under its session id, the Legato
 hook under `LEGATO_EXECUTION_ID` (else the session id Legato passes).
 
 What became of each item is worked out when reading, per session, from the
-run after the last one that raised it:
+runs after the last one that raised it:
 - **kept:** the session's last run still raises it, or it went away when
   the base moved on (the Claude Code hook moves its base at a stop that
   passes, so the item was in a commit a check passed with);
 - **suppressed:** a later run lists it as suppressed or accepted;
-- **fixed:** it went away while the base stayed where it was.
+- **fixed:** a later run with the same base and configuration evaluated
+  its check, over its file and in its language, and did not raise it;
+- **not rechecked:** it went away, but no later run evaluated it before
+  the session ended or the base moved (a quick run after an all run, a
+  `--path` without its file, a configuration change). The suggestions
+  leave these out.
 
-Limits: *fixed* means gone, not repaired; deleting the code, or moving it
-out of the checked scope, fixes it too. A session that ends abruptly, or is
+Limits: *fixed* means gone, not repaired; deleting the code fixes it too. A session that ends abruptly, or is
 still running, counts what its last run raised as *kept*. An item fixed in
 the same stop as the base moved on counts as *kept*. Items are matched by
 key, so a rename is a new item.
@@ -896,7 +908,7 @@ codeeval votes [--repo PATH] [--format md|json] [--since DATE]
 ```
 
 One row per check that was raised or voted on, sorted by items raised
-(most first) then name: raised, fixed, kept, suppressed, up votes, down
+(most first) then name: raised, fixed, kept, suppressed, not rechecked, up votes, down
 votes, distinct sessions that voted (votes without a session are not
 counted) and the two most recent reasons. *Raised* counts items once per
 session, however many stops raised them. `--since` (a date, midnight UTC,
@@ -909,7 +921,7 @@ Below the table come **suggestions for a person, never applied**:
 
 | Suggestion | When | Constant |
 |---|---|---|
-| `"rules": {"<check>": "off"}` | raised at least 10 times and never fixed | `tally.OffRaised` |
+| `"rules": {"<check>": "off"}` | raised at least 10 times and never fixed (items not rechecked do not count) | `tally.OffRaised` |
 | `"rules": {"<check>": "off"}` | down votes from at least 3 distinct sessions and no up votes | `tally.OffDownSessions` |
 | `"rules": {"<check>": "gate"}` | a defect rule advisory by default, raised at least 5 times and fixed every time | `tally.PromoteRaised` |
 

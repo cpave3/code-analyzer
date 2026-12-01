@@ -211,7 +211,12 @@ the grammar what a node is, so a language is supported once it has a grammar.
   *suppressed* per session from the run after an item's last raise. Writing
   outcomes at the time would need the hook to know the future; deriving
   them keeps the file append-only and lets the rule change without
-  rewriting it. The Claude Code hook's base moves at a stop that passes,
+  rewriting it. *Fixed* needs a later run that evaluated the item: same
+  base and configuration hash, its check not among the run's unevaluated
+  checks (per language, since a rule can be file-local in one language and
+  cross-file in another), its file in scope. Anything else is *not
+  rechecked*, which no suggestion counts, rather than a guess either way.
+  The Claude Code hook's base moves at a stop that passes,
   which drops committed items from later runs; that is read as *kept*, not
   *fixed*, which is the more conservative reading for a tally whose purpose
   is to find checks nobody acts on.

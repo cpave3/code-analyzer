@@ -51,7 +51,7 @@ func TestVotesAreBoundedAndBadLinesSkipped(t *testing.T) {
 		t.Fatalf("%v %d %v", votes, skipped, err)
 	}
 	v := votes[0]
-	if v.V != Version || len(v.Reason) != MaxReason || !strings.HasPrefix(v.Reason, "é") || len(v.Finding) != MaxFinding {
+	if v.V != VoteVersion || len(v.Reason) != MaxReason || !strings.HasPrefix(v.Reason, "é") || len(v.Finding) != MaxFinding {
 		t.Errorf("vote %+v (reason %d bytes)", v, len(v.Reason))
 	}
 }

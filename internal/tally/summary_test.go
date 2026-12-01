@@ -67,7 +67,7 @@ func TestSummarize(t *testing.T) {
 	}
 	var md strings.Builder
 	WriteMarkdown(&md, s)
-	if !strings.Contains(md.String(), "| `judgement/thin-wrapper` | 0 | 0 | 0 | 0 | 0 | 4 | 3 | newest line; same \\| time, earlier line |") {
+	if !strings.Contains(md.String(), "| `judgement/thin-wrapper` | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 3 | newest line; same \\| time, earlier line |") {
 		t.Errorf("markdown:\n%s", md.String())
 	}
 	// Since: only what was recorded from then on.
@@ -85,5 +85,16 @@ func TestSinceKeepsPrecision(t *testing.T) {
 	s := Summarize(votes, nil, Since{cut, "2026-12-01T10:00:00.500Z"}, nil)
 	if len(s.Checks) != 1 || s.Checks[0].Check != "c/b" || s.Since != "2026-12-01T10:00:00.500Z" {
 		t.Errorf("%+v", s)
+	}
+}
+
+// Items not rechecked count for no suggestion: ten raised, five of them
+// not rechecked, is five decided.
+func TestSuggestionsLeaveOutItemsNotRechecked(t *testing.T) {
+	if _, ok := suggest(Row{Check: "debt/complexity", Raised: 10, Kept: 5, NotRechecked: 5}, config.On); ok {
+		t.Error("five decided items suggested off")
+	}
+	if sg, ok := suggest(Row{Check: "lost-errors/log-and-continue", Raised: 7, Fixed: 5, NotRechecked: 2}, config.Advisory); !ok || !strings.Contains(sg.Reason, "raised 5 times and fixed every time") {
+		t.Errorf("five fixed of five decided: %+v %v", sg, ok)
 	}
 }

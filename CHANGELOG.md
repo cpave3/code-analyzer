@@ -50,6 +50,13 @@ All versions are local proof-of-concept builds; there is no remote or release.
     decided, and the tally files are opened only as regular files (lstat,
     then `O_NOFOLLOW|O_NONBLOCK`), by writers and readers: a FIFO left at
     `raised.jsonl` made `analyze --tally` hang with no output.
+  - Fix: an item is *fixed* only when a later run of the session, with the
+    same base and configuration, evaluated its check over its file and in
+    its language; one that went away otherwise is *not rechecked* (a quick
+    run after an all run, another `--path`, a rule turned off) and counts
+    for no suggestion. Run records are version 2: they add `checks`,
+    `scope`, `config`, `skipped` and each item's `file` and `lang`;
+    version 1 lines are read as runs that evaluated everything.
 
 - **`codeeval vote <check> up|down --reason "..." [--finding REF]`.** Agents
   and people record whether a check was useful. One JSON line per vote

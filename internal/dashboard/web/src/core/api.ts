@@ -214,6 +214,7 @@ export interface CheckRow {
   fixed: number;
   kept: number;
   suppressed: number;
+  notRechecked: number;
   up: number;
   down: number;
   votingSessions: number;

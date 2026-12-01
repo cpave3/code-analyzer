@@ -31,8 +31,14 @@ const (
 	RaisedFile = "raised.jsonl"
 )
 
-// Record version, the "v" of every line.
-const Version = 1
+// Record versions, the "v" of every line. Version 2 runs say what they
+// evaluated (tier, scope, configuration, skipped checks) and where each
+// item is; version 1 run lines are still read, as runs that evaluated
+// everything.
+const (
+	VoteVersion = 1
+	RunVersion  = 2
+)
 
 // Bounds on free text, in bytes (cut at a character boundary).
 const (
@@ -90,7 +96,7 @@ func Cut(s string, n int) string {
 
 // Clean bounds a vote's free text.
 func (v Vote) Clean() Vote {
-	v.V = Version
+	v.V = VoteVersion
 	v.Reason = Cut(strings.TrimSpace(v.Reason), MaxReason)
 	v.Finding = Cut(strings.TrimSpace(v.Finding), MaxFinding)
 	v.Session = Cut(v.Session, MaxSession)
