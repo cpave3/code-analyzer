@@ -4,6 +4,16 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`codeeval votes [--since DATE] [--format md|json]`.** Per check that
+  was raised or voted on, sorted by raised then name: items raised, fixed,
+  kept, suppressed, up and down votes, distinct voting sessions and the two
+  most recent reasons, then suggestions for a person, never applied: `off`
+  for a check raised 10+ times and never fixed, or down-voted from 3+
+  sessions with no up votes; `gate` for an advisory-by-default rule raised
+  5+ times and fixed every time (thresholds are named constants, shown in
+  the output). Deterministic for a given pair of files; JSON
+  `codeeval.votes/v1`.
+
 - **Outcome tally: `analyze --tally SESSION`.** In change mode (`--checks
   all` or `quick`) it appends one line per run to `codeeval/raised.jsonl`
   in the common git directory: session, time, base, what the check raised

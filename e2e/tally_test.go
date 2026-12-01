@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,5 +131,49 @@ func TestHooksTallyTheirSession(t *testing.T) {
 	runs = runsIn(t, filepath.Join(a.work, ".git"))
 	if len(runs) != 1 || runs[0].Session != "ex-1" || len(runs[0].Raised) != 2 || runs[0].Raised[0] != (tally.Item{Check: "debt/complexity", Key: "cog:b.go:Big"}) {
 		t.Errorf("Legato hook runs %+v", runs)
+	}
+}
+
+// The loop: a hook raises an item, the agent undoes it, a later stop no
+// longer raises it (fixed); a vote is cast; votes reports both, the same
+// way each time.
+func TestVotesReport(t *testing.T) {
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	if r := cliEnv(t, h.dir, nil, "votes"); r.code != 0 || !strings.Contains(r.stdout, "Nothing recorded yet") {
+		t.Fatalf("empty: exit %d %s%s", r.code, r.stdout, r.stderr)
+	}
+	h.start("s", "startup")
+	h.addOnePoint(false)
+	if r := h.stop("s"); r.code != 2 {
+		t.Fatalf("the point should block: %d", r.code)
+	}
+	h.git("reset", "-q", "--hard")
+	if r := h.stop("s"); r.code != 0 {
+		t.Fatalf("undone: %d %s", r.code, r.stderr)
+	}
+	runs := runsIn(t, filepath.Join(h.dir, ".git"))
+	if len(runs) != 2 || len(runs[0].Raised) != 1 {
+		t.Fatalf("runs %+v", runs)
+	}
+	check := runs[0].Raised[0].Check
+	if r := cliEnv(t, h.dir, []string{"CLAUDE_CODE_SESSION_ID=s"}, "vote", check, "up", "--reason", "fair: the wrapper added nothing"); r.code != 0 {
+		t.Fatal(r.stderr)
+	}
+	js := cliEnv(t, h.dir, nil, "votes", "--format", "json")
+	var s tally.Summary
+	if err := json.Unmarshal([]byte(js.stdout), &s); err != nil || js.code != 0 {
+		t.Fatalf("%v %d %s", err, js.code, js.stderr)
+	}
+	if s.Schema != "codeeval.votes/v1" || len(s.Checks) != 1 || s.Thresholds.OffRaised != 10 ||
+		fmt.Sprintf("%+v", s.Checks[0]) != fmt.Sprintf("%+v", tally.Row{Check: check, Raised: 1, Fixed: 1, Up: 1, Sessions: 1, Reasons: []string{"fair: the wrapper added nothing"}}) {
+		t.Errorf("summary %+v", s)
+	}
+	md := cliEnv(t, h.dir, nil, "votes")
+	again := cliEnv(t, h.dir, nil, "votes")
+	if md.stdout != again.stdout || !strings.Contains(md.stdout, "| `"+check+"` | 1 | 1 | 0 | 0 | 1 | 0 | 1 | fair: the wrapper added nothing |") || !strings.Contains(md.stdout, "## Suggestions (never applied)") {
+		t.Errorf("markdown:\n%s", md.stdout)
+	}
+	if r := cliEnv(t, h.dir, nil, "votes", "--since", "yesterday"); r.code != 2 {
+		t.Errorf("bad --since: %d", r.code)
 	}
 }

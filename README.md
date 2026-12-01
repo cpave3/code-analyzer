@@ -28,6 +28,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval hook install --tool legato` | Give the quick check to every agent Legato starts, as a [Legato managed hook](#legato-managed-hook) (`uninstall` removes it) | – |
 | `codeeval rules` | Every named check (defect rules, `judgement/*`, `debt/*`) with its default and effective level and what set it, then the defect rules and which languages implement each ([Configuring rules](#configuring-rules)) | – |
 | `codeeval vote <check> up\|down --reason "..."` | Record whether a check was useful, for the owner to read ([Votes](#votes-was-a-check-useful)). Writes `codeeval/votes.jsonl` in the common git directory; changes no check | – |
+| `codeeval votes [--since DATE] [--format md\|json]` | Per check: items raised, fixed, kept and suppressed, up and down votes, voting sessions, recent reasons; level changes to consider (never applied) | `codeeval.votes/v1` |
 | `codeeval attribution --base A --target B --group-by model,harness,workflow [--defects]` | Per-step v2 debt deltas (and defects) grouped by commit provenance: which model, harness and workflow made each change | v2 (+ `rules/v1`) |
 | `codeeval languages` / `analyzers` / `version` | Adapters and their limits, analyzers, version | – |
 
@@ -878,6 +879,44 @@ out of the checked scope, fixes it too. A session that ends abruptly, or is
 still running, counts what its last run raised as *kept*. An item fixed in
 the same stop as the base moved on counts as *kept*. Items are matched by
 key, so a rename is a new item.
+
+**Reading the tally.**
+
+```bash
+codeeval votes [--repo PATH] [--format md|json] [--since DATE]
+```
+
+One row per check that was raised or voted on, sorted by items raised
+(most first) then name: raised, fixed, kept, suppressed, up votes, down
+votes, distinct sessions that voted (votes without a session are not
+counted) and the two most recent reasons. *Raised* counts items once per
+session, however many stops raised them. `--since` (a date, midnight UTC,
+or an RFC 3339 time) keeps the votes and runs from then on. The output
+depends only on the two files; JSON is `codeeval.votes/v1`, with the
+thresholds and the number of lines skipped as not valid.
+
+Below the table come **suggestions for a person, never applied**:
+
+| Suggestion | When | Constant |
+|---|---|---|
+| `"rules": {"<check>": "off"}` | raised at least 10 times and never fixed | `tally.OffRaised` |
+| `"rules": {"<check>": "off"}` | down votes from at least 3 distinct sessions and no up votes | `tally.OffDownSessions` |
+| `"rules": {"<check>": "gate"}` | a defect rule advisory by default, raised at least 5 times and fixed every time | `tally.PromoteRaised` |
+
+The promotion compares with the built-in default, not `.codeeval.json`, so
+the output depends on the files alone; skip it for a rule the file already
+gates.
+
+**What an agent could do to the tally, and why no check changes.** An
+agent can vote as often as it likes, under any reason, vote down a check
+that keeps catching it, or run `analyze --tally` with made-up sessions; it
+can write the files directly, since they are in `.git`. Each of these moves
+numbers a person reads, nothing else: no check, level, hook or exit code
+reads either file, and a suggestion is text. Levels change only when a
+person edits `.codeeval.json`, and the hooks read that from the default
+branch. Down votes count sessions, not votes, so one session voting ten
+times is one; the session is self-reported, though, and the reasons show
+who said what.
 
 ## Near-miss and fragment duplication (`clones/v1`, unscored)
 
