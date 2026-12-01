@@ -161,7 +161,8 @@ func sameTree(t *testing.T, before, after map[string]string) {
 }
 
 // A function past the debt budget since the agent started blocks once; the
-// same tree passes, and so does the refactored one.
+// same tree passes, and so does the refactored one. The hook writes nothing
+// in the work tree but its tally line.
 func TestLegatoStopBlocksOnceUntilFixed(t *testing.T) {
 	a := newLegatoAgent(t)
 	a.want(a.stop(false), 0, "no changes")
@@ -176,7 +177,14 @@ func TestLegatoStopBlocksOnceUntilFixed(t *testing.T) {
 		t.Errorf("the report should name the function and the base:\n%s", r.stderr)
 	}
 	a.want(a.stop(true), 0, "the same tree again")
-	sameTree(t, before, tree(t, a.work))
+	after := tree(t, a.work)
+	tallied := filepath.Join(a.work, ".git", "codeeval", "raised.jsonl") // the one line per run the tally keeps
+	if _, ok := after[tallied]; !ok {
+		t.Errorf("no tally in %s", tallied)
+	}
+	delete(before, tallied)
+	delete(after, tallied)
+	sameTree(t, before, after)
 	if got := a.git("status", "--porcelain"); got != status {
 		t.Errorf("git status changed: %q -> %q", status, got)
 	}

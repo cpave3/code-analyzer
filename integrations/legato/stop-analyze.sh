@@ -28,7 +28,10 @@
 #
 # It differs from codeeval-stop-analyze.sh (the Claude Code hook) in that:
 #   - state (fingerprints shown, block count, cache) is in
-#     $LEGATO_HOOK_STATE_DIR, per execution; nothing goes in the repository;
+#     $LEGATO_HOOK_STATE_DIR, per execution; nothing goes in the repository
+#     but the tally line (--tally: codeeval/raised.jsonl in the common git
+#     directory, which no check reads; a sandbox that cannot write there
+#     loses the line, never the check);
 #   - it re-checks when stop_hook_active is set: Legato caps the blocks;
 #   - there is no background check: Legato kills the hook's process group;
 #   - Legato turns it on and off, not CODEEVAL_HOOK.

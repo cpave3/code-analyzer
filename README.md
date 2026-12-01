@@ -498,7 +498,7 @@ How it differs from the Claude Code hook
 |---|---|---|
 | Where | one project's `.claude/` | every agent Legato starts |
 | Base | `SessionStart` script, moved at each passing stop, or the merge-base if later | Legato's seed, fixed for the execution, or the merge-base if later |
-| State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR` only; nothing in the repository |
+| State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR`; nothing in the repository but the tally line |
 | Tally (`codeeval/raised.jsonl` in the common git dir) | under the session id | under `LEGATO_EXECUTION_ID`; a sandbox that cannot write there loses the line, never the check |
 | A stop after a block (`stop_hook_active`) | passes | is checked again; Legato caps blocks at 3 per turn and 20 per session |
 | Checks | quick, and broad in the background | quick only: Legato kills a hook's processes |
