@@ -51,6 +51,8 @@ type Metrics struct {
 	MaxNesting int `json:"maxNesting"`
 	Lines      int `json:"lines"`
 	Statements int `json:"statements"`
+	// Params is the number of parameters, the receiver not counted.
+	Params int `json:"params"`
 }
 
 // Symbol kinds understood across languages.

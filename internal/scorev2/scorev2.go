@@ -12,6 +12,13 @@
 // so a callable carries complexity debt exactly when it is a hotspot
 // (cognitive > H), and growth below the threshold carries none. Cognitive
 // complexity already charges nesting, so there is no separate nesting debt.
+//   - parameter debt: parameters above the limit, Σ max(0, params − P) × weight
+//   - length debt:    lines above the limit, Σ max(0, lines − L) ÷ 10 × weight
+//
+// The two companions make a careless split cost something: a helper that
+// needs many of its caller's locals owes parameter debt, a long one length
+// debt, so extraction lowers debt only when the new subroutine has a narrow
+// interface.
 //   - duplication debt: redundant tokens in structural clone groups / tokens-per-point
 //   - architecture debt: configured rule-violating edges and units in cycles
 //
@@ -43,6 +50,8 @@ const (
 // Weights convert raw excess into debt points. They are uncalibrated defaults.
 type Weights struct {
 	CognitiveExcess  float64 `json:"cognitiveExcessPoint"`    // debt per cognitive point above the hotspot threshold
+	ParameterExcess  float64 `json:"parameterExcessPoint"`    // debt per parameter above the limit
+	LengthPer10Lines float64 `json:"lengthExcessPer10Lines"`  // debt per 10 lines above the limit
 	TokensPerPoint   float64 `json:"redundantTokensPerPoint"` // redundant clone tokens per debt point
 	RuleViolation    float64 `json:"ruleViolationEdge"`       // debt per configured-rule-violating edge
 	CycleUnit        float64 `json:"cycleUnit"`               // debt per unit inside a dependency cycle
@@ -51,12 +60,14 @@ type Weights struct {
 
 // DefaultWeights returns the v2 defaults.
 func DefaultWeights() Weights {
-	return Weights{CognitiveExcess: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20, HalfScoreDensity: 25}
+	return Weights{CognitiveExcess: 1, ParameterExcess: 2, LengthPer10Lines: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20, HalfScoreDensity: 25}
 }
 
 // Thresholds copied from the configuration.
 type Thresholds struct {
 	HotspotCognitive int `json:"hotspotCognitive"`
+	MaxParameters    int `json:"maxParameters"`
+	MaxLines         int `json:"maxLines"`
 	MinTokens        int `json:"minCloneTokens"`
 }
 
@@ -70,6 +81,8 @@ type Components struct {
 	DecisionPoints  int     `json:"decisionPoints"`  // measured, not judged
 	Hotspots        int     `json:"hotspots"`        // callables with cognitive complexity above the threshold
 	CognitiveExcess int     `json:"cognitiveExcess"`
+	ParameterExcess int     `json:"parameterExcess"`               // parameters above the limit, summed over callables
+	LengthExcess    int     `json:"lengthExcess"`                  // lines above the limit, summed over callables
 	ClonedCallables int     `json:"clonedCallables"`               // members of structural clone groups (size ≥ 2)
 	ExactRedundant  int     `json:"exactRedundant,omitempty"`      // Σ(group size − 1), exact groups (codebase only)
 	StructRedundant int     `json:"structuralRedundant,omitempty"` // Σ(group size − 1), structural groups (codebase only)
@@ -85,7 +98,7 @@ func (c Components) Sub(o Components) Components {
 		SourceFiles: c.SourceFiles - o.SourceFiles, SourceLines: c.SourceLines - o.SourceLines,
 		Callables: c.Callables - o.Callables, CognitiveTotal: c.CognitiveTotal - o.CognitiveTotal, CyclomaticTotal: c.CyclomaticTotal - o.CyclomaticTotal,
 		DecisionPoints: c.DecisionPoints - o.DecisionPoints, Hotspots: c.Hotspots - o.Hotspots,
-		CognitiveExcess: c.CognitiveExcess - o.CognitiveExcess,
+		CognitiveExcess: c.CognitiveExcess - o.CognitiveExcess, ParameterExcess: c.ParameterExcess - o.ParameterExcess, LengthExcess: c.LengthExcess - o.LengthExcess,
 		ClonedCallables: c.ClonedCallables - o.ClonedCallables, ExactRedundant: c.ExactRedundant - o.ExactRedundant,
 		StructRedundant: c.StructRedundant - o.StructRedundant, RedundantTokens: c.RedundantTokens - o.RedundantTokens,
 		RuleViolations: c.RuleViolations - o.RuleViolations, CycleUnits: c.CycleUnits - o.CycleUnits,
@@ -102,6 +115,8 @@ func (c *Components) add(o Components) {
 	c.DecisionPoints += o.DecisionPoints
 	c.Hotspots += o.Hotspots
 	c.CognitiveExcess += o.CognitiveExcess
+	c.ParameterExcess += o.ParameterExcess
+	c.LengthExcess += o.LengthExcess
 	c.ClonedCallables += o.ClonedCallables
 	c.RedundantTokens += o.RedundantTokens
 	c.RuleViolations += o.RuleViolations
@@ -111,6 +126,8 @@ func (c *Components) add(o Components) {
 // Debt is debt points by component.
 type Debt struct {
 	Complexity   float64 `json:"complexity"`
+	Parameters   float64 `json:"parameters"`
+	Length       float64 `json:"length"`
 	Duplication  float64 `json:"duplication"`
 	Architecture float64 `json:"architecture"`
 	Total        float64 `json:"total"`
@@ -132,7 +149,8 @@ func (d Debt) Rounded() Debt { return d.rounded() }
 
 // each applies op to each component of d and o.
 func (d Debt) each(o Debt, op func(a, b float64) float64) Debt {
-	return Debt{op(d.Complexity, o.Complexity), op(d.Duplication, o.Duplication), op(d.Architecture, o.Architecture), op(d.Total, o.Total)}
+	return Debt{op(d.Complexity, o.Complexity), op(d.Parameters, o.Parameters), op(d.Length, o.Length), op(d.Duplication, o.Duplication),
+		op(d.Architecture, o.Architecture), op(d.Total, o.Total)}
 }
 
 // debtPart is one component of debt.
@@ -144,6 +162,8 @@ type debtPart struct {
 // debtParts are the components of debt, in report order.
 var debtParts = []debtPart{
 	{"complexity", func(d Debt) float64 { return d.Complexity }},
+	{"parameters", func(d Debt) float64 { return d.Parameters }},
+	{"length", func(d Debt) float64 { return d.Length }},
 	{"duplication", func(d Debt) float64 { return d.Duplication }},
 	{"architecture", func(d Debt) float64 { return d.Architecture }},
 }
@@ -184,10 +204,12 @@ func partHeads(prefix string) (heads, align string) {
 func DebtOf(c Components, w Weights) Debt {
 	d := Debt{
 		Complexity:   float64(c.CognitiveExcess) * w.CognitiveExcess,
+		Parameters:   float64(c.ParameterExcess) * w.ParameterExcess,
+		Length:       float64(c.LengthExcess) / 10 * w.LengthPer10Lines,
 		Duplication:  c.RedundantTokens / w.TokensPerPoint,
 		Architecture: float64(c.RuleViolations)*w.RuleViolation + float64(c.CycleUnits)*w.CycleUnit,
 	}
-	d.Total = d.Complexity + d.Duplication + d.Architecture
+	d.Total = d.Complexity + d.Parameters + d.Length + d.Duplication + d.Architecture
 	return d
 }
 
@@ -212,19 +234,23 @@ func finishUnit(u *Unit, w Weights) {
 
 // CallableDebt is one callable's debt and the measurements behind it.
 type CallableDebt struct {
-	Module     string  `json:"module"`
-	File       string  `json:"file"`
-	Name       string  `json:"name"`
-	StartLine  int     `json:"startLine"`
-	EndLine    int     `json:"endLine"`
-	Cognitive  int     `json:"cognitive"`
-	Cyclomatic int     `json:"cyclomatic"` // measured, not judged
-	Nesting    int     `json:"nesting"`    // measured, not judged
-	Lines      int     `json:"lines"`
-	Decisions  int     `json:"decisions"`
-	Debt       float64 `json:"debt"`
-	Language   string  `json:"language"`
-	Key        string  `json:"-"`
+	Module         string  `json:"module"`
+	File           string  `json:"file"`
+	Name           string  `json:"name"`
+	StartLine      int     `json:"startLine"`
+	EndLine        int     `json:"endLine"`
+	Cognitive      int     `json:"cognitive"`
+	Params         int     `json:"params"`
+	Cyclomatic     int     `json:"cyclomatic"` // measured, not judged
+	Nesting        int     `json:"nesting"`    // measured, not judged
+	Lines          int     `json:"lines"`
+	Decisions      int     `json:"decisions"`
+	Debt           float64 `json:"debt"` // the three below
+	ComplexityDebt float64 `json:"complexityDebt"`
+	ParameterDebt  float64 `json:"parameterDebt"`
+	LengthDebt     float64 `json:"lengthDebt"`
+	Language       string  `json:"language"`
+	Key            string  `json:"-"`
 }
 
 // CloneMember is one member of a clone group.
@@ -290,28 +316,34 @@ type Analysis struct {
 
 // callable adds one callable's measurements and debt to its module: it is a
 // hotspot when its cognitive complexity is above the threshold, and owes
-// the excess.
+// the excess; it owes parameter and length debt above their limits.
 func (a *Analysis) callable(u *Unit, s *model.Symbol, language string) {
-	m := s.Metrics
+	m, t, w := s.Metrics, a.Thresholds, a.Weights
 	c := &u.Components
 	c.Callables++
 	c.CognitiveTotal += m.Cognitive
 	c.CyclomaticTotal += m.Cyclomatic
 	c.DecisionPoints += m.Decisions
-	excess := max0(m.Cognitive - a.Thresholds.HotspotCognitive)
-	if excess == 0 {
-		return
+	cog, params, lines := max0(m.Cognitive-t.HotspotCognitive), max0(m.Params-t.MaxParameters), max0(m.Lines-t.MaxLines)
+	if cog > 0 {
+		c.Hotspots++
 	}
-	c.Hotspots++
-	c.CognitiveExcess += excess
-	a.Callables = append(a.Callables, CallableDebt{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine,
-		Cognitive: m.Cognitive, Cyclomatic: m.Cyclomatic, Nesting: m.MaxNesting, Lines: m.Lines, Decisions: m.Decisions,
-		Debt: float64(excess) * a.Weights.CognitiveExcess, Language: language, Key: s.Key})
+	c.CognitiveExcess += cog
+	c.ParameterExcess += params
+	c.LengthExcess += lines
+	cd := CallableDebt{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine,
+		Cognitive: m.Cognitive, Params: m.Params, Cyclomatic: m.Cyclomatic, Nesting: m.MaxNesting, Lines: m.Lines, Decisions: m.Decisions,
+		ComplexityDebt: float64(cog) * w.CognitiveExcess, ParameterDebt: float64(params) * w.ParameterExcess,
+		LengthDebt: float64(lines) / 10 * w.LengthPer10Lines, Language: language, Key: s.Key}
+	if cd.Debt = cd.ComplexityDebt + cd.ParameterDebt + cd.LengthDebt; cd.Debt > 0 {
+		a.Callables = append(a.Callables, cd)
+	}
 }
 
 // Analyze measures a snapshot.
 func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
-	a := &Analysis{Weights: w, Thresholds: Thresholds{cfg.Complexity.HotspotCognitive, cfg.Duplication.MinTokens}}
+	a := &Analysis{Weights: w, Thresholds: Thresholds{HotspotCognitive: cfg.Complexity.HotspotCognitive,
+		MaxParameters: cfg.Complexity.MaxParameters, MaxLines: cfg.Complexity.MaxLines, MinTokens: cfg.Duplication.MinTokens}}
 	mods := map[string]*Unit{}
 	mod := func(f *index.File) *Unit {
 		id := f.Adapter.PackageOf(f.Path)

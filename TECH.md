@@ -168,6 +168,14 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
   (which needed its own debt component) nor credited a real extraction
   fairly. Cyclomatic complexity, decisions and max nesting stay as reported
   measurements.
+- **Companion debt instead of judging intent.** Cognitive complexity gives a
+  function no base cost, so extracting code always lowers the caller's
+  complexity, and a split below the threshold can look like a fix. Parameter
+  debt (above 5, the receiver not counted) and length debt (above 80 lines)
+  charge the shape of the result, as SonarQube does with its parameter and
+  length rules: a helper that needs many of its caller's locals pays for its
+  wide interface. Bundling parameters into a struct evades the count; that is
+  stated, not detected.
 - **Hotspot excess instead of hotspot counts.** Σ max(0, cognitive − H)
   removes the threshold-edge step of counting hotspots: shrinking a
   cognitive-60 function to 40 removes 20 points, and a new helper at 16 adds

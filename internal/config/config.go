@@ -80,6 +80,11 @@ type Complexity struct {
 	// HotspotCognitive: a callable whose cognitive complexity is above this
 	// is a hotspot, and owes the excess as debt.
 	HotspotCognitive int `json:"hotspotCognitive"`
+	// MaxParameters and MaxLines: a callable with more parameters (the
+	// receiver not counted) or lines owes the excess as parameter and length
+	// debt.
+	MaxParameters int `json:"maxParameters"`
+	MaxLines      int `json:"maxLines"`
 	// Scoring on modified (pre-existing) callables' net cognitive delta.
 	DegradeAt            int `json:"degradeAt"`
 	SignificantDegradeAt int `json:"significantDegradeAt"`
@@ -115,7 +120,7 @@ func Default() *Config {
 		ConfigVersion: Version,
 		Exclude:       []string{},
 		Duplication:   Duplication{MinTokens: 40, NearThreshold: 0.85, DegradeAt: 1, SignificantDegradeAt: 3},
-		Complexity:    Complexity{HotspotCognitive: 15, DegradeAt: 3, SignificantDegradeAt: 15},
+		Complexity:    Complexity{HotspotCognitive: 15, MaxParameters: 5, MaxLines: 80, DegradeAt: 3, SignificantDegradeAt: 15},
 		Architecture:  Architecture{Rules: []Rule{}},
 		Scope:         Scope{FormattingOnlyChurnAt: 3},
 	}

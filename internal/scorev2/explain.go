@@ -22,6 +22,8 @@ const (
 // Factor kinds.
 const (
 	KindComplexity = "complexity" // cognitive complexity above the hotspot threshold
+	KindParameters = "parameters" // parameters above the limit
+	KindLength     = "length"     // lines above the limit
 	KindDuplicate  = "duplication"
 	KindViolation  = "rule_violation"
 	KindCycle      = "cycle"
@@ -150,6 +152,29 @@ func remediation(f *Factor, t Thresholds) Remediation {
 			},
 			Caution: "large roots usually need several focused changes; split work per responsibility and verify between steps",
 		}
+	case KindParameters:
+		return Remediation{
+			Strategy: "narrow this callable's interface",
+			Target:   fmt.Sprintf("≤ %d parameters (now %d) removes this factor", t.MaxParameters, f.Metrics["params"]),
+			Steps: []string{
+				"pass what the callable needs, not everything its caller has: compute values inside it, or split it by responsibility",
+				"if it was extracted from a larger function and needs many of its locals, keep that step inline or move more of the work, with its data, into it",
+				"remove parameters that are unused or always passed the same value",
+			},
+			Acceptance: []string{fmt.Sprintf("`%s` has ≤ %d parameters, or a justified won't-fix", f.Location.Symbol, t.MaxParameters), "existing and characterisation tests pass"},
+			Caution:    "bundling the parameters into one struct or object lowers the count without narrowing the interface; this measure does not see that, a reviewer does",
+		}
+	case KindLength:
+		return Remediation{
+			Strategy: "shorten this callable",
+			Target:   fmt.Sprintf("≤ %d lines (now %d) removes this factor", t.MaxLines, f.Metrics["lines"]),
+			Steps: []string{
+				"delete dead and duplicated code first, and call existing code that already does a step",
+				"extract self-contained steps into subroutines with narrow interfaces (few parameters, one purpose)",
+			},
+			Acceptance: []string{fmt.Sprintf("`%s` has ≤ %d lines, or a justified won't-fix", f.Location.Symbol, t.MaxLines), "existing and characterisation tests pass"},
+			Caution:    "do not join lines or drop blank lines to fit; the count is of source lines and the goal is less code to read",
+		}
 	case KindDuplicate:
 		exact := f.Metrics["exact"] == 1
 		r := Remediation{
@@ -201,14 +226,9 @@ func factors(snap *index.Snapshot, a *Analysis, scope Scope) []Factor {
 	var out []Factor
 	w := a.Weights
 	for _, c := range a.Callables {
-		if !scope.Match(c.File) {
-			continue
+		if scope.Match(c.File) {
+			out = append(out, callableFactors(c, a.Thresholds, w)...)
 		}
-		m := map[string]int{"cognitive": c.Cognitive, "cyclomatic": c.Cyclomatic, "decisions": c.Decisions, "nesting": c.Nesting, "lines": c.Lines}
-		loc := Location{File: c.File, StartLine: c.StartLine, EndLine: c.EndLine, Symbol: c.Name}
-		out = append(out, Factor{ID: "cog:" + c.File + ":" + c.Name, Kind: KindComplexity, Module: c.Module, Language: c.Language, Location: loc, Metrics: m, Debt: c.Debt,
-			Explanation: fmt.Sprintf("cognitive complexity %d is %d point(s) above the hotspot threshold %d (max nesting %d, %d lines)",
-				c.Cognitive, c.Cognitive-a.Thresholds.HotspotCognitive, a.Thresholds.HotspotCognitive, c.Nesting, c.Lines)})
 	}
 	for _, g := range a.Clones {
 		n := float64(len(g.Members))
@@ -355,13 +375,17 @@ func NewExplainReport(repo, cfgHash string, rev report.Revision, snap *index.Sna
 		switch f.Kind {
 		case KindComplexity:
 			d.Complexity += f.Debt
+		case KindParameters:
+			d.Parameters += f.Debt
+		case KindLength:
+			d.Length += f.Debt
 		case KindDuplicate:
 			d.Duplication += f.Debt
 		default:
 			d.Architecture += f.Debt
 		}
 	}
-	d.Total = d.Complexity + d.Duplication + d.Architecture
+	d.Total = d.Complexity + d.Parameters + d.Length + d.Duplication + d.Architecture
 	r.Totals = ScopeTotals{SourceFiles: t.SourceFiles, SourceLines: t.SourceLines, Callables: t.Callables, Hotspots: t.Hotspots, Debt: d.rounded(), Modules: sortedKeys(mods)}
 	if t.SourceLines > 0 {
 		dens := d.Total / (float64(t.SourceLines) / 1000)
@@ -463,7 +487,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	}
 	for _, f := range tf {
 		switch f.Kind {
-		case KindComplexity:
+		case KindComplexity, KindParameters, KindLength:
 			if g, ok := hist.worse(f, after.Thresholds); ok {
 				r.Factors = append(r.Factors, g)
 			}

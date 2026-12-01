@@ -41,7 +41,7 @@ func New() *Adapter {
 }
 
 func (a *Adapter) ID() string           { return "typescript" }
-func (a *Adapter) Version() string      { return "ts-adapter/2+tree-sitter-typescript/0.23.2" }
+func (a *Adapter) Version() string      { return "ts-adapter/3+tree-sitter-typescript/0.23.2" }
 func (a *Adapter) Extensions() []string { return []string{".ts", ".tsx", ".mts", ".cts"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string {
@@ -244,7 +244,7 @@ func (p *fileParser) callable(fn, span *sitter.Node, name, container string, exp
 		}
 	}
 	sym.ExactFP, sym.StructFP, sym.Tokens, sym.MinHash = fb.Exact(), fb.Struct(), fb.Tokens(), fb.MinHash()
-	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1}
+	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1, Params: paramCount(params)}
 	if body != nil {
 		p.measure(body, 0, m)
 		m.Cognitive = sitterutil.Cognitive(body, p.src, sym.Name, cognitiveSpec)
@@ -365,6 +365,30 @@ func (p *fileParser) tokens(n *sitter.Node, fb *fingerprint.Builder) {
 var nestingKinds = map[string]bool{
 	"if_statement": true, "for_statement": true, "for_in_statement": true, "while_statement": true, "do_statement": true,
 	"switch_statement": true, "catch_clause": true, "arrow_function": true, "function_expression": true, "function": true, "generator_function": true,
+}
+
+// paramCount is the number of parameters: a lone arrow parameter is one; a
+// this parameter (a type annotation for the receiver) is not counted.
+func paramCount(params *sitter.Node) int {
+	if params == nil {
+		return 0
+	}
+	if params.Kind() == "identifier" {
+		return 1
+	}
+	n := 0
+	for i := uint(0); i < params.NamedChildCount(); i++ {
+		c := params.NamedChild(i)
+		if (c.Kind() == "required_parameter" || c.Kind() == "optional_parameter") && !isThisParam(c) {
+			n++
+		}
+	}
+	return n
+}
+
+func isThisParam(c *sitter.Node) bool {
+	pat := c.ChildByFieldName("pattern")
+	return pat != nil && pat.Kind() == "this"
 }
 
 // cognitiveSpec is TypeScript for cognitive complexity. Inner functions and

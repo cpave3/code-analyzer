@@ -205,6 +205,8 @@ each module (Go package):
 | Component | Raw | Default weight |
 |---|---|---|
 | complexity | Σ max(0, cognitive − H): debt exactly when a callable is a hotspot (cognitive above H = 15) | 1 per point |
+| parameters | Σ max(0, parameters − P), P = 5, the receiver not counted | 2 per parameter |
+| length | Σ max(0, lines − L), L = 80 | 1 per 10 lines |
 | duplication | redundant tokens in structural clone groups (each member carries (n−1)/n of its tokens) | 1 per 20 tokens |
 | architecture | configured-rule-violating edges, units inside dependency cycles | 10 per edge, 20 per unit |
 
@@ -238,6 +240,15 @@ subroutine moves only the complexity it takes and drops the nesting it was
 under. Cyclomatic complexity, decision points and max nesting are still
 measured and reported, and feed no debt, gate or hotspot.
 
+**Parameter and length debt** are companions to complexity, so a careless
+split trades one debt for another instead of earning credit: a helper that
+needs many of its caller's locals owes parameter debt, and a long one length
+debt. Extracting a subroutine with a narrow interface (few parameters, one
+purpose) lowers debt; threading locals through a new function does not, or
+not by much. Nothing judges intent: the companions measure the shape of the
+result. Bundling the parameters into one struct or object evades the
+parameter count; a reviewer sees that, this measure does not.
+
 Limits: weights are uncalibrated defaults recorded in every report; only
 languages with adapters are measured (coverage is reported, unsupported is
 not neutral); complexity growth below the hotspot threshold carries no debt
@@ -255,7 +266,8 @@ codeeval check --repo PATH --base REV (--target REV | --working-tree) [--path P]
 ```
 
 Every **factor** is one item of v2 debt in scope. It has a `kind`
-(`complexity`, `duplication`, `rule_violation` or `cycle`), a
+(`complexity`, `parameters`, `length`, `duplication`, `rule_violation` or
+`cycle`), a
 location (file, lines, symbol), metrics, debt points, its share and
 cumulative share of the scope's debt, an explanation, related locations
 (clone members, cycle edges), and deterministic **remediation**: strategy,
@@ -826,7 +838,7 @@ findings deterministically and adds the result to the report schema.
   "configVersion": 1,
   "exclude": ["gen/**"],
   "duplication": {"minTokens": 40, "nearThreshold": 0.85, "includeTests": false, "degradeAt": 1, "significantDegradeAt": 3},
-  "complexity": {"hotspotCognitive": 15, "degradeAt": 3, "significantDegradeAt": 15},
+  "complexity": {"hotspotCognitive": 15, "maxParameters": 5, "maxLines": 80, "degradeAt": 3, "significantDegradeAt": 15},
   "architecture": {"rules": [
     {"name": "store must not depend on presentation", "from": "internal/store/**", "to": "internal/cli/**"},
     {"name": "lib allow-list", "from": "web/src/lib/**", "to": "", "only": ["web/src/shared/**"]}

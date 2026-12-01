@@ -18,6 +18,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
   the existing-callable gate (`no_complexity_growth_in_existing_callables`)
   count cognitive complexity; v1's `significantDegradeAt` default is 15
   (cognitive points). Debt numbers are not comparable with earlier reports.
+- **Parameter and length debt**, companions to complexity: a callable owes 2
+  points per parameter above `complexity.maxParameters` (default 5, the
+  receiver not counted) and 1 point per 10 lines above `complexity.maxLines`
+  (default 80), each a factor of its own (`parameters`, `length`) with
+  remediation. A split that threads many locals through a helper trades
+  complexity debt for parameter debt; a subroutine with a narrow interface
+  lowers debt. Bundling parameters into a struct evades the count. The
+  adapters count parameters (`metrics.params`).
 - **The Legato hook declares its binary in `requires.paths`** (CE-8) instead
   of naming a Legato resource, so it is on without one. It needs a Legato
   with `requires.paths` (LEG-730): **upgrade Legato first**, since an older

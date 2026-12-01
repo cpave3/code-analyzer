@@ -37,9 +37,10 @@ func esc(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
 func writeHeader(w io.Writer, h Header) {
 	fmt.Fprintf(w, "- **Scoring:** `%s` (experimental) · config `%s` · tool %s\n", h.Scoring, h.ConfigHash, h.Tool.Version)
-	fmt.Fprintf(w, "- **Weights (uncalibrated):** cognitive excess ×%g, %g redundant tokens = 1 point, rule-violating edge ×%g, unit in cycle ×%g; score half-point at %g debt/kLOC\n",
-		h.Weights.CognitiveExcess, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit, h.Weights.HalfScoreDensity)
-	fmt.Fprintf(w, "- **Thresholds:** hotspot above cognitive %d, clone min tokens %d\n\n", h.Thresholds.HotspotCognitive, h.Thresholds.MinTokens)
+	fmt.Fprintf(w, "- **Weights (uncalibrated):** cognitive excess ×%g, parameter excess ×%g, %g per 10 lines of excess length, %g redundant tokens = 1 point, rule-violating edge ×%g, unit in cycle ×%g; score half-point at %g debt/kLOC\n",
+		h.Weights.CognitiveExcess, h.Weights.ParameterExcess, h.Weights.LengthPer10Lines, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit, h.Weights.HalfScoreDensity)
+	fmt.Fprintf(w, "- **Thresholds:** hotspot above cognitive %d, at most %d parameters and %d lines per callable, clone min tokens %d\n\n",
+		h.Thresholds.HotspotCognitive, h.Thresholds.MaxParameters, h.Thresholds.MaxLines, h.Thresholds.MinTokens)
 }
 
 func writeCoverage(w io.Writer, c Coverage) {
@@ -79,6 +80,8 @@ func WriteSnapshotMarkdown(w io.Writer, r *SnapshotReport, modules int) {
 		opt(r.Codebase.Score), f2(d.Total), opt(r.Codebase.DebtPerKLOC), c.SourceLines, c.Callables)
 	fmt.Fprint(w, "| Component | Raw | Debt |\n|---|---|---:|\n")
 	fmt.Fprintf(w, "| complexity | cognitive excess %d (hotspots %d; cognitive total %d; measured: cyclomatic total %d, decision points %d) | %s |\n", c.CognitiveExcess, c.Hotspots, c.CognitiveTotal, c.CyclomaticTotal, c.DecisionPoints, f2(d.Complexity))
+	fmt.Fprintf(w, "| parameters | parameters above %d: %d | %s |\n", r.Thresholds.MaxParameters, c.ParameterExcess, f2(d.Parameters))
+	fmt.Fprintf(w, "| length | lines above %d: %d | %s |\n", r.Thresholds.MaxLines, c.LengthExcess, f2(d.Length))
 	fmt.Fprintf(w, "| duplication | redundant tokens %s (structural redundant %d, exact %d, cloned callables %d) | %s |\n", f2(c.RedundantTokens), c.StructRedundant, c.ExactRedundant, c.ClonedCallables, f2(d.Duplication))
 	fmt.Fprintf(w, "| architecture | rule-violating edges %d, units in cycles %d (internal edges %d) | %s |\n\n", c.RuleViolations, c.CycleUnits, c.InternalEdges, f2(d.Architecture))
 
@@ -184,6 +187,7 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 		{"source lines", bc.SourceLines, ac.SourceLines}, {"callables", bc.Callables, ac.Callables},
 		{"cognitive total", bc.CognitiveTotal, ac.CognitiveTotal}, {"hotspots", bc.Hotspots, ac.Hotspots},
 		{"cognitive excess", bc.CognitiveExcess, ac.CognitiveExcess},
+		{"parameter excess", bc.ParameterExcess, ac.ParameterExcess}, {"length excess (lines)", bc.LengthExcess, ac.LengthExcess},
 		{"decision points (measured)", bc.DecisionPoints, ac.DecisionPoints}, {"cyclomatic total (measured)", bc.CyclomaticTotal, ac.CyclomaticTotal},
 		{"exact redundant callables", bc.ExactRedundant, ac.ExactRedundant},
 		{"structural redundant callables", bc.StructRedundant, ac.StructRedundant}, {"rule-violating edges", bc.RuleViolations, ac.RuleViolations},

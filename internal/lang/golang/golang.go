@@ -38,7 +38,7 @@ func New() *Adapter {
 }
 
 func (a *Adapter) ID() string           { return "go" }
-func (a *Adapter) Version() string      { return "go-adapter/4+tree-sitter-go/0.25.0" }
+func (a *Adapter) Version() string      { return "go-adapter/5+tree-sitter-go/0.25.0" }
 func (a *Adapter) Extensions() []string { return []string{".go"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string {
@@ -226,7 +226,7 @@ func (p *fileParser) function(n *sitter.Node, container string) {
 	}
 	sym.ExactFP, sym.StructFP, sym.Tokens, sym.MinHash = fb.Exact(), fb.Struct(), fb.Tokens(), fb.MinHash()
 
-	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1}
+	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1, Params: paramCount(params)}
 	if body := n.ChildByFieldName("body"); body != nil {
 		p.measure(body, 0, m)
 		m.Cognitive = sitterutil.Cognitive(body, p.src, sym.Name, cognitiveSpec)
@@ -321,6 +321,26 @@ var measureSpec = &sitterutil.MeasureSpec{
 		// "else if" continues the chain rather than nesting deeper.
 		return nestingKinds[n.Kind()] && !(n.Kind() == "if_statement" && n.Parent() != nil && n.Parent().Kind() == "if_statement")
 	},
+}
+
+// paramCount is the number of parameters in a parameter list: each name of
+// a declaration (a, b int is two), or one for an unnamed one.
+func paramCount(list *sitter.Node) int {
+	n := 0
+	for i := uint(0); list != nil && i < list.NamedChildCount(); i++ {
+		d := list.NamedChild(i)
+		if d.Kind() != "parameter_declaration" && d.Kind() != "variadic_parameter_declaration" {
+			continue
+		}
+		names := 0
+		for j := uint(0); j < d.ChildCount(); j++ {
+			if d.FieldNameForChild(uint32(j)) == "name" {
+				names++
+			}
+		}
+		n += max(names, 1)
+	}
+	return n
 }
 
 // cognitiveSpec is Go for cognitive complexity: no ternary or catch; switch,

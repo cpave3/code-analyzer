@@ -37,7 +37,7 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tscs.Language())} }
 
 func (a *Adapter) ID() string           { return "csharp" }
-func (a *Adapter) Version() string      { return "cs-adapter/2+tree-sitter-c-sharp/0.23.5" }
+func (a *Adapter) Version() string      { return "cs-adapter/3+tree-sitter-c-sharp/0.23.5" }
 func (a *Adapter) Extensions() []string { return []string{".cs"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string {
@@ -276,7 +276,7 @@ func (p *fileParser) callable(fn, span *sitter.Node, name, container string, exp
 	}
 	p.tokens(body, &fb)
 	sym.ExactFP, sym.StructFP, sym.Tokens, sym.MinHash = fb.Exact(), fb.Struct(), fb.Tokens(), fb.MinHash()
-	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1}
+	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1, Params: p.paramCount(fn.ChildByFieldName("parameters"))}
 	sitterutil.Measure(body, 0, m, measureSpec)
 	m.Cognitive = sitterutil.Cognitive(body, p.src, name, cognitiveSpec)
 	m.Cyclomatic = 1 + m.Decisions
@@ -316,6 +316,19 @@ var nestingKinds = map[string]bool{
 	"if_statement": true, "for_statement": true, "foreach_statement": true, "while_statement": true, "do_statement": true,
 	"switch_statement": true, "switch_expression": true, "catch_clause": true, "lambda_expression": true,
 	"anonymous_method_expression": true, "local_function_statement": true,
+}
+
+// paramCount is the number of parameters; the this parameter of an
+// extension method is its receiver and is not counted.
+func (p *fileParser) paramCount(list *sitter.Node) int {
+	n := 0
+	for i := uint(0); list != nil && i < list.NamedChildCount(); i++ {
+		c := list.NamedChild(i)
+		if c.Kind() == "parameter" && !hasModifier(p, c, "this") {
+			n++
+		}
+	}
+	return n
 }
 
 // cognitiveSpec is C# for cognitive complexity: a switch statement or

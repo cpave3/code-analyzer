@@ -3,20 +3,51 @@ package scorev2
 import (
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/model"
 )
 
 // callableKind: a factor kind owed by one callable.
-func callableKind(kind string) bool { return kind == KindComplexity }
+func callableKind(kind string) bool {
+	return kind == KindComplexity || kind == KindParameters || kind == KindLength
+}
 
 // kindDebt is what the callable owes of one factor kind.
 func (c CallableDebt) kindDebt(kind string) float64 {
-	if kind == KindComplexity {
-		return c.Debt
+	switch kind {
+	case KindComplexity:
+		return c.ComplexityDebt
+	case KindParameters:
+		return c.ParameterDebt
+	case KindLength:
+		return c.LengthDebt
 	}
 	return 0
+}
+
+// callableFactors are a callable's factors: one per kind it owes debt of.
+func callableFactors(c CallableDebt, t Thresholds, w Weights) []Factor {
+	m := map[string]int{"cognitive": c.Cognitive, "params": c.Params, "lines": c.Lines, "cyclomatic": c.Cyclomatic, "decisions": c.Decisions, "nesting": c.Nesting}
+	loc := Location{File: c.File, StartLine: c.StartLine, EndLine: c.EndLine, Symbol: c.Name}
+	f := func(prefix, kind string, debt float64, why string) Factor {
+		return Factor{ID: prefix + ":" + c.File + ":" + c.Name, Kind: kind, Module: c.Module, Language: c.Language, Location: loc, Metrics: m, Debt: debt, Explanation: why}
+	}
+	var out []Factor
+	if c.ComplexityDebt > 0 {
+		out = append(out, f("cog", KindComplexity, c.ComplexityDebt, fmt.Sprintf("cognitive complexity %d is %d point(s) above the hotspot threshold %d (max nesting %d, %d lines)",
+			c.Cognitive, c.Cognitive-t.HotspotCognitive, t.HotspotCognitive, c.Nesting, c.Lines)))
+	}
+	if c.ParameterDebt > 0 {
+		out = append(out, f("params", KindParameters, c.ParameterDebt, fmt.Sprintf("%d parameters, %d above the limit of %d (×%g)",
+			c.Params, c.Params-t.MaxParameters, t.MaxParameters, w.ParameterExcess)))
+	}
+	if c.LengthDebt > 0 {
+		out = append(out, f("len", KindLength, c.LengthDebt, fmt.Sprintf("%d lines, %d above the limit of %d (%g per 10 lines)",
+			c.Lines, c.Lines-t.MaxLines, t.MaxLines, w.LengthPer10Lines)))
+	}
+	return out
 }
 
 // callableHistory compares a changed callable's factors with its past: its
@@ -70,9 +101,16 @@ func (h callableHistory) worse(f Factor, t Thresholds) (Factor, bool) {
 
 // baseline aims a worsened factor at the callable's pre-change value.
 func baseline(f *Factor, c, b CallableDebt, t Thresholds) {
+	measure, now, before, limit := "cognitive", c.Cognitive, b.Cognitive, t.HotspotCognitive
+	switch f.Kind {
+	case KindParameters:
+		measure, now, before, limit = "parameters", c.Params, b.Params, t.MaxParameters
+	case KindLength:
+		measure, now, before, limit = "lines", c.Lines, b.Lines, t.MaxLines
+	}
 	f.Metrics = maps.Clone(f.Metrics)
-	f.Metrics["baseCognitive"] = b.Cognitive
+	f.Metrics["base"+strings.ToUpper(measure[:1])+measure[1:]] = before
 	f.Remediation.Acceptance = append([]string{}, f.Remediation.Acceptance...)
-	f.Remediation.Target = fmt.Sprintf("at minimum, back to the pre-change cognitive %d (now %d); ideally ≤ %d, which removes the factor", b.Cognitive, c.Cognitive, t.HotspotCognitive)
-	f.Remediation.Acceptance[0] = fmt.Sprintf("`%s` cognitive ≤ %d (its pre-change value), or a justified won't-fix", c.Name, b.Cognitive)
+	f.Remediation.Target = fmt.Sprintf("at minimum, back to the pre-change %s %d (now %d); ideally ≤ %d, which removes the factor", measure, before, now, limit)
+	f.Remediation.Acceptance[0] = fmt.Sprintf("`%s` %s ≤ %d (its pre-change value), or a justified won't-fix", c.Name, measure, before)
 }
