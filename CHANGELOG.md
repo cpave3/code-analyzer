@@ -18,6 +18,16 @@ All versions are local proof-of-concept builds; there is no remote or release.
   the existing-callable gate (`no_complexity_growth_in_existing_callables`)
   count cognitive complexity; v1's `significantDegradeAt` default is 15
   (cognitive points). Debt numbers are not comparable with earlier reports.
+- **"Do this first"** opens `check` and `analyze` (change mode), and so what
+  a blocked agent reads from either hook: one concrete action per item,
+  ordered by what it is worth: reuse (*X copies Y at path; call it*), then
+  dead code the change left to delete, then complexity, parameters, length
+  and dependencies, with the bar for extraction stated once. JSON:
+  `actions`. The hooks point at it; their size limits and failure
+  fingerprints are unchanged. The default debt budget stays 10: on this
+  repository's history, small commits rise by at most 10 points under the
+  new measure, and about a fifth of commits rise by more (23%, against 21%
+  under the cyclomatic measure).
 - **The 0–100 score is gone** from `score`, `explain`, `check`, `analyze`,
   `graph` and `attribution` (JSON and Markdown), with its half-point weight:
   it could be raised by adding simple code. Debt, its components and debt per

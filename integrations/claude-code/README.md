@@ -109,7 +109,14 @@ checked too:
   `net-debt`) of more than `CODEEVAL_DEBT_BUDGET` points (default 10).
   scoring/v2 is uncalibrated and a safety check always adds branches, so a
   change may add a little debt; one new hotspot at cognitive complexity 25
-  is 10 points, a helper at 16 is 1.
+  is 10 points, a helper at 16 is 1. The budget of 10 was checked against
+  this repository's history under cognitive complexity: small changes rose
+  by at most 10 points, about a fifth of commits rose by more, much as
+  under the earlier cyclomatic measure.
+- **What Claude reads first:** the report opens with "Do this first": one
+  action per item, reuse before deleting dead code, both before
+  restructuring, with the bar for extraction (a narrow interface lowers debt;
+  a helper with many parameters adds parameter debt).
 - **Renames:** a callable that is renamed, or whose body moves to a new name
   (the old name left as a wrapper, say), keeps its debt: only what the
   change added to it is reported, as *worsened*, not *introduced*.

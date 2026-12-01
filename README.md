@@ -278,8 +278,18 @@ target, steps, acceptance criteria and caution.
   line shows how many factors carry 50% and 80% of it.
 - **check:** lists the factors a change *introduced* or *worsened* in scope.
   For a worsened factor the target is relative to its pre-change value. It
-  also lists what the change improved, the decision-point and base-point
-  split, and the advisory gates. `--top` cuts factors, never judgement items.
+  also lists what the change improved, the cognitive complexity of the
+  changed callables, and the advisory gates. `--top` cuts factors, never
+  judgement items.
+- **Do this first:** `check` and `analyze` (change mode) open with one
+  concrete action per item, ordered by what it is worth: reuse first (*`slugTag`
+  copies `Slugify` at text/slug.go:9; call it instead of keeping the copy*),
+  then dead code the change left to delete (`analyze`, from the defect rules),
+  then complexity, parameters, length and dependencies. When a restructuring
+  is asked for it states the bar: extracting a subroutine with a narrow
+  interface lowers debt; a helper that needs many parameters adds parameter
+  debt instead; removing branches or reusing existing code is the real fix.
+  The hooks print this first. JSON: `actions`.
 - **Renames:** a callable renamed or moved, or whose body moved to a new
   name, is compared with its old self (structural similarity of the bodies),
   so only what the change added to it counts.
@@ -413,7 +423,7 @@ codeeval hook uninstall --tool legato [--dir DIR]
 - **What it checks:** `codeeval analyze --checks quick` on the working tree:
   v2 debt and the single-file defect rules, on changed files. It blocks on an
   introduced gate defect or a debt rise of more than `CODEEVAL_DEBT_BUDGET`
-  points (default 10).
+  points (default 10). The report it shows opens with "Do this first".
 - **Base:** the later of the commit checked out when Legato started the agent
   (`head` in its seed) and the merge-base with the default branch. Commits
   that came in from the default branch since, by a merge or a rebase, are

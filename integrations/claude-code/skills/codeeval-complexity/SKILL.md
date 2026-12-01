@@ -1,6 +1,6 @@
 ---
 name: codeeval-complexity
-description: Check a change or a module for complexity, duplication and dependency-rule debt with codeeval, and fix the reported factors without gaming the metrics. Use when asked to check a PR or branch for added complexity, to reduce complexity/duplication in a module or path, or when a codeeval hook reports new debt.
+description: Check a change or a module for complexity, parameter, length, duplication and dependency-rule debt with codeeval, and fix the reported factors without gaming the metrics. Use when asked to check a PR or branch for added complexity, to reduce complexity/duplication in a module or path, or when a codeeval hook reports new debt.
 ---
 
 # Checking and fixing complexity with codeeval
@@ -39,8 +39,10 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
 
 ## Workflow: fixing a PR check
 
-1. Run `codeeval check`. Read the gate table and the "Fix these" list.
-2. For each factor, largest `debtDelta` first:
+1. Run `codeeval check`. Read "Do this first": one concrete action per
+   item, reuse first, then dead code to delete, then complexity (with
+   `analyze`, dead code comes from the defect rules).
+2. Work down that list (the "Fix these" factors give the detail):
    - Open the location. Understand what the code does and why it grew.
    - Make sure tests cover the behaviour you are about to touch; add
      characterisation tests first if they do not.
@@ -61,20 +63,26 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
 3. Follow steps 2–4 above, using `explain` on the same scope to confirm the
    factor shrank and `check --working-tree` to confirm nothing new was added.
 
-## How to fix each kind
+## How to fix each kind, in this order
 
+- **duplication** (reuse): the action names the copy and what it copies.
+  Call the existing code and delete the copy. Confirm the copies really
+  mean the same thing first; structural matches may differ in ways that
+  matter, and if they do, or if layering forbids a shared home, record a
+  won't-fix.
+- **dead code** (delete, from `analyze`): remove the unused import,
+  variable, function or unreachable statement the change left.
 - **complexity** (cognitive complexity above the threshold): remove
   branches first: merge conditions with the same outcome, drop dead cases,
   call existing code that already does a step. Flatten nesting with guard
   clauses and early returns; each level of nesting raises the cost of every
-  branch inside it. Extract a self-contained step into a function with a
-  narrow interface and one purpose; keep every new helper at or below the
-  threshold.
-- **duplication**: confirm the copies really mean the same thing, then move
-  one implementation to a module all callers may import (respecting
-  architecture rules) and delete the copies. Structural matches may differ in
-  ways that matter; if they do, or if layering forbids a shared home, record a
-  won't-fix.
+  branch inside it. Extracting a subroutine with a narrow interface lowers
+  debt; a helper that needs many parameters adds parameter debt instead.
+  Keep every new helper at or below the threshold.
+- **parameters**: pass less, compute values inside the callable, or keep
+  the step inline. Bundling the parameters into one struct only hides them.
+- **length**: delete dead and duplicated code, then extract self-contained
+  steps with narrow interfaces.
 - **rule_violation**: check the rule still reflects intent, then route the
   dependency through a permitted layer (an interface owned by the importer,
   or a service) and remove the import.

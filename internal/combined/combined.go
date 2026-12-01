@@ -60,11 +60,14 @@ type Report struct {
 	// FailureFingerprint identifies what failed (introduced gate defects and
 	// introduced/worsened debt factors), so a hook can avoid blocking twice
 	// on the same items. Empty when the analysis passes.
-	FailureFingerprint string           `json:"failureFingerprint,omitempty"`
-	Notes              []string         `json:"notes"`
-	Revision           *report.Revision `json:"revision,omitempty"`
-	Base               *report.Revision `json:"base,omitempty"`
-	Target             *report.Revision `json:"target,omitempty"`
+	FailureFingerprint string `json:"failureFingerprint,omitempty"`
+	// Actions are what to do about a change, reuse first, then deleting dead
+	// code, then restructuring (change mode).
+	Actions  []scorev2.Action `json:"actions,omitempty"`
+	Notes    []string         `json:"notes"`
+	Revision *report.Revision `json:"revision,omitempty"`
+	Base     *report.Revision `json:"base,omitempty"`
+	Target   *report.Revision `json:"target,omitempty"`
 
 	explain *scorev2.ExplainReport
 	check   *scorev2.CheckReport
@@ -231,7 +234,22 @@ func Change(ck *scorev2.CheckReport, d *rules.Report) *Report {
 		r.Reasons = append(r.Reasons, "defects: "+d.Reason)
 	}
 	r.fingerprint(ck.Factors, ck.Failed)
+	r.Actions = changeActions(ck, d)
 	return r
+}
+
+// changeActions are what to do about a change, by what it is worth: reuse
+// existing code, delete dead code the change left, then restructure.
+func changeActions(ck *scorev2.CheckReport, d *rules.Report) []scorev2.Action {
+	out := append([]scorev2.Action{}, ck.Actions...)
+	for _, f := range d.Findings {
+		if f.Category == rules.CatDeadCode {
+			out = append(out, scorev2.Action{Kind: scorev2.ActDelete, Location: scorev2.Location{File: f.File, StartLine: f.Line, Symbol: f.Symbol},
+				Text: fmt.Sprintf("Delete: %s (%s:%d)", f.Message, f.File, f.Line)})
+		}
+	}
+	scorev2.SortActions(out)
+	return out
 }
 
 // fingerprint hashes the identities of the failing items.
@@ -314,6 +332,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if r.FailureFingerprint != "" {
 		fmt.Fprintf(w, "Failure fingerprint: `%s`\n\n", r.FailureFingerprint)
 	}
+	scorev2.WriteActions(w, r.Actions, "##", clonesTop)
 	fmt.Fprintf(w, "## Summary\n\n| Measure | Value |\n|---|---|\n")
 	if ex := r.explain; ex != nil {
 		t := ex.Totals
@@ -371,7 +390,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 		scorev2.WriteExplainMarkdown(&sec, r.explain, detailed)
 	} else {
 		ck := *r.check
-		ck.Judgement = nil // a section of its own, below
+		ck.Judgement, ck.Actions = nil, nil // sections of their own
 		scorev2.WriteCheckMarkdown(&sec, &ck)
 	}
 	fmt.Fprintln(w, demote(sec.Bytes()))

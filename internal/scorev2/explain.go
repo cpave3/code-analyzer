@@ -429,6 +429,9 @@ type CheckReport struct {
 	Judgement *judgement.Section `json:"judgement,omitempty"`
 	// Relocated is set when most of a debt drop is moved code.
 	Relocated *Relocation `json:"relocatedDebt,omitempty"`
+	// Actions are what to do about the introduced and worsened factors,
+	// reuse first, then restructuring.
+	Actions []Action `json:"actions"`
 	// Diverged is set when part of a fall in duplication debt is copies that
 	// diverged rather than merged.
 	Diverged *Divergence `json:"divergedDuplication,omitempty"`
@@ -544,6 +547,9 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	}
 	if r.Improved == nil {
 		r.Improved = []Factor{}
+	}
+	if r.Actions = actions(r.Factors, after.Thresholds, hist.isNew); r.Actions == nil {
+		r.Actions = []Action{}
 	}
 	r.Decide(0)
 	return r

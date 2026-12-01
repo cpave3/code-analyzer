@@ -179,7 +179,7 @@ if [ -n "$judge" ]; then
   printf '%s\n' "${asked[@]}" | tee -a "$listed" >> "$judged"
 fi
 
-msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified.
+msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified. Work down \"Do this first\": reuse existing code before deleting dead code, and both before restructuring.
 Base: ${base:0:12} ($why), compared with the working tree.
 This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code.
 

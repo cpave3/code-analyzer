@@ -251,7 +251,7 @@ if [ -n "$new" ]; then
 fi
 pending "$(unasked "$judge" "$judged")"
 {
-  echo "codeeval analyze (base ${base:0:12}, $basewhy → working tree) failed: fix what this change introduced, or explain in your reply why it is justified."
+  echo "codeeval analyze (base ${base:0:12}, $basewhy → working tree) failed: fix what this change introduced, or explain in your reply why it is justified. Work down \"Do this first\": reuse existing code before deleting dead code, and both before restructuring."
   echo "This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code."
   echo
   report "$msg" | head -c $((9000 - ${#request}))

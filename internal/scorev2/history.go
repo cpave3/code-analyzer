@@ -56,11 +56,15 @@ type callableHistory struct {
 	after   map[string]CallableDebt // file:name → target callable
 	before  map[string]CallableDebt // key → base callable
 	changed map[string]bool         // target keys the change touched
+	names   map[string]bool         // file:name of the target callables the change touched
 	pred    map[string]*model.Symbol
 }
 
+// isNew reports whether the change wrote or edited the callable.
+func (h callableHistory) isNew(file, name string) bool { return h.names[file+":"+name] }
+
 func newCallableHistory(before, after *Analysis, cs *change.Set, pred map[string]*model.Symbol) callableHistory {
-	h := callableHistory{after: map[string]CallableDebt{}, before: map[string]CallableDebt{}, changed: map[string]bool{}, pred: pred}
+	h := callableHistory{after: map[string]CallableDebt{}, before: map[string]CallableDebt{}, changed: map[string]bool{}, names: map[string]bool{}, pred: pred}
 	for _, c := range after.Callables {
 		h.after[c.File+":"+c.Name] = c
 	}
@@ -70,6 +74,7 @@ func newCallableHistory(before, after *Analysis, cs *change.Set, pred map[string
 	for _, sc := range cs.Symbols {
 		if sc.Target != nil {
 			h.changed[sc.Target.Key] = true
+			h.names[sc.Target.File+":"+sc.Target.DisplayName()] = true
 		}
 	}
 	return h
