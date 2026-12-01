@@ -374,7 +374,10 @@ target, steps, acceptance criteria and caution.
   a function and adding an unrelated one of similar structure pairs them,
   so the new code is judged by (a) against the old instead of by (b); a
   rename that rewrites the body and also changes who calls it is judged as
-  new code.
+  new code. So is a renamed and rewritten callable that nothing in the
+  repository calls (an entry point, or library surface with outside
+  consumers only): with no callers to follow, it is not paired, and it is
+  held to (b), not (a).
 - **Requires judgement:** see [below](#requires-judgement). Never part of a
   failure.
 
