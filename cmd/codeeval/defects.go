@@ -68,7 +68,7 @@ func defectsCmd(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err)
 		}
 		r = rules.NewReport(reg, rules.Run(reg, b.snap, cfg, langs, opt), rules.Run(reg, t.snap, cfg, langs, opt), *failOn)
-		r.Base, r.Target, r.Config = &b.rev, &t.rev, c.used(cfg, &b, &t)
+		r.Base, r.Target, r.Config = &b.rev, &t.rev, c.used(cfg, b.snap, t.snap)
 	}
 	r.Repository, r.ConfigHash, r.Selected, r.Scope = ev.RepoName(), cfg.Hash(), only, c.scopeList()
 	r.Limit(*top)

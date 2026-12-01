@@ -1,7 +1,6 @@
 package generic
 
 import (
-	"bytes"
 	"fmt"
 
 	"github.com/cameron/code-evaluator/internal/config"
@@ -38,15 +37,6 @@ func relaxedCodeEvalConfig(c *rules.Context, checks []config.Check) {
 		return
 	}
 	for _, x := range cfg.Relaxations(checks) {
-		c.Report(rules.Finding{File: config.RepoFile, Line: lineOf(data, x.Needle), Key: "codeeval:" + x.Key, Message: "CodeEval config " + x.Message})
+		c.Report(rules.Finding{File: config.RepoFile, Line: rules.LineOf(data, x.Needle), Key: "codeeval:" + x.Key, Message: "CodeEval config " + x.Message})
 	}
-}
-
-// lineOf is the 1-based line of the first occurrence of needle (1 when absent).
-func lineOf(data []byte, needle string) int {
-	i := bytes.Index(data, []byte(needle))
-	if i < 0 {
-		return 1
-	}
-	return bytes.Count(data[:i], []byte{'\n'}) + 1
 }

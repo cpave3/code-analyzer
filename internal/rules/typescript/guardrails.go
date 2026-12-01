@@ -163,7 +163,7 @@ func relaxedTSConfig(c *rules.Context, p string) {
 			if flag == "strict" {
 				msg = "tsconfig sets compilerOptions.strict to false: the strict type checks are off unless each is turned on by itself"
 			}
-			c.Report(rules.Finding{File: p, Line: lineOf(data, `"`+flag+`"`), Key: "tsconfig:" + flag, Message: msg})
+			c.Report(rules.Finding{File: p, Line: rules.LineOf(data, `"`+flag+`"`), Key: "tsconfig:" + flag, Message: msg})
 		}
 	}
 }
@@ -210,7 +210,7 @@ func reportOff(c *rules.Context, p string, data []byte, files string, set map[st
 		if files != "" {
 			msg += " for " + files
 		}
-		c.Report(rules.Finding{File: p, Line: lineOf(data, `"`+rule+`"`), Key: "eslint:" + files + "|" + rule, Message: msg})
+		c.Report(rules.Finding{File: p, Line: rules.LineOf(data, `"`+rule+`"`), Key: "eslint:" + files + "|" + rule, Message: msg})
 	}
 }
 
@@ -250,13 +250,4 @@ func readConfig(c *rules.Context, p string, v any) ([]byte, bool) {
 		return nil, false
 	}
 	return data, true
-}
-
-// lineOf is the 1-based line of the first occurrence of needle (1 when absent).
-func lineOf(data []byte, needle string) int {
-	i := bytes.Index(data, []byte(needle))
-	if i < 0 {
-		return 1
-	}
-	return bytes.Count(data[:i], []byte{'\n'}) + 1
 }

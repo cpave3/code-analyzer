@@ -13,7 +13,6 @@ import (
 
 	"github.com/cameron/code-evaluator/internal/analyzers"
 	"github.com/cameron/code-evaluator/internal/config"
-	"github.com/cameron/code-evaluator/internal/engine"
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/languages"
 	"github.com/cameron/code-evaluator/internal/report"
@@ -148,7 +147,7 @@ func evaluate(args []string, stdout, stderr io.Writer, history bool) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
-		if h.Net.Config, err = evaluatedConfig(ev, &k, cfg, *base, *target, false); err != nil {
+		if h.Net.Config, err = k.usedBy(ev, cfg, h.Net.Base, h.Net.Target); err != nil {
 			return fail(stderr, err)
 		}
 		payload = h
@@ -160,23 +159,13 @@ func evaluate(args []string, stdout, stderr io.Writer, history bool) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
-		if r.Config, err = evaluatedConfig(ev, &k, cfg, *base, *target, *worktree); err != nil {
+		if r.Config, err = k.usedBy(ev, cfg, r.Base, r.Target); err != nil {
 			return fail(stderr, err)
 		}
 		payload = r
 		report.WriteMarkdown(&md, r)
 	}
 	return o.emit(payload, md.Bytes(), stdout, stderr)
-}
-
-// evaluatedConfig says which configuration an evaluation used (its
-// snapshots are still in the evaluator's cache).
-func evaluatedConfig(ev *engine.Evaluator, k *conn, cfg *config.Config, base, target string, worktree bool) (*config.Used, error) {
-	b, t, err := changePair(ev, base, target, worktree)
-	if err != nil {
-		return nil, err
-	}
-	return k.used(cfg, &b, &t), nil
 }
 
 // evaluateArgs returns a usage error for evaluate/history, or "".

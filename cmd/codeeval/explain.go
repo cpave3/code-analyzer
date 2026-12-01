@@ -86,7 +86,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	r.Config = c.used(cfg, &b, &t)
+	r.Config = c.used(cfg, b.snap, t.snap)
 	r.Limit(*top)
 	r.CapActions(*actions)
 	var md bytes.Buffer

@@ -101,23 +101,9 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		rows[c.Rule+"\x00"+c.Language] = true
 	}
 	for _, rule := range reg.Rules() {
-		if !checked[rule.ID] {
-			continue
+		if checked[rule.ID] {
+			counts[rule.ID] = summary(reg, rule, after.levels[rule.ID], rows)
 		}
-		s := &RuleSummary{Rule: rule, Implementations: map[string]string{}}
-		if lvl, ok := after.levels[rule.ID]; ok {
-			s.DefaultSeverity, s.Severity = rule.Severity, lvl
-		}
-		for _, l := range reg.Languages(rule.ID) {
-			impl, _ := reg.Impl(rule.ID, l)
-			s.Implementations[l] = impl.Note
-		}
-		for _, impl := range reg.FileImpls(rule.ID) {
-			if rows[rule.ID+"\x00"+impl.Language] { // the snapshot has its file
-				s.Implementations[impl.Language] = impl.Note
-			}
-		}
-		counts[rule.ID] = s
 	}
 	for _, f := range afterFindings {
 		if s := counts[f.Rule]; s != nil {
@@ -169,6 +155,26 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		r.Reason = "fail-on none"
 	}
 	return r
+}
+
+// summary describes a checked rule: its configured level (lvl, "" for the
+// default) and its implementations, including those that check a root file
+// when the report has their coverage row (rows: rule and language).
+func summary(reg *Registry, rule Rule, lvl Severity, rows map[string]bool) *RuleSummary {
+	s := &RuleSummary{Rule: rule, Implementations: map[string]string{}}
+	if lvl != "" {
+		s.DefaultSeverity, s.Severity = rule.Severity, lvl
+	}
+	for _, l := range reg.Languages(rule.ID) {
+		impl, _ := reg.Impl(rule.ID, l)
+		s.Implementations[l] = impl.Note
+	}
+	for _, impl := range reg.FileImpls(rule.ID) {
+		if rows[rule.ID+"\x00"+impl.Language] {
+			s.Implementations[impl.Language] = impl.Note
+		}
+	}
+	return s
 }
 
 // comparable finds, in a change, the rules and languages that could check
@@ -242,9 +248,7 @@ func WriteMarkdown(w io.Writer, r *Report) {
 	} else {
 		fmt.Fprintf(w, "Revision %s · %s · config %s\n\n", revLine(r.Revision), r.RulesVersion, r.ConfigHash)
 	}
-	for _, l := range r.Config.Lines() {
-		fmt.Fprintf(w, "%s\n\n", l)
-	}
+	fmt.Fprint(w, r.Config.Markdown("", "\n\n"))
 	if len(r.Scope) > 0 {
 		fmt.Fprintf(w, "Scope: %s\n\n", strings.Join(r.Scope, ", "))
 	}

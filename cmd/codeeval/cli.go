@@ -212,12 +212,31 @@ func (c *common) open(stderr io.Writer, rev string) (*engine.Evaluator, *config.
 // used says which configuration a report used: the files cfg was built
 // from and, in a change (t set), a note when the target's .codeeval.json
 // differs from the base's. Nil with the defaults and no such edit.
-func (k *conn) used(cfg *config.Config, b, t *side) *config.Used {
+func (k *conn) used(cfg *config.Config, b, t *index.Snapshot) *config.Used {
 	note := ""
 	if t != nil && !k.noRepoConfig {
-		note = configEdit(b.snap, t.snap)
+		note = configEdit(b, t)
 	}
 	return config.NewUsed(cfg, note)
+}
+
+// usedBy is used for a change between two evaluated revisions, whose
+// snapshots are still in the evaluator's cache.
+func (k *conn) usedBy(ev *engine.Evaluator, cfg *config.Config, base, target report.Revision) (*config.Used, error) {
+	_, b, err := ev.ResolveSnapshot(base.Commit)
+	if err != nil {
+		return nil, err
+	}
+	var t *index.Snapshot
+	if target.Commit == gitsrc.WorktreeRev {
+		t, err = ev.WorktreeSnapshot()
+	} else {
+		_, t, err = ev.ResolveSnapshot(target.Commit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return k.used(cfg, b, t), nil
 }
 
 // configEdit says when a change edits .codeeval.json, which takes effect

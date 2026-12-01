@@ -23,12 +23,13 @@ func NewUsed(c *Config, note string) *Used {
 	return &Used{Files: append([]Origin{}, c.Files()...), Note: note}
 }
 
-// Lines are the Markdown lines that say so (none for nil).
-func (u *Used) Lines() []string {
+// Markdown is the Markdown that says so, each line between prefix and end
+// ("" for nil).
+func (u *Used) Markdown(prefix, end string) string {
 	if u == nil {
-		return nil
+		return ""
 	}
-	var out []string
+	var b strings.Builder
 	if len(u.Files) > 0 {
 		var fs []string
 		for _, f := range u.Files {
@@ -38,10 +39,10 @@ func (u *Used) Lines() []string {
 				fs = append(fs, fmt.Sprintf("`--config %s`", f.Path))
 			}
 		}
-		out = append(out, "**Configuration:** built-in defaults, then "+strings.Join(fs, ", then "))
+		b.WriteString(prefix + "**Configuration:** built-in defaults, then " + strings.Join(fs, ", then ") + end)
 	}
 	if u.Note != "" {
-		out = append(out, "**Configuration edited:** "+u.Note)
+		b.WriteString(prefix + "**Configuration edited:** " + u.Note + end)
 	}
-	return out
+	return b.String()
 }

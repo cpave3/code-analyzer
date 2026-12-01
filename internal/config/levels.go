@@ -87,43 +87,43 @@ type entry struct {
 
 // addSettings records the levels one file sets. A file's disable lists
 // replace those of the files below it, as the lists themselves do; its
-// rules entries replace theirs name by name. Within one file a name may not
-// get two different levels.
+// rules entries replace theirs name by name.
 func (c *Config) addSettings(f *Config, layer int) error {
-	for _, from := range []struct {
-		name string
-		set  bool
-	}{{"defects.disable", f.Defects.Disable != nil}, {"judgement.disable", f.Judgement.Disable != nil}} {
-		if from.set {
-			c.entries = slices.DeleteFunc(c.entries, func(e entry) bool { return e.from == from.name })
-		}
+	mine, err := settingsOf(f, layer)
+	if err != nil {
+		return err
 	}
-	var mine []entry
-	for _, n := range f.Defects.Disable {
-		mine = append(mine, entry{n, Off, layer, "defects.disable"})
-	}
-	for _, d := range f.Judgement.Disable {
-		mine = append(mine, entry{JudgementCategory + "/" + d, Off, layer, "judgement.disable"})
-	}
-	for _, n := range slices.Sorted(maps.Keys(f.Rules)) {
-		lvl := Level(f.Rules[n])
-		if n == "" {
-			return fmt.Errorf("rules: a check name must not be empty")
-		}
-		if !slices.Contains(allowed(n), lvl) {
-			return fmt.Errorf("rules: %q cannot be %q (use %s)", n, f.Rules[n], levelList(allowed(n)))
-		}
-		mine = append(mine, entry{n, lvl, layer, "rules"})
-	}
-	for i, e := range mine {
-		for _, o := range mine[:i] {
-			if o.name == e.name && o.level != e.level {
-				return fmt.Errorf("%s is %s in %s but %s in %s", e.name, o.level, o.from, e.level, e.from)
-			}
-		}
-	}
+	c.entries = slices.DeleteFunc(c.entries, func(e entry) bool {
+		return e.from == "defects.disable" && f.Defects.Disable != nil || e.from == "judgement.disable" && f.Judgement.Disable != nil
+	})
 	c.entries = append(c.entries, mine...)
 	return nil
+}
+
+// settingsOf lists the levels one file sets. Within one file a name may not
+// get two different levels.
+func settingsOf(f *Config, layer int) ([]entry, error) {
+	var out []entry
+	for _, n := range f.Defects.Disable {
+		out = append(out, entry{n, Off, layer, "defects.disable"})
+	}
+	for _, d := range f.Judgement.Disable {
+		out = append(out, entry{JudgementCategory + "/" + d, Off, layer, "judgement.disable"})
+	}
+	for _, n := range slices.Sorted(maps.Keys(f.Rules)) {
+		if lvl := Level(f.Rules[n]); !slices.Contains(allowed(n), lvl) {
+			return nil, fmt.Errorf("rules: %q cannot be %q (use %s)", n, f.Rules[n], levelList(allowed(n)))
+		}
+		out = append(out, entry{n, Level(f.Rules[n]), layer, "rules"})
+	}
+	seen := map[string]entry{}
+	for _, e := range out {
+		if o, ok := seen[e.name]; ok && o.level != e.level {
+			return nil, fmt.Errorf("%s is %s in %s but %s in %s", e.name, o.level, o.from, e.level, e.from)
+		}
+		seen[e.name] = e
+	}
+	return out, nil
 }
 
 func levelList(ls []Level) string {

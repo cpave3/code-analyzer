@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -82,4 +83,14 @@ func RegionScope(f *File, n *sitter.Node, reenabled bool) string {
 		return ScopeBlock
 	}
 	return ScopeFile
+}
+
+// LineOf is the 1-based line of the first occurrence of needle in a file
+// that is not parsed into a tree, such as a JSON config (1 when absent).
+func LineOf(data []byte, needle string) int {
+	i := bytes.Index(data, []byte(needle))
+	if i < 0 {
+		return 1
+	}
+	return bytes.Count(data[:i], []byte{'\n'}) + 1
 }

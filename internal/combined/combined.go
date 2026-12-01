@@ -328,15 +328,13 @@ func short(rv *report.Revision) string {
 	return fmt.Sprintf("`%s` (%s)", rv.Ref, c)
 }
 
-// debtOff lists the debt components the configuration turned off.
-func (r *Report) debtOff() []string {
-	if r.check != nil {
-		return r.check.DebtOff
+// debtOffNote names the debt components the configuration turned off
+// ("" when none is).
+func (r *Report) debtOffNote() string {
+	if n := r.Debt.(interface{ DebtOffNote() string }).DebtOffNote(); n != "" {
+		return n + "\n\n"
 	}
-	if r.explain != nil {
-		return r.explain.DebtOff
-	}
-	return nil
+	return ""
 }
 
 // WriteMarkdown renders the combined report. files limits the per-file
@@ -349,12 +347,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	} else {
 		fmt.Fprintf(w, "Revision %s · %s + %s · config %s\n\n", short(r.Revision), scorev2.Version, d.RulesVersion, d.ConfigHash)
 	}
-	for _, l := range d.Config.Lines() {
-		fmt.Fprintf(w, "%s\n\n", l)
-	}
-	if off := r.debtOff(); len(off) > 0 {
-		fmt.Fprintf(w, "**Debt components off:** %s (configuration): not measured, in no total, delta or factor\n\n", strings.Join(off, ", "))
-	}
+	fmt.Fprint(w, d.Config.Markdown("", "\n\n"), r.debtOffNote())
 	if len(r.Scope) > 0 {
 		fmt.Fprintf(w, "Scope: %s\n\n", strings.Join(r.Scope, ", "))
 	}

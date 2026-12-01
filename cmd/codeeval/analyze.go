@@ -184,7 +184,7 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	}
 	opt := a.changeOpt(b, t)
 	d := rules.NewReport(a.reg, rules.Run(a.reg, b.snap, a.cfg, a.langs, opt), rules.Run(a.reg, t.snap, a.cfg, a.langs, opt), a.defFail)
-	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, &b, &t)
+	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, b.snap, t.snap)
 	ck.Config = d.Config
 	out := combined.Change(ck, d)
 	out.Checks = a.checks

@@ -48,7 +48,7 @@ func attributionCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if r.Config, err = evaluatedConfig(ev, &c.conn, cfg, *base, *target, false); err != nil {
+	if r.Config, err = c.usedBy(ev, cfg, r.Base, r.Target); err != nil {
 		return fail(stderr, err)
 	}
 	var md bytes.Buffer

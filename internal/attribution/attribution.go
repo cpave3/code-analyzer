@@ -182,9 +182,7 @@ func WriteMarkdown(w io.Writer, r *Report) {
 		fmt.Fprintf(w, " + %s", r.RulesVersion)
 	}
 	fmt.Fprintf(w, " · config %s\n\n", r.ConfigHash)
-	for _, l := range r.Config.Lines() {
-		fmt.Fprintf(w, "%s\n\n", l)
-	}
+	fmt.Fprint(w, r.Config.Markdown("", "\n\n"))
 	var src []string
 	for k, v := range r.Sources {
 		src = append(src, fmt.Sprintf("%s %d", k, v))

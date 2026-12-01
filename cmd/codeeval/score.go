@@ -57,7 +57,7 @@ func scoreCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if r.Config, err = evaluatedConfig(ev, &k, cfg, *base, *target, false); err != nil {
+	if r.Config, err = k.usedBy(ev, cfg, r.Base, r.Target); err != nil {
 		return fail(stderr, err)
 	}
 	scorev2.WriteDeltaMarkdown(&md, r, *modules)

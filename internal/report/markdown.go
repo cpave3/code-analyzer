@@ -58,9 +58,7 @@ func WriteMarkdown(w io.Writer, r *Report) {
 	fmt.Fprintf(w, "- **Base:** `%s` (%s) tree `%s` %s\n", r.Base.Commit, esc(r.Base.Ref), short(r.Base.Tree), r.Base.CommitTime)
 	fmt.Fprintf(w, "- **Target:** `%s` (%s) tree `%s` %s\n", r.Target.Commit, esc(r.Target.Ref), short(r.Target.Tree), r.Target.CommitTime)
 	fmt.Fprintf(w, "- **Mode:** %s · schema `%s` · %s · config v%d `%s` · tool %s\n", r.Mode, r.Schema, r.ScoringVersion, r.ConfigVersion, r.ConfigHash, r.Tool.Version)
-	for _, l := range r.Config.Lines() {
-		fmt.Fprintf(w, "- %s\n", l)
-	}
+	fmt.Fprint(w, r.Config.Markdown("- ", "\n"))
 	if r.Timing != nil {
 		fmt.Fprintf(w, "- **Run:** started %s, %.1fs, %d files parsed, cache %d hits / %d misses\n", r.Timing.StartedAt, float64(r.Timing.ElapsedMillis)/1000, r.Timing.FilesParsed, r.Timing.CacheHits, r.Timing.CacheMisses)
 	}

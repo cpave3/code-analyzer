@@ -48,12 +48,19 @@ func writeHeader(w io.Writer, h Header) {
 // writeConfig lists the configuration files used and the debt components
 // they turned off, if any.
 func writeConfig(w io.Writer, h Header) {
-	if len(h.DebtOff) > 0 {
-		fmt.Fprintf(w, "- **Debt components off:** %s (configuration): not measured, in no total, delta or factor\n", strings.Join(h.DebtOff, ", "))
+	if n := h.DebtOffNote(); n != "" {
+		fmt.Fprintf(w, "- %s\n", n)
 	}
-	for _, l := range h.Config.Lines() {
-		fmt.Fprintf(w, "- %s\n", l)
+	fmt.Fprint(w, h.Config.Markdown("- ", "\n"))
+}
+
+// DebtOffNote names the debt components the configuration turned off (""
+// when none is).
+func (h Header) DebtOffNote() string {
+	if len(h.DebtOff) == 0 {
+		return ""
 	}
+	return "**Debt components off:** " + strings.Join(h.DebtOff, ", ") + " (configuration): not measured, in no total, delta or factor"
 }
 
 func writeCoverage(w io.Writer, c Coverage) {
