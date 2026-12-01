@@ -351,7 +351,14 @@ target, steps, acceptance criteria and caution.
   different clone or violation in the same change does not cancel a new
   one. A violation or cycle is identified by its units (directories), so
   moving a package that already breaks a rule or sits in a cycle counts as
-  a new one.
+  a new one. Everything else (a
+  new callable modestly above the threshold, parameter and length debt,
+  debt totals) is guidance in "Do this first", never a failure in this
+  mode. A debt component that is `off` has no factors, so it cannot fail.
+  The failure line names each case and callable (*debt: fail-on structure:
+  a: `Discount` (existing callable grew as a hotspot)*), "Do this first"
+  opens with them under **Blocking**, JSON lists them in `blocking`, and the
+  failure fingerprint covers only them.
 
   **Which callable is "the same" is a judgement, and it decides (a).** A
   callable keeps its identity under its own name; renamed or moved, lineage
@@ -365,14 +372,7 @@ target, steps, acceptance criteria and caution.
   a function and adding an unrelated one of similar structure pairs them,
   so the new code is judged by (a) against the old instead of by (b); a
   rename that rewrites the body and also changes who calls it is judged as
-  new code. Everything else (a
-  new callable modestly above the threshold, parameter and length debt,
-  debt totals) is guidance in "Do this first", never a failure in this
-  mode. A debt component that is `off` has no factors, so it cannot fail.
-  The failure line names each case and callable (*debt: fail-on structure:
-  a: `Discount` (existing callable grew as a hotspot)*), "Do this first"
-  opens with them under **Blocking**, JSON lists them in `blocking`, and the
-  failure fingerprint covers only them.
+  new code.
 - **Requires judgement:** see [below](#requires-judgement). Never part of a
   failure.
 
