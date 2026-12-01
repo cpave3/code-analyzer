@@ -351,7 +351,21 @@ target, steps, acceptance criteria and caution.
   different clone or violation in the same change does not cancel a new
   one. A violation or cycle is identified by its units (directories), so
   moving a package that already breaks a rule or sits in a cycle counts as
-  a new one. Everything else (a
+  a new one.
+
+  **Which callable is "the same" is a judgement, and it decides (a).** A
+  callable keeps its identity under its own name; renamed or moved, lineage
+  pairs it with a deleted callable by structural similarity. When a rewrite
+  changes the body too much for that (more than double the size), the
+  callable added in a file is taken as the one deleted there if each is the
+  only one, the deleted one had callers, they all call the new name now,
+  and the old name is used nowhere. Either way the block says so (*paired
+  with deleted `OldName` by structural similarity*, *taken as `OldName`,
+  deleted beside it*), so a wrong pairing is visible. Both can err: deleting
+  a function and adding an unrelated one of similar structure pairs them,
+  so the new code is judged by (a) against the old instead of by (b); a
+  rename that rewrites the body and also changes who calls it is judged as
+  new code. Everything else (a
   new callable modestly above the threshold, parameter and length debt,
   debt totals) is guidance in "Do this first", never a failure in this
   mode. A debt component that is `off` has no factors, so it cannot fail.

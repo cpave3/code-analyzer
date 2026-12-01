@@ -58,6 +58,9 @@ type callableHistory struct {
 	changed map[string]bool         // target keys the change touched
 	names   map[string]bool         // file:name of the target callables the change touched
 	pred    map[string]*model.Symbol
+	// orphan pairs a callable added without a past with the one deleted
+	// without an heir in its file, for fail-on structure only (see orphans).
+	orphan map[string]*model.Symbol
 }
 
 // isNew reports whether the change wrote or edited the callable.

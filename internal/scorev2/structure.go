@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/cameron/code-evaluator/internal/change"
+	"github.com/cameron/code-evaluator/internal/index"
+	"github.com/cameron/code-evaluator/internal/model"
 )
 
 // FailStructure is the fail-on mode that fails only on the structural
@@ -61,9 +65,9 @@ func (h callableHistory) structural(factors []Factor, after *Analysis) []Block {
 		switch {
 		case f.Kind == KindComplexity:
 			c := h.after[f.Location.File+":"+f.Location.Symbol]
-			if p := h.pred[c.Key]; p != nil {
+			if p, as := h.past(c.Key); p != nil {
 				if was, limit := p.Metrics.Cognitive, after.Thresholds.HotspotCognitive; was <= limit || c.Cognitive-was >= after.growth {
-					add(CaseHotspotGrew, f, fmt.Sprintf("cognitive complexity %d → %d, above %d", was, c.Cognitive, limit))
+					add(CaseHotspotGrew, f, fmt.Sprintf("cognitive complexity %d → %d%s, above %d", was, c.Cognitive, as, limit))
 				}
 			} else if c.Cognitive > after.newAbove {
 				add(CaseNewFarAbove, f, fmt.Sprintf("new, cognitive complexity %d, above %d for new code", c.Cognitive, after.newAbove))
@@ -75,6 +79,73 @@ func (h callableHistory) structural(factors []Factor, after *Analysis) []Block {
 		}
 	}
 	return out
+}
+
+// past is the callable a target callable descends from, with a note when
+// that is a judgement rather than the same name: lineage paired it by
+// structural similarity with a callable of another name or file, or it took
+// over a deleted callable's callers (see orphans). Heuristic identity
+// decides case (a), so the block says which it used.
+func (h callableHistory) past(key string) (*model.Symbol, string) {
+	if p := h.pred[key]; p != nil && p.Key != key {
+		return p, fmt.Sprintf(" (paired with deleted `%s` by structural similarity)", p.DisplayName())
+	} else if p != nil {
+		return p, ""
+	}
+	if o := h.orphan[key]; o != nil {
+		return o, fmt.Sprintf(" (taken as `%s`, deleted beside it: its callers call this now)", o.DisplayName())
+	}
+	return nil, ""
+}
+
+// orphans pairs, file by file, the one callable a change added with no past
+// (lineage found none, typically a rename whose rewrite changed the body too
+// much) with the one it deleted with no heir, when each is the only one in
+// that file and the deleted one's callers moved over: it had callers, each
+// of those files now uses the new name, and the old name is used nowhere.
+// Only fail-on structure reads it; the debt numbers keep lineage's view.
+func orphans(cs *change.Set, pred map[string]*model.Symbol, base, target *index.Snapshot) map[string]*model.Symbol {
+	inherited := map[*model.Symbol]bool{}
+	for _, b := range pred {
+		inherited[b] = true
+	}
+	added, deleted := map[string][]*model.Symbol{}, map[string][]*model.Symbol{}
+	for _, sc := range cs.Symbols {
+		switch {
+		case sc.Base == nil && sc.Target != nil && sc.Target.Callable() && pred[sc.Target.Key] == nil:
+			added[sc.Target.File] = append(added[sc.Target.File], sc.Target)
+		case sc.Target == nil && sc.Base != nil && sc.Base.Callable() && !inherited[sc.Base]:
+			deleted[sc.Base.File] = append(deleted[sc.Base.File], sc.Base)
+		}
+	}
+	out := map[string]*model.Symbol{}
+	for file, a := range added {
+		if d := deleted[file]; len(a) == 1 && len(d) == 1 && callersMoved(d[0], a[0], base, target) {
+			out[a[0].Key] = d[0]
+		}
+	}
+	return out
+}
+
+// callersMoved reports whether the files that used old's name in base all
+// use now's name in target, and none uses old's name any more.
+func callersMoved(old, now *model.Symbol, base, target *index.Snapshot) bool {
+	callers := 0
+	for p, f := range base.Files {
+		if f.Parsed == nil || f.Parsed.Refs[old.Name] == 0 {
+			continue
+		}
+		callers++
+		if t := target.Files[p]; t == nil || t.Parsed == nil || t.Parsed.Refs[now.Name] == 0 {
+			return false
+		}
+	}
+	for _, f := range target.Files {
+		if f.Parsed != nil && f.Parsed.Refs[old.Name] > 0 {
+			return false
+		}
+	}
+	return callers > 0
 }
 
 // FailingIDs are the identities of what failed the debt check: the

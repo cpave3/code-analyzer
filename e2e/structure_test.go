@@ -166,3 +166,55 @@ func TestStructureNewCloneOrViolationNotCancelled(t *testing.T) {
 		t.Errorf("a new violation, another removed: %v", got)
 	}
 }
+
+// nested is a function of depth nested ifs and one flat one: cognitive
+// complexity depth·(depth+1)/2 + 1.
+func nested(name string, depth int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nfunc %s(n int) int {\n", name)
+	for i := range depth {
+		fmt.Fprintf(&b, "%sif n > %d {\n", strings.Repeat("\t", i+1), i)
+	}
+	fmt.Fprintf(&b, "%sreturn n\n", strings.Repeat("\t", depth+1))
+	for i := depth; i > 0; i-- {
+		fmt.Fprintf(&b, "%s}\n", strings.Repeat("\t", i))
+	}
+	return b.String() + "\tif n < 0 {\n\t\treturn 0\n\t}\n\treturn 1\n}\n"
+}
+
+// A hotspot renamed and rewritten beyond what lineage can pair is still
+// judged as the callable it replaced, under structure, when its callers
+// moved over: the one callable added and the one deleted in a file, the old
+// name's callers now calling the new one, are taken as a pair, and the
+// block says so. An unrelated deletion and addition (no shared callers) is
+// not paired: the new code is judged as new, and 29 passes.
+func TestStructureRenamedAndRewritten(t *testing.T) {
+	run := func(code int, target, use string) []string {
+		dir := t.TempDir()
+		git(t, dir, "init", "-q", "-b", "main")
+		gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n", "m/m.go": "package m\n" + nested("Original", 5),
+			"m/use.go": "package m\n\n// Use uses it.\nfunc Use() int { return Original(1) }\n"})
+		git(t, dir, "add", "-A")
+		git(t, dir, "commit", "-q", "-m", "base")
+		gofile(t, dir, map[string]string{"m/m.go": "package m\n" + target, "m/use.go": "package m\n\n// Use uses it.\nfunc Use() int { return " + use})
+		git(t, dir, "commit", "-q", "-am", "rewrite")
+		return blocking(t, dir, "HEAD~1", "HEAD", code)
+	}
+	if got := run(3, branchy("Renamed", 29), "Renamed(1) }\n"); len(got) != 1 || got[0] != "a Renamed" {
+		t.Errorf("renamed and rewritten: %v", got)
+	}
+	r := cli(t, "check", "--repo", repos["rename"], "--base", "base", "--target", "wrapper", "--fail-on", "structure", "--no-cache",
+		"--config", writeConfig(t, `{"configVersion": 1, "complexity": {"blockGrowth": 1}}`))
+	if !strings.Contains(r.stdout, "(paired with deleted `") {
+		t.Errorf("a lineage pairing is named in the block:\n%s", r.stdout)
+	}
+	// Original deleted, Renamed added, but Use now calls something else:
+	// the callers did not move, so Renamed is new code.
+	if got := run(0, branchy("Renamed", 29), "seven(1) }\n\nfunc seven(n int) int { return 7 * n }\n"); len(got) != 0 {
+		t.Errorf("callers did not move: %v", got)
+	}
+	// Two new callables beside it: no pairing.
+	if got := run(0, branchy("Renamed", 29)+branchy("Other", 3), "Renamed(1) }\n"); len(got) != 0 {
+		t.Errorf("two new callables: %v", got)
+	}
+}

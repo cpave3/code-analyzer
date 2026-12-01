@@ -462,6 +462,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 		heir[b.Key] = t
 	}
 	hist := newCallableHistory(before, after, cs, pred)
+	hist.orphan = orphans(cs, pred, base, target)
 	tf := factors(target, after, scope)
 	bfs := factors(base, before, scope)
 	for _, f := range tf {

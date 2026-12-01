@@ -76,6 +76,12 @@ All versions are local proof-of-concept builds; there is no remote or release.
     deleting one clone while adding a 110-statement copy passed. LEG-727's
     split now fails (c): it made `Step.Start` and `Step.StartOnTask`
     structural copies, which the net gate hid.
+  - Fix: a hotspot renamed and rewritten past lineage's size limit escaped
+    (a) as new code under 30. When the one callable added in a file and
+    the one deleted there are each alone and the deleted one's callers all
+    call the new name, (a) judges the new one against the deleted one. A
+    block that rests on such a pairing, or on lineage's similarity pairing,
+    says so. The debt numbers keep lineage's view.
 
 - **The tally is off by default.** `"tally": {"enabled": true}` in
   `.codeeval.json` or `--config` turns it on (not a relaxation; left out of
