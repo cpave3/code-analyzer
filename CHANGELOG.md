@@ -44,6 +44,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
   one a later run suppressed *suppressed*; one that went away as the base
   moved on counts as kept. Without the option nothing is written and every
   output is unchanged. No check reads the file.
+  - Fix: the run is recorded after the report is written and the exit code
+    decided, and the tally files are opened only as regular files (lstat,
+    then `O_NOFOLLOW|O_NONBLOCK`), by writers and readers: a FIFO left at
+    `raised.jsonl` made `analyze --tally` hang with no output.
 
 - **`codeeval vote <check> up|down --reason "..." [--finding REF]`.** Agents
   and people record whether a check was useful. One JSON line per vote

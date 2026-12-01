@@ -83,18 +83,16 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	recordRun(c.repo, a.raised, stderr)
 	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), c.scopeList()
 	var md bytes.Buffer
 	out.CapActions(*actions)
 	combined.WriteMarkdown(&md, out, *files, *detailed, *top)
-	if code := c.emit(out, md.Bytes(), stdout, stderr); code != 0 {
-		return code
+	code = c.emit(out, md.Bytes(), stdout, stderr)
+	if code == 0 && out.Failed {
+		code = 3
 	}
-	if out.Failed {
-		return 3
-	}
-	return 0
+	recordRun(c.repo, a.raised, stderr) // after the verdict, which the tally never holds up or changes
+	return code
 }
 
 // analyzeChecksArgs checks --checks and --tally against the mode.

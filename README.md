@@ -854,7 +854,11 @@ reads, who may then change a level in `.codeeval.json`.
 **What was done, not only said.** Votes are opinions. Each time a hook runs
 its check it also records what the check raised: `analyze --tally SESSION`
 (change mode, `--checks all` or `quick`) appends one line per run to
-`codeeval/raised.jsonl` beside the votes, and nothing without the option:
+`codeeval/raised.jsonl` beside the votes, and nothing without the option. It
+records after the report is written and the exit code decided, and only to
+a regular file in a real directory: a symlink, FIFO, device or directory in
+its place is refused at once, on stderr, and never changes the verdict
+(readers refuse them too):
 
 ```json
 {"v":1,"session":"<id>","time":"2026-12-01T10:00:00Z","base":"<commit>",

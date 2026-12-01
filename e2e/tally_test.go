@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/cameron/code-evaluator/internal/tally"
 )
@@ -209,5 +212,42 @@ func TestHooksMentionVotingOnce(t *testing.T) {
 	r2 := a.stop(true)
 	if r1.code != 2 || r2.code != 2 || strings.Count(r1.stderr, voteHint) != 1 || strings.Contains(r2.stderr, voteHint) {
 		t.Errorf("Legato hook: %d %d\n%s\n---\n%s", r1.code, r2.code, r1.stderr, r2.stderr)
+	}
+}
+
+// A tally file that is not a regular file (here a FIFO no one reads) is
+// refused without blocking, after the verdict: the report and the exit code
+// are those of a run without --tally.
+func TestTallyNeverHoldsUpTheVerdict(t *testing.T) {
+	dir := tallyRepo(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".git", "codeeval"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(dir, ".git", "codeeval", "raised.jsonl"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"analyze", "--repo", dir, "--no-cache", "--base", "HEAD", "--working-tree", "--checks", "quick", "--defects-fail-on", "gate"}
+	plain := cli(t, args...)
+	cmd := exec.Command(binary, append(args, "--tally", "s")...)
+	var out, errb strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(30 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("analyze --tally blocked on the FIFO")
+	}
+	code := 0
+	if ee, ok := err.(*exec.ExitError); ok {
+		code = ee.ExitCode()
+	}
+	if plain.code != 3 || code != 3 || out.String() != plain.stdout || !strings.Contains(errb.String(), "--tally: not recorded:") || !strings.Contains(errb.String(), "not a regular file") {
+		t.Errorf("exit %d (plain %d)\nstderr: %s", code, plain.code, errb.String())
 	}
 }

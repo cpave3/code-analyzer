@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // Concurrent writers each add whole lines: none is lost or interleaved.
@@ -51,5 +53,47 @@ func TestVotesAreBoundedAndBadLinesSkipped(t *testing.T) {
 	v := votes[0]
 	if v.V != Version || len(v.Reason) != MaxReason || !strings.HasPrefix(v.Reason, "é") || len(v.Finding) != MaxFinding {
 		t.Errorf("vote %+v (reason %d bytes)", v, len(v.Reason))
+	}
+}
+
+// Only a regular file is a tally file: a FIFO (which would block), a
+// symlink, a directory, or a folder that is a symlink is refused, at once,
+// by writers and readers.
+func TestOnlyRegularFiles(t *testing.T) {
+	cases := map[string]func(dir string) error{
+		"fifo":    func(dir string) error { return syscall.Mkfifo(filepath.Join(dir, VotesFile), 0o644) },
+		"symlink": func(dir string) error { return os.Symlink("/etc/hostname", filepath.Join(dir, VotesFile)) },
+		"dir":     func(dir string) error { return os.Mkdir(filepath.Join(dir, VotesFile), 0o755) },
+	}
+	for name, setup := range cases {
+		dir := filepath.Join(t.TempDir(), Folder)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := setup(dir); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan [2]error, 1)
+		go func() {
+			_, _, rerr := ReadVotes(dir)
+			done <- [2]error{AppendVote(dir, Vote{Check: "c", Vote: Up, Reason: "r"}), rerr}
+		}()
+		select {
+		case errs := <-done:
+			for _, err := range errs {
+				if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+					t.Errorf("%s: %v", name, err)
+				}
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: blocked", name)
+		}
+	}
+	link := filepath.Join(t.TempDir(), Folder)
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendVote(link, Vote{Check: "c", Vote: Up, Reason: "r"}); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("symlinked folder: %v", err)
 	}
 }

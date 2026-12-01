@@ -14,9 +14,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/cameron/code-evaluator/internal/gitsrc"
@@ -97,20 +99,42 @@ func (v Vote) Clean() Vote {
 
 // appendLine adds one JSON line to dir/name in a single write to a file
 // opened for appending, so lines from concurrent writers never interleave.
+// The folder and the file must be a real directory and a regular file.
 func appendLine(dir, name string, rec any) error {
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
+	if fi, err := os.Lstat(dir); err == nil && !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory", dir)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	f, err := openRegular(filepath.Join(dir, name), os.O_WRONLY|os.O_APPEND|os.O_CREATE)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(append(line, '\n'))
 	return errors.Join(err, f.Close())
+}
+
+// openRegular opens path only as a regular file: a symlink, FIFO, device or
+// directory is refused, and opening never blocks (a FIFO without a reader
+// or writer would).
+func openRegular(path string, flag int) (*os.File, error) {
+	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	f, err := os.OpenFile(path, flag|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() { // replaced since the check
+		f.Close()
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return f, nil
 }
 
 // AppendVote records a vote.
@@ -120,10 +144,15 @@ func AppendVote(dir string, v Vote) error { return appendLine(dir, VotesFile, v.
 // the line is a valid record. A missing file is empty; lines that are not
 // valid are counted and skipped, so one bad write does not hide the rest.
 func readLines(dir, name string, keep func([]byte) bool) (skipped int, err error) {
-	data, err := os.ReadFile(filepath.Join(dir, name))
+	f, err := openRegular(filepath.Join(dir, name), os.O_RDONLY)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}
+	if err != nil {
+		return 0, err
+	}
+	data, err := io.ReadAll(f)
+	f.Close()
 	if err != nil {
 		return 0, err
 	}
