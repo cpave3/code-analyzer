@@ -755,7 +755,8 @@ fixed. `--no-repo-config` runs without it.
 
 **Relaxing is reported.** `guardrails/relaxed-analysis-config` reads
 `.codeeval.json` too: each check turned off or set below its default
-level, each threshold moved in the direction that reports less (a higher
+level (as it takes effect: a category setting that named settings
+override relaxes only the checks it still decides, and names them), each threshold moved in the direction that reports less (a higher
 `complexity.hotspotCognitive`, a lower `judgement.thinWrapper.maxStatements`),
 each excluded path and each accepted judgement pattern is a finding,
 compared with the built-in defaults and keyed by the setting and its value

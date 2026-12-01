@@ -23,7 +23,7 @@ type Relaxation struct {
 func (c *Config) Relaxations(checks []Check) []Relaxation {
 	var out []Relaxation
 	for _, e := range c.entries {
-		if r, ok := e.relaxed(checks); ok {
+		if r, ok := c.relaxed(e, checks); ok {
 			out = append(out, r)
 		}
 	}
@@ -65,25 +65,41 @@ func rank(l Level) int {
 	return 2 // gate, on
 }
 
-// relaxed is the relaxation an entry makes: off, or a level below the
-// default (for a category, below the default of one of its checks).
-func (e entry) relaxed(checks []Check) (Relaxation, bool) {
-	def := Level("")
+// relaxed is the relaxation an entry makes: the checks it decides the level
+// of (a name, or the checks of a category no name of theirs overrides) that
+// it sets off or below their default. An entry every such check is shadowed
+// from, or that weakens none, relaxes nothing; a category that weakens only
+// some of its checks names them.
+func (c *Config) relaxed(e entry, checks []Check) (Relaxation, bool) {
+	def, all := Level(""), true
+	var weakened []string
 	for _, ch := range checks {
-		if (ch.Name == e.name || Category(ch.Name) == e.name) && (def == "" || rank(ch.Default) > rank(def)) {
+		if ch.Name != e.name && Category(ch.Name) != e.name {
+			continue
+		}
+		if w, ok := c.winner(ch.Name); !ok || w.name != e.name || w.layer != e.layer || rank(e.level) >= rank(ch.Default) {
+			all = false
+			continue
+		}
+		weakened = append(weakened, ch.Name)
+		if def == "" || rank(ch.Default) > rank(def) {
 			def = ch.Default
 		}
 	}
-	if e.level != Off && (def == "" || rank(e.level) >= rank(def)) {
+	if len(weakened) == 0 {
 		return Relaxation{}, false
 	}
 	needle := `"` + strings.TrimPrefix(e.name, JudgementCategory+"/") + `"`
 	if e.from == "rules" {
 		needle = `"` + e.name + `"`
 	}
-	msg := fmt.Sprintf("turns %s off (%s)", e.name, e.from)
+	which := ""
+	if !all {
+		which = " for " + strings.Join(weakened, ", ")
+	}
+	msg := fmt.Sprintf("turns %s off%s (%s)", e.name, which, e.from)
 	if e.level != Off {
-		msg = fmt.Sprintf("lowers %s from %s to %s (%s)", e.name, def, e.level, e.from)
+		msg = fmt.Sprintf("lowers %s from %s to %s%s (%s)", e.name, def, e.level, which, e.from)
 	}
 	return Relaxation{e.from + "|" + e.name + "|" + string(e.level), needle, msg}, true
 }

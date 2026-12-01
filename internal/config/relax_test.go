@@ -6,7 +6,8 @@ import (
 )
 
 // What a file sets below the defaults is a relaxation, keyed by the setting
-// and its value; what it sets at or above them is not.
+// and its value; what it sets at or above them is not. "dead-code":
+// "advisory" relaxes nothing: both its checks are set by name.
 func TestRelaxations(t *testing.T) {
 	c, err := Build(layer(repo, `{"configVersion": 1,
 		"rules": {"dead-code/unused-import": "advisory", "dead-code": "advisory", "lost-errors/log-and-continue": "gate",
@@ -28,7 +29,6 @@ func TestRelaxations(t *testing.T) {
 	want := []string{
 		"defects.disable|comments|off => turns comments off (defects.disable)",
 		"judgement.disable|judgement/moved-code|off => turns judgement/moved-code off (judgement.disable)",
-		"rules|dead-code|advisory => lowers dead-code from gate to advisory (rules)", // a category with a gate rule
 		"rules|dead-code/unused-import|advisory => lowers dead-code/unused-import from gate to advisory (rules)",
 		"rules|debt/length|off => turns debt/length off (rules)",
 		"rules|judgement/thin-wrapper|off => turns judgement/thin-wrapper off (rules)",
@@ -44,5 +44,31 @@ func TestRelaxations(t *testing.T) {
 	}
 	if r := Default().Relaxations(testChecks); len(r) != 0 {
 		t.Errorf("the defaults relax nothing: %v", r)
+	}
+}
+
+// A category relaxes only the checks it decides the level of: shadowed by a
+// name for every check, it relaxes nothing (incomplete off, with its one
+// rule kept advisory by name); shadowed for some, it names the others.
+func TestRelaxationsFollowEffectiveLevels(t *testing.T) {
+	checks := Checks([]Check{{"incomplete/stub-body", Advisory},
+		{"dead-code/a", Gate}, {"dead-code/b", Gate}, {"dead-code/c", Advisory}})
+	for body, want := range map[string]string{
+		`{"rules": {"incomplete": "off", "incomplete/stub-body": "advisory"}}`: "",
+		`{"rules": {"dead-code": "off", "dead-code/a": "gate"}}`:               "rules|dead-code|off => turns dead-code off for dead-code/b, dead-code/c (rules)",
+		`{"rules": {"dead-code": "advisory"}}`:                                 "rules|dead-code|advisory => lowers dead-code from gate to advisory for dead-code/a, dead-code/b (rules)",
+		`{"rules": {"dead-code": "off"}}`:                                      "rules|dead-code|off => turns dead-code off (rules)",
+	} {
+		c, err := Build(layer(repo, body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range c.Relaxations(checks) {
+			got = append(got, r.Key+" => "+r.Message)
+		}
+		if strings.Join(got, "\n") != want {
+			t.Errorf("%s:\n%s\nwant %s", body, strings.Join(got, "\n"), want)
+		}
 	}
 }

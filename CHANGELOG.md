@@ -42,6 +42,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
   - Fix: `null` for `rules`, `defects.disable` or `judgement.disable` is
     refused. It cleared the merged field but left a lower file's levels in
     force, so `rules`, `defects` and the hash disagreed.
+  - Fix: `relaxed-analysis-config` reads effective levels. A category set
+    off whose every rule is kept at its default by name (`"incomplete":
+    "off", "incomplete/stub-body": "advisory"`) relaxes nothing; one that
+    still decides some of its rules names those.
 
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never

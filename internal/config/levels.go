@@ -162,8 +162,18 @@ func levelList(ls []Level) string {
 // own name if there is one, else of its category, from the highest file
 // that sets it. ok is false when no file addresses the check.
 func (c *Config) Setting(name string) (lvl Level, from Origin, ok bool) {
-	if c == nil {
+	e, ok := c.winner(name)
+	if !ok {
 		return "", Origin{}, false
+	}
+	return e.level, c.files[e.layer], true
+}
+
+// winner is the entry that decides a check's level: the highest setting of
+// its own name, else of its category.
+func (c *Config) winner(name string) (entry, bool) {
+	if c == nil {
+		return entry{}, false
 	}
 	for _, key := range []string{name, Category(name)} {
 		best := -1
@@ -173,11 +183,10 @@ func (c *Config) Setting(name string) (lvl Level, from Origin, ok bool) {
 			}
 		}
 		if best >= 0 {
-			e := c.entries[best]
-			return e.level, c.files[e.layer], true
+			return c.entries[best], true
 		}
 	}
-	return "", Origin{}, false
+	return entry{}, false
 }
 
 // Level is a check's effective level: its setting, else def.
