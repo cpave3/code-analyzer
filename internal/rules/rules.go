@@ -57,6 +57,7 @@ const (
 	CatTestOracle   = "test-oracle"
 	CatGuardrails   = "guardrails"
 	CatConfig       = "config"
+	CatComments     = "comments"
 )
 
 // Rule is the language-neutral definition of a defect rule.

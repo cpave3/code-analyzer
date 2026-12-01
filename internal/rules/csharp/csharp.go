@@ -38,6 +38,10 @@ func Register(r *rules.Registry) error {
 			Note: "xUnit/NUnit/MSTest Assert.Equal/AreEqual/Same/NotEqual (and Assert.That(x, Is.EqualTo(x))) and FluentAssertions Should().Be/BeEquivalentTo comparing call-free identical expressions or two literals; Assert.True(true)/IsTrue(true)/False(false)"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "Assert.*Async(...) and FluentAssertions .Should()...Async() assertions used as a bare statement (not awaited)"},
+		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
+			Note: "every comment except lint, type-checker and codeeval directives"},
+		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, csBlocks, symbol) },
+			Note: "comments in method bodies above a one-line statement"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
 			Note: "#pragma warning disable with its warning codes and trailing comment: a block when a later #pragma warning restore turns its codes back on, else to the end of the file; [SuppressMessage] attributes and #nullable are not read"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
@@ -59,6 +63,9 @@ var memberKinds = map[string]bool{
 }
 
 // symbol names the enclosing member of n as Type.Member.
+// csBlocks hold statements.
+var csBlocks = map[string]bool{"block": true}
+
 func symbol(f *rules.File, n *sitter.Node) string {
 	member, typ := "", ""
 	for p := n; p != nil; p = p.Parent() {

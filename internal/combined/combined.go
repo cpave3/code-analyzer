@@ -242,14 +242,22 @@ func Change(ck *scorev2.CheckReport, d *rules.Report) *Report {
 // CapActions lists at most n actions in Markdown (0 = all); JSON keeps all.
 func (r *Report) CapActions(n int) { r.actionCap = n }
 
+// findingActions are the defect categories that are one concrete action,
+// with the action's kind and the verb it opens with.
+var findingActions = map[string]struct{ kind, verb string }{
+	rules.CatDeadCode: {scorev2.ActDelete, "Delete"},
+	rules.CatComments: {scorev2.ActComment, "Rewrite or delete the comment"},
+}
+
 // changeActions are what to do about a change, by what it is worth: reuse
-// existing code, delete dead code the change left, then restructure.
+// existing code, delete dead code the change left, fix what the defect rules
+// found, then restructure.
 func changeActions(ck *scorev2.CheckReport, d *rules.Report) []scorev2.Action {
 	out := append([]scorev2.Action{}, ck.Actions...)
 	for _, f := range d.Findings {
-		if f.Category == rules.CatDeadCode {
-			out = append(out, scorev2.Action{Kind: scorev2.ActDelete, Location: scorev2.Location{File: f.File, StartLine: f.Line, Symbol: f.Symbol},
-				Text: fmt.Sprintf("Delete: %s (%s:%d)", f.Message, f.File, f.Line)})
+		if a, ok := findingActions[f.Category]; ok {
+			out = append(out, scorev2.Action{Kind: a.kind, Location: scorev2.Location{File: f.File, StartLine: f.Line, Symbol: f.Symbol},
+				Text: fmt.Sprintf("%s: %s (%s:%d)", a.verb, f.Message, f.File, f.Line)})
 		}
 	}
 	scorev2.SortActions(out)

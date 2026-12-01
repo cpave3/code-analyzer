@@ -4,6 +4,18 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Comment rules** (category `comments`, advisory, file-local so the quick
+  tier runs them), in Go, TypeScript and C#:
+  `comments/change-narration` reports a comment that narrates the edit
+  ("now uses", "changed to", "as requested", "refactored", "NEW:") or defers
+  the work ("for now", "placeholder", "in a real implementation"), with each
+  phrase anchored against its ordinary uses; `comments/restates-code`
+  reports a one-line comment above a one-line statement that says nothing
+  the statement does not (`// increment the counter` above `counter++`).
+  "Do this first" lists them after dead code, as "Rewrite or delete the
+  comment". On this repository's 65 first-parent commits, the dashboard
+  source included, they find one distinct comment (true).
+
 - **Cognitive complexity judges complexity everywhere.** The Go,
   TypeScript and C# adapters measure cognitive complexity (SonarSource's
   definition: breaks in linear flow, weighted by nesting; a flat switch is 1,

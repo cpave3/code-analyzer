@@ -42,6 +42,10 @@ func Register(r *rules.Registry) error {
 			Note: "expect(A).toBe/toEqual/toStrictEqual(A) and chai equal/eql forms, node:assert equal/deepEqual families, and constant truthiness assertions; .not chains are skipped"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "expect(...).resolves/.rejects chains used as a bare statement (neither awaited nor returned)"},
+		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
+			Note: "every comment except lint, type-checker and codeeval directives"},
+		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, tsBlocks, symbol) },
+			Note: "comments in function bodies above a one-line statement"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
 			Note: "eslint-disable (a block up to an eslint-enable that turns its rules back on, else to the end of the file), eslint-disable-line, eslint-disable-next-line with their rules and -- description; @ts-ignore, @ts-expect-error (one line) and @ts-nocheck above the code (whole file); TSLint and Istanbul comments are not read"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
@@ -66,6 +70,9 @@ var functionKinds = map[string]bool{"function_declaration": true, "generator_fun
 
 // symbol names the enclosing declaration of n: a named function, a method,
 // a variable bound to a function, or a test case (it/test("title")).
+// tsBlocks hold statements.
+var tsBlocks = map[string]bool{"statement_block": true}
+
 func symbol(f *rules.File, n *sitter.Node) string {
 	for p := n; p != nil; p = p.Parent() {
 		switch p.Kind() {

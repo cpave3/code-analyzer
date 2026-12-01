@@ -77,6 +77,15 @@ rule and language that was unavailable on one side only (status
 `not_comparable` when the base lacked it), rather than reporting each one as
 introduced or resolved.
 
+Rules that judge prose or style, not provable defects (the `comments`
+rules), are advisory and file-local, so they run in the quick tier. Their
+language-neutral part (the narration lexicon, word splitting and
+stemming in `prose.go`, the comment walk in `comments.go`) lives in the
+rules package; each language passes only its statement-block node kinds
+and how it names the enclosing declaration. Lexicon phrases are anchored
+against their ordinary uses, and each detector was run over the whole
+first-parent history before shipping (precision over recall).
+
 ### Judgement (`internal/judgement`)
 
 ```

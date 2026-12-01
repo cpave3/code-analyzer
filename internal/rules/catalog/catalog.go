@@ -25,6 +25,8 @@ const (
 	LostAsyncAssertion    = "test-oracle/lost-async-assertion"
 
 	SuppressionDirective  = "guardrails/suppression-directive"
+	ChangeNarration       = "comments/change-narration"
+	RestatesCode          = "comments/restates-code"
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 
 	UndeclaredKey = "config/undeclared-key"
@@ -82,6 +84,15 @@ var Rules = []rules.Rule{
 	{ID: RelaxedAnalysisConfig, Category: rules.CatGuardrails, Severity: rules.Advisory,
 		Summary: "Committed analysis configuration turns a check off: a strict-family TypeScript compiler option set to false, an ESLint rule set to off, a golangci-lint linter disabled.",
 		Limits:  []string{"advisory: a bypass, not a defect; in change mode the comparison shows what a change newly relaxed", "only explicit settings in the files themselves: inherited (extends) settings, presets and command-line flags are not resolved", "JavaScript and YAML ESLint configs (eslint.config.js, .eslintrc.yml) are not read"}},
+
+	{ID: ChangeNarration, Category: rules.CatComments, Severity: rules.Advisory,
+		Summary: "A comment narrates the change that wrote it (\"now uses\", \"changed to\", \"as requested\", \"refactored\") or defers the work (\"for now\", \"placeholder\", \"in a real implementation\") instead of describing the code.",
+		Limits: []string{"a fixed English lexicon, each phrase anchored against ordinary uses (\"returns the new value\", \"used to compute\", \"a temporary file\" do not match); narration in other words is missed",
+			"advisory: a reader decides whether the comment should describe the code or go"}},
+	{ID: RestatesCode, Category: rules.CatComments, Severity: rules.Advisory,
+		Summary: "A one-line comment directly above a one-line statement says nothing the statement does not: each of its content words (at least two) is a word of the statement's identifiers, keywords or operators.",
+		Limits: []string{"word matching after crude stemming, with a small stop list; a comment that adds a reason in other words is not reported",
+			"comments in function bodies only: doc comments on declarations are exempt; longer comments and multi-line statements are not checked"}},
 
 	{ID: UndeclaredKey, Category: rules.CatConfig, Severity: rules.Advisory,
 		Summary: "Production code reads an environment variable by its literal name, and the declaration files the CodeEval config names (configKeys.declarations, dotenv format) do not declare it.",

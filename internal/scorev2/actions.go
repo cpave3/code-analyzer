@@ -8,18 +8,20 @@ import (
 	"strings"
 )
 
-// Action kinds, in the order they are worth doing: reuse existing code, then
-// delete dead code, then restructure.
+// Action kinds, in the order they are worth doing: reuse existing code,
+// delete dead code, fix what the defect rules found (comments ...), then
+// restructure.
 const (
 	ActReuse      = "reuse"
 	ActDelete     = "delete"
+	ActComment    = "comment"
 	ActSimplify   = "simplify"
 	ActNarrow     = "narrow"
 	ActShorten    = "shorten"
 	ActDependency = "dependency"
 )
 
-var actionOrder = []string{ActReuse, ActDelete, ActSimplify, ActNarrow, ActShorten, ActDependency}
+var actionOrder = []string{ActReuse, ActDelete, ActComment, ActSimplify, ActNarrow, ActShorten, ActDependency}
 
 // Action is one concrete thing to do about what a change introduced.
 type Action struct {
@@ -144,6 +146,8 @@ func remainder(as []Action) string {
 			part = plural(n, "copy", "copies") + " to replace with a call"
 		case ActDelete:
 			part = plural(n, "piece", "pieces") + " of dead code to delete"
+		case ActComment:
+			part = plural(n, "comment", "comments") + " to rewrite or delete"
 		case ActSimplify:
 			part = fmt.Sprintf("%s above cognitive complexity %d (%s)", plural(n, "function", "functions"), limit, span(vals))
 		case ActNarrow:
