@@ -193,3 +193,19 @@ func TestNullOverALowerLevelIsRefused(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+// An explicit level equal to the default is a different policy from no
+// setting (it also covers findings an implementation lowers), so it
+// hashes differently, alone or under another file.
+func TestExplicitDefaultIsHashed(t *testing.T) {
+	gate := `{"rules": {"dead-code/unused-import": "gate"}}`
+	one, _ := Build(layer(repo, gate))
+	if one.Hash() == defaultHash {
+		t.Error("an explicit gate at the default hashes as no setting")
+	}
+	under, _ := Build(layer(repo, gate), layer(file("c.json"), `{"rules": {"dead-code": "gate"}}`))
+	cat, _ := Build(layer(file("c.json"), `{"rules": {"dead-code": "gate"}}`))
+	if under.Hash() == cat.Hash() {
+		t.Error("a name set explicitly under a category setting hashes as the category alone")
+	}
+}
