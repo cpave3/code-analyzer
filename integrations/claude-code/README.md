@@ -157,7 +157,9 @@ checked too:
   request is approved.
 - **Escape hatches:** these keep the hook from trapping an agent in a fixing
   loop or forcing it to "fix" a false positive.
-  - It blocks at most once per turn.
+  - It blocks at most once per turn, except on an invalid repository
+    configuration, which blocks every stop (the retry right after a block
+    asks `codeeval vote --enabled`, which validates it).
   - It never blocks twice in a session on the same failure. `analyze` prints
     a failure fingerprint of the failing items, and fingerprints already
     shown pass.

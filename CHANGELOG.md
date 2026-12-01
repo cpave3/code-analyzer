@@ -96,6 +96,11 @@ All versions are local proof-of-concept builds; there is no remote or release.
     file at each stop's base, which is then `HEAD`: a relaxation committed
     during the execution applied from the next stop. It now reads it at
     the first stop's base, kept as `config-base` in its state folder.
+  - Fix: the Claude Code hook's retry right after a block
+    (`stop_hook_active`) passed without a check, so a block on an invalid
+    configuration lasted one stop. The retry still skips the check, but
+    validates the configuration (`codeeval vote --enabled`, exit 4) and
+    blocks when it is not valid.
 
 - **Named checks with levels, and a configuration file in the repository.**
   Every check that produces a finding, a question or debt has a name:

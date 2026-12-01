@@ -51,7 +51,8 @@
 #
 # Escape hatches, so the hook never traps an agent in a fixing loop or forces
 # it to "fix" a false positive:
-#   - it blocks at most once per turn (stop_hook_active);
+#   - it blocks at most once per turn (stop_hook_active), except on an
+#     invalid repository configuration, which blocks every stop;
 #   - it never blocks twice on the same failure: analyze prints a failure
 #     fingerprint (the failing items' identities), and fingerprints already
 #     shown this session pass;
@@ -75,7 +76,10 @@
 set -u
 input=$(cat)
 [ "${CODEEVAL_HOOK:-on}" = "off" ] && exit 0
-if printf '%s' "$input" | grep -q '"stop_hook_active"[[:space:]]*:[[:space:]]*true'; then exit 0; fi
+# A stop right after a block (stop_hook_active) is not checked again, but
+# the configuration still is (below): an invalid one blocks every stop.
+active=""
+printf '%s' "$input" | grep -q '"stop_hook_active"[[:space:]]*:[[:space:]]*true' && active=1
 bin=${CODEEVAL_BIN:-codeeval}
 command -v "$bin" >/dev/null 2>&1 || [ -x "$bin" ] || exit 0
 repo=${CLAUDE_PROJECT_DIR:-$(pwd)}
@@ -139,6 +143,29 @@ args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL
 [ -n "$cfgrev" ] && args+=(--config-rev "$cfgrev")
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
+
+# tally_query: codeeval vote --enabled with this stop's configuration: 0 the
+# tally is on, 1 off, 4 the repository's configuration is not valid.
+tally_query() {
+  local q=(vote --enabled --repo "$repo")
+  [ -n "$cfgrev" ] && q+=(--config-rev "$cfgrev")
+  [ -n "${CODEEVAL_CONFIG:-}" ] && q+=(--config "$CODEEVAL_CONFIG")
+  "$bin" "${q[@]}" >/dev/null 2>"$dir/analyze.err"
+}
+# invalid: block on an invalid .codeeval.json where the configuration is
+# read from, always (no fingerprint, block budget or stop_hook_active), or
+# committing one would turn the hook off.
+invalid() {
+  local err
+  err=$(sed -n 's/^error: //p' "$dir/analyze.err" | head -1)
+  echo "CodeEval cannot check this stop: the repository's .codeeval.json at ${cfgrev:0:12} ($cfgwhy), where the hook reads its configuration, is not valid: ${err:-see codeeval analyze}. Fix the file there; until then every stop is blocked." >&2
+  exit 2
+}
+if [ -n "$active" ]; then
+  tally_query
+  [ $? -eq 4 ] && invalid
+  exit 0
+fi
 state="$dir/hook-state"
 broad="$dir/broad"
 judged="$dir/judged"
@@ -186,11 +213,8 @@ json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"
 vcmd=codeeval; [ "$bin" = codeeval ] || vcmd=$bin
 hint=""
 want_hint() {
-  local q=(vote --enabled --repo "$repo")
   [ -f "$dir/vote-hint" ] && return
-  [ -n "$cfgrev" ] && q+=(--config-rev "$cfgrev")
-  [ -n "${CODEEVAL_CONFIG:-}" ] && q+=(--config "$CODEEVAL_CONFIG")
-  "$bin" "${q[@]}" >/dev/null 2>&1 && hint="Was a check here useful, or noise? \`$vcmd vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+  tally_query && hint="Was a check here useful, or noise? \`$vcmd vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
 }
 hinted() { [ -z "$hint" ] || : > "$dir/vote-hint"; }
 # offer: a stop that passes hands the new items over as context, not a block.
@@ -216,14 +240,7 @@ if [ "$mode" = "all" ]; then
 else
   out=$("$bin" "${args[@]}" --base "$base" --checks quick --tally "${sid:-default}" 2>"$dir/analyze.err"); code=$?
 fi
-# An invalid .codeeval.json where the configuration is read from: block,
-# always (no fingerprint or block budget), or committing one would turn the
-# hook off.
-if [ "$code" -eq 4 ]; then
-  err=$(sed -n 's/^error: //p' "$dir/analyze.err" | head -1)
-  echo "CodeEval cannot check this stop: the repository's .codeeval.json at ${cfgrev:0:12} ($cfgwhy), where the hook reads its configuration, is not valid: ${err:-see codeeval analyze}. Fix the file there; until then every stop is blocked." >&2
-  exit 2
-fi
+[ "$code" -eq 4 ] && invalid
 judge=$(items "$out") jbase=$base
 if valid "$(cat "$dir/judged-base" 2>/dev/null)"; then
   since judged-base; jbase=$since

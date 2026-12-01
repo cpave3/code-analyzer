@@ -134,6 +134,10 @@ func TestStopHookBlocksOnAnInvalidRepoConfig(t *testing.T) {
 			t.Errorf("stop %d: exit %d\n%s", i, r.code, r.stderr)
 		}
 	}
+	// The retry right after a block (stop_hook_active) blocks too.
+	if r := h.run("codeeval-stop-analyze.sh", `{"session_id":"s","stop_hook_active":true}`); r.code != 2 || !strings.Contains(r.stderr, want) {
+		t.Errorf("stop_hook_active: exit %d\n%s", r.code, r.stderr)
+	}
 
 	w := newHookRepo(t, "repo-config", "base", "CODEEVAL_DEFECTS_FAIL_ON=any")
 	w.branchOff()
@@ -142,6 +146,10 @@ func TestStopHookBlocksOnAnInvalidRepoConfig(t *testing.T) {
 	r := w.stop("s")
 	if r.code != 2 || !strings.Contains(r.stderr, "CodeEval config is not valid") || strings.Contains(r.stderr, "cannot check") {
 		t.Errorf("broken in the working tree: exit %d\n%s", r.code, r.stderr)
+	}
+	// Its retry passes: the configuration the hook reads is valid.
+	if r := w.run("codeeval-stop-analyze.sh", `{"session_id":"s","stop_hook_active":true}`); r.code != 0 {
+		t.Errorf("stop_hook_active with a valid configuration: exit %d\n%s", r.code, r.stderr)
 	}
 }
 
