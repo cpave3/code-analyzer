@@ -7,6 +7,7 @@ import "testing"
 func TestNarration(t *testing.T) {
 	hits := map[string]string{
 		"Now uses the shared cache":                         "now uses",
+		"Parses once. It now uses the cache":                "now uses",
 		"Changed to read the whole file at once":            "changed to",
 		"updated to handle empty input":                     "changed to",
 		"Previously, this parsed twice.":                    "previously",
@@ -46,12 +47,15 @@ func TestNarration(t *testing.T) {
 		"writes to a temporary file",            // a temp file
 		"the input's placeholder text",          // UI placeholder
 		"weak reports whether a piece's name is a placeholder, or the original's name with a number.",            // a detector's subject
+		"each of those files now uses the new name, and the old name is used nowhere.",                           // the files' state
+		"of it, its pieces and the rest of the new code it reaches after.",                                       // the change's new code
+		"not paired: the new code is judged as new, and 29 passes.",                                              // a test's subject
 		"nested block lowers the sum (it no longer pays its surroundings' nesting); cutting flat code does not.", // behaviour, mid-sentence
-		"%s placeholders are filled from args",                // format placeholders
-		"fixed-size buffer",                                   // adjective
-		"the refactored tree passes too",                      // a test scenario, not an edit
-		"x is updated to the latest value on each tick",       // runtime, not the edit
-		`matches phrases ("now uses", "for now") in comments`, // quoted, so about the phrase
+		"%s placeholders are filled from args",                                                                   // format placeholders
+		"fixed-size buffer",                                                                                      // adjective
+		"the refactored tree passes too",                                                                         // a test scenario, not an edit
+		"x is updated to the latest value on each tick",                                                          // runtime, not the edit
+		`matches phrases ("now uses", "for now") in comments`,                                                    // quoted, so about the phrase
 	} {
 		if got := Narration(body); got != "" {
 			t.Errorf("%q: false friend matched %q", body, got)

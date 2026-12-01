@@ -11,6 +11,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
   "we". Both false positives (a detector's "name is a placeholder", a
   mid-sentence "it no longer pays") are near-miss tests; at HEAD the rule
   now reports nothing in this repository, where it reported exactly those two.
+  "now uses" and "the new implementation/code/…" likewise need to open a
+  sentence (or, for "now uses", follow "this", "it", "we" or "the code"):
+  "each file now uses the new name" and "the rest of the new code" are
+  description.
 
 - **Hook tests and docs for `structure`.** Hook tests whose fixtures relied
   on the net-debt budget now exercise `structure` (new functions above the

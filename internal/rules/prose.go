@@ -14,7 +14,10 @@ var narration = []struct {
 	label string
 	re    *regexp.Regexp
 }{
-	{"now uses", regexp.MustCompile(`\bnow uses\b`)},
+	// "now uses" and "the new implementation" narrate when they open a
+	// sentence or follow the code's own subject; "each file now uses the
+	// new name" and "the rest of the new code it reaches" describe.
+	{"now uses", regexp.MustCompile(`(?:^|[.;!?]\s+)now uses\b|\b(?:this|it|we|the code|the function|the method) now uses\b`)},
 	{"changed to", regexp.MustCompile(`^(?:changed|updated|switched) (?:to|this|it|the)\b`)},
 	{"previously", regexp.MustCompile(`^previously[,:]|^previously (?:this|it|we|the|used|called|returned|was)\b|\b(?:this|it|we|the code) previously\b`)},
 	{"used to", regexp.MustCompile(`\b(?:this|it|we|the code|the function|the method) used to\b`)},
@@ -23,7 +26,7 @@ var narration = []struct {
 	// behaviour ("lowers the sum (it no longer pays its nesting)").
 	{"no longer", regexp.MustCompile(`(?:^|[.;!?]\s+)(?:this|it|the code|the function|the method) no longer\b|\bwe no longer\b`)},
 	{"instead of the old", regexp.MustCompile(`\binstead of the (?:old|previous|original)\b`)},
-	{"the new implementation", regexp.MustCompile(`\bthe new (?:implementation|approach|version|logic|code)\b`)},
+	{"the new implementation", regexp.MustCompile(`(?:^|[.;!?]\s+)the new (?:implementation|approach|version|logic|code)\b`)},
 	{"refactored", regexp.MustCompile(`^refactored\b|\b(?:was|been|has|have|we|i) refactored\b`)},
 	{"fixed:", regexp.MustCompile(`^fixed:|^fixed (?:the|a|an|bug|issue)\b`)},
 	{"as requested", regexp.MustCompile(`\bas requested\b`)},
