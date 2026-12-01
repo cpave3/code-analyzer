@@ -26,7 +26,7 @@ func explainCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "explain needs --rev [--path P ...]")
 		return 2
 	}
-	ev, cfg, code := c.open(stderr)
+	ev, cfg, code := c.open(stderr, *rev)
 	if ev == nil {
 		return code
 	}
@@ -37,6 +37,7 @@ func explainCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	a := scorev2.Analyze(s.snap, cfg, scorev2.DefaultWeights())
 	r := scorev2.NewExplainReport(ev.RepoName(), cfg.Hash(), s.rev, s.snap, a, scorev2.Scope{Paths: c.paths}, *top)
+	r.Config = c.used(cfg, nil, nil)
 	if r.Totals.SourceFiles == 0 && len(c.paths) > 0 {
 		fmt.Fprintf(stderr, "warning: no measured source files match %v\n", []string(c.paths))
 	}
@@ -72,7 +73,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, strings.Replace(msg, "--debt-fail-on", "--fail-on", 1))
 		return 2
 	}
-	ev, cfg, code := c.open(stderr)
+	ev, cfg, code := c.open(stderr, *base)
 	if ev == nil {
 		return code
 	}
@@ -85,6 +86,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	r.Config = c.used(cfg, &b, &t)
 	r.Limit(*top)
 	r.CapActions(*actions)
 	var md bytes.Buffer

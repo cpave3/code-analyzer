@@ -328,6 +328,17 @@ func short(rv *report.Revision) string {
 	return fmt.Sprintf("`%s` (%s)", rv.Ref, c)
 }
 
+// debtOff lists the debt components the configuration turned off.
+func (r *Report) debtOff() []string {
+	if r.check != nil {
+		return r.check.DebtOff
+	}
+	if r.explain != nil {
+		return r.explain.DebtOff
+	}
+	return nil
+}
+
 // WriteMarkdown renders the combined report. files limits the per-file
 // table, detailed the debt factors with full remediation text.
 func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
@@ -337,6 +348,12 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 		fmt.Fprintf(w, "Change %s → %s · %s + %s · config %s\n\n", short(r.Base), short(r.Target), scorev2.Version, d.RulesVersion, d.ConfigHash)
 	} else {
 		fmt.Fprintf(w, "Revision %s · %s + %s · config %s\n\n", short(r.Revision), scorev2.Version, d.RulesVersion, d.ConfigHash)
+	}
+	for _, l := range d.Config.Lines() {
+		fmt.Fprintf(w, "%s\n\n", l)
+	}
+	if off := r.debtOff(); len(off) > 0 {
+		fmt.Fprintf(w, "**Debt components off:** %s (configuration): not measured, in no total, delta or factor\n\n", strings.Join(off, ", "))
 	}
 	if len(r.Scope) > 0 {
 		fmt.Fprintf(w, "Scope: %s\n\n", strings.Join(r.Scope, ", "))
@@ -411,11 +428,15 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	fmt.Fprintln(w)
 	var sec bytes.Buffer
 	fmt.Fprintln(w, "# Debt (scoring/v2)")
+	// The configuration is stated once, at the top.
 	if r.explain != nil {
-		scorev2.WriteExplainMarkdown(&sec, r.explain, detailed)
+		ex := *r.explain
+		ex.Config, ex.DebtOff = nil, nil
+		scorev2.WriteExplainMarkdown(&sec, &ex, detailed)
 	} else {
 		ck := *r.check
 		ck.Judgement, ck.Actions = nil, nil // sections of their own
+		ck.Config, ck.DebtOff = nil, nil
 		scorev2.WriteCheckMarkdown(&sec, &ck)
 	}
 	fmt.Fprintln(w, demote(sec.Bytes()))
@@ -424,7 +445,9 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	}
 	sec.Reset()
 	fmt.Fprintln(w, "# Defects (rules/v1)")
-	rules.WriteMarkdown(&sec, d)
+	dd := *d
+	dd.Config = nil
+	rules.WriteMarkdown(&sec, &dd)
 	fmt.Fprintln(w, demote(sec.Bytes()))
 	if r.Clones != nil {
 		writeClones(w, r.Clones, clonesTop)

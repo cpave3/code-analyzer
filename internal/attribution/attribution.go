@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/provenance"
 	"github.com/cameron/code-evaluator/internal/report"
 	"github.com/cameron/code-evaluator/internal/scorev2"
@@ -78,6 +79,8 @@ type Report struct {
 	Steps        []Step          `json:"steps"`
 	NetDebt      float64         `json:"netDebtDeltaOfSteps"`
 	Notes        []string        `json:"notes"`
+	// Config says which configuration files were used (nil: the defaults).
+	Config *config.Used `json:"config,omitempty"`
 }
 
 func r2(v float64) float64 { return math.Round(v*100) / 100 }
@@ -179,6 +182,9 @@ func WriteMarkdown(w io.Writer, r *Report) {
 		fmt.Fprintf(w, " + %s", r.RulesVersion)
 	}
 	fmt.Fprintf(w, " · config %s\n\n", r.ConfigHash)
+	for _, l := range r.Config.Lines() {
+		fmt.Fprintf(w, "%s\n\n", l)
+	}
 	var src []string
 	for k, v := range r.Sources {
 		src = append(src, fmt.Sprintf("%s %d", k, v))

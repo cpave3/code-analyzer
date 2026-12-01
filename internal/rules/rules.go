@@ -155,6 +155,16 @@ func (r *Registry) Rules() []Rule {
 	return out
 }
 
+// Checks lists the rules as named checks, with their severity as the
+// default level.
+func (r *Registry) Checks() []config.Check {
+	var out []config.Check
+	for _, rule := range r.Rules() {
+		out = append(out, config.Check{Name: rule.ID, Default: config.Level(rule.Severity)})
+	}
+	return out
+}
+
 // Rule returns a definition by ID.
 func (r *Registry) Rule(id string) (Rule, bool) {
 	i, ok := r.byID[id]

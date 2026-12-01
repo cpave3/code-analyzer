@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/model"
 	"github.com/cameron/code-evaluator/internal/report"
 )
@@ -65,6 +66,8 @@ type Report struct {
 	Omitted     int                `json:"findingsOmitted,omitempty"`
 	Notes       []string           `json:"notes"`
 	Diagnostics []model.Diagnostic `json:"diagnostics,omitempty"`
+	// Config says which configuration files were used (nil: the defaults).
+	Config *config.Used `json:"config,omitempty"`
 }
 
 // Notes common to every report.
@@ -232,6 +235,9 @@ func WriteMarkdown(w io.Writer, r *Report) {
 		fmt.Fprintf(w, "Change %s → %s · %s · config %s\n\n", revLine(r.Base), revLine(r.Target), r.RulesVersion, r.ConfigHash)
 	} else {
 		fmt.Fprintf(w, "Revision %s · %s · config %s\n\n", revLine(r.Revision), r.RulesVersion, r.ConfigHash)
+	}
+	for _, l := range r.Config.Lines() {
+		fmt.Fprintf(w, "%s\n\n", l)
 	}
 	if len(r.Scope) > 0 {
 		fmt.Fprintf(w, "Scope: %s\n\n", strings.Join(r.Scope, ", "))

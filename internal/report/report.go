@@ -5,6 +5,7 @@ package report
 import (
 	"github.com/cameron/code-evaluator/internal/analyzer"
 	"github.com/cameron/code-evaluator/internal/change"
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/model"
 )
 
@@ -121,6 +122,8 @@ type Report struct {
 	Diagnostics    Diagnostics        `json:"diagnostics"`
 	Limitations    []string           `json:"limitations"`
 	Timing         *Timing            `json:"timing,omitempty"`
+	// Config says which configuration files were used (nil: the defaults).
+	Config *config.Used `json:"config,omitempty"`
 }
 
 // HistoryStep is one first-parent step.

@@ -1,0 +1,12 @@
+{
+  "configVersion": 1,
+  "rules": {
+    "lost-errors/log-and-continue": "off",
+    "dead-code": "off",
+    "dead-code/unreachable-code": "advisory",
+    "judgement/thin-wrapper": "off",
+    "debt/length": "off"
+  },
+  "complexity": {"hotspotCognitive": 30},
+  "exclude": ["gen/**"]
+}

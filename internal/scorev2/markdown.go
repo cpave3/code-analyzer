@@ -41,13 +41,19 @@ func writeHeader(w io.Writer, h Header) {
 		h.Weights.CognitiveExcess, h.Weights.ParameterExcess, h.Weights.LengthPer10Lines, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit)
 	fmt.Fprintf(w, "- **Thresholds:** hotspot above cognitive %d, at most %d parameters and %d lines per callable, clone min tokens %d\n",
 		h.Thresholds.HotspotCognitive, h.Thresholds.MaxParameters, h.Thresholds.MaxLines, h.Thresholds.MinTokens)
+	writeConfig(w, h)
+	fmt.Fprintln(w)
+}
+
+// writeConfig lists the configuration files used and the debt components
+// they turned off, if any.
+func writeConfig(w io.Writer, h Header) {
 	if len(h.DebtOff) > 0 {
 		fmt.Fprintf(w, "- **Debt components off:** %s (configuration): not measured, in no total, delta or factor\n", strings.Join(h.DebtOff, ", "))
 	}
 	for _, l := range h.Config.Lines() {
 		fmt.Fprintf(w, "- %s\n", l)
 	}
-	fmt.Fprintln(w)
 }
 
 func writeCoverage(w io.Writer, c Coverage) {

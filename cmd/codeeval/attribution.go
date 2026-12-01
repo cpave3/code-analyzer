@@ -39,13 +39,16 @@ func attributionCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, msg)
 		return 2
 	}
-	ev, cfg, code := c.open(stderr)
+	ev, cfg, code := c.open(stderr, *base)
 	if ev == nil {
 		return code
 	}
 	defer ev.Close()
 	r, err := attribute(ev, cfg, *base, *target, *notesRef, group, *infer, *withDefects, stderr)
 	if err != nil {
+		return fail(stderr, err)
+	}
+	if r.Config, err = evaluatedConfig(ev, &c.conn, cfg, *base, *target, false); err != nil {
 		return fail(stderr, err)
 	}
 	var md bytes.Buffer

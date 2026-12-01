@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -36,7 +37,7 @@ func scoreCmd(args []string, stdout, stderr io.Writer) int {
 	if !o.valid(stderr) {
 		return 2
 	}
-	ev, cfg, code := k.open(stderr, o.output, o.summary)
+	ev, cfg, code := k.open(stderr, cmp.Or(*rev, *base), o.output, o.summary)
 	if ev == nil {
 		return code
 	}
@@ -48,11 +49,15 @@ func scoreCmd(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err)
 		}
 		r := scorev2.NewSnapshotReport(ev.RepoName(), cfg.Hash(), s.rev, scorev2.Analyze(s.snap, cfg, scorev2.DefaultWeights()), *top)
+		r.Config = k.used(cfg, nil, nil)
 		scorev2.WriteSnapshotMarkdown(&md, r, *modules)
 		return o.emit(r, md.Bytes(), stdout, stderr)
 	}
 	r, err := scoreDelta(ev, cfg, *base, *target, *steps, stderr)
 	if err != nil {
+		return fail(stderr, err)
+	}
+	if r.Config, err = evaluatedConfig(ev, &k, cfg, *base, *target, false); err != nil {
 		return fail(stderr, err)
 	}
 	scorev2.WriteDeltaMarkdown(&md, r, *modules)

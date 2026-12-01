@@ -13,6 +13,7 @@ import (
 
 	"github.com/cameron/code-evaluator/internal/analyzers"
 	"github.com/cameron/code-evaluator/internal/config"
+	"github.com/cameron/code-evaluator/internal/engine"
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/languages"
 	"github.com/cameron/code-evaluator/internal/report"
@@ -33,14 +34,17 @@ Usage:
   codeeval analyze  --repo PATH (--rev REV | --base REV (--target REV | --working-tree)) [--path P ...] [--debt-fail-on ...] [--debt-budget N] [--defects-fail-on ...]   (v2 debt + defects in one report)
   codeeval serve    [PATH] [--last N | --since DATE --until DATE] [--base REV] [--target REV] [--max N] [--addr 127.0.0.1:8765]   (web dashboard of the checkout's history: quality over time, graph per commit, provenance)
   codeeval hook     install|uninstall --tool claude-code [--bin PATH] [--config FILE] [--dry-run]   (add the analyze hooks to the project in the current directory)
-  codeeval rules                                                          (defect rules × languages)
+  codeeval rules    [--repo PATH] [--rev REV] [--config FILE] [--no-repo-config]   (every named check and its level; defect rules × languages)
   codeeval attribution --repo PATH --base REV --target REV [--group-by model,harness,workflow] [--defects] [--infer-co-authors=false]   (step deltas by commit provenance)
   codeeval languages
   codeeval analyzers
   codeeval version
 
 Flags for evaluate/history:
-  --config FILE      evaluation config (JSON, configVersion 1); defaults otherwise
+  --config FILE      evaluation config (JSON, configVersion 1), laid over the
+                     repository's .codeeval.json; defaults otherwise
+  --no-repo-config   do not read .codeeval.json, which is read through Git from
+                     the evaluated revision: a change's base, never its target
   --output FILE      write the JSON report
   --summary FILE     write the Markdown summary
   --format FMT       stdout format: md (default), json, none
@@ -82,7 +86,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "defects":
 		return defectsCmd(args[1:], stdout, stderr)
 	case "rules":
-		return listRules(stdout)
+		return rulesCmd(args[1:], stdout, stderr)
 	case "analyze":
 		return analyzeCmd(args[1:], stdout, stderr)
 	case "hook":
@@ -132,7 +136,7 @@ func evaluate(args []string, stdout, stderr io.Writer, history bool) int {
 	if !o.valid(stderr) {
 		return 2
 	}
-	ev, _, code := k.open(stderr, o.output, o.summary)
+	ev, cfg, code := k.open(stderr, *base, o.output, o.summary)
 	if ev == nil {
 		return code
 	}
@@ -144,6 +148,9 @@ func evaluate(args []string, stdout, stderr io.Writer, history bool) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
+		if h.Net.Config, err = evaluatedConfig(ev, &k, cfg, *base, *target, false); err != nil {
+			return fail(stderr, err)
+		}
 		payload = h
 		report.WriteHistoryMarkdown(&md, h)
 		md.WriteString("\n---\n\n")
@@ -153,10 +160,23 @@ func evaluate(args []string, stdout, stderr io.Writer, history bool) int {
 		if err != nil {
 			return fail(stderr, err)
 		}
+		if r.Config, err = evaluatedConfig(ev, &k, cfg, *base, *target, *worktree); err != nil {
+			return fail(stderr, err)
+		}
 		payload = r
 		report.WriteMarkdown(&md, r)
 	}
 	return o.emit(payload, md.Bytes(), stdout, stderr)
+}
+
+// evaluatedConfig says which configuration an evaluation used (its
+// snapshots are still in the evaluator's cache).
+func evaluatedConfig(ev *engine.Evaluator, k *conn, cfg *config.Config, base, target string, worktree bool) (*config.Used, error) {
+	b, t, err := changePair(ev, base, target, worktree)
+	if err != nil {
+		return nil, err
+	}
+	return k.used(cfg, &b, &t), nil
 }
 
 // evaluateArgs returns a usage error for evaluate/history, or "".

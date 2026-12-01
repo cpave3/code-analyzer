@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/cameron/code-evaluator/internal/config"
+	"github.com/cameron/code-evaluator/internal/gitsrc"
 	"github.com/cameron/code-evaluator/internal/languages"
 	"github.com/cameron/code-evaluator/internal/memo"
 	"github.com/cameron/code-evaluator/internal/rules"
@@ -41,14 +43,14 @@ func defectsCmd(args []string, stdout, stderr io.Writer) int {
 	if !defectsFailOn(failOn, change, "--fail-on", stderr) {
 		return 2
 	}
-	ev, cfg, code := c.open(stderr)
+	ev, cfg, code := c.open(stderr, cmp.Or(*rev, *base))
 	if ev == nil {
 		return code
 	}
 	defer ev.Close()
 	langs := languages.Default()
 	reg := all.Default(langs)
-	if !rulesKnown(reg, cfg, only, stderr) {
+	if !rulesKnown(reg, only, stderr) {
 		return 2
 	}
 	opt := rules.Options{Only: only, InScope: scorev2.Scope{Paths: c.paths}.Match, Cache: memo.New()}
@@ -59,14 +61,14 @@ func defectsCmd(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err)
 		}
 		r = rules.NewReport(reg, nil, rules.Run(reg, s.snap, cfg, langs, opt), *failOn)
-		r.Revision = &s.rev
+		r.Revision, r.Config = &s.rev, c.used(cfg, nil, nil)
 	} else {
 		b, t, err := changePair(ev, *base, *target, *worktree)
 		if err != nil {
 			return fail(stderr, err)
 		}
 		r = rules.NewReport(reg, rules.Run(reg, b.snap, cfg, langs, opt), rules.Run(reg, t.snap, cfg, langs, opt), *failOn)
-		r.Base, r.Target = &b.rev, &t.rev
+		r.Base, r.Target, r.Config = &b.rev, &t.rev, c.used(cfg, &b, &t)
 	}
 	r.Repository, r.ConfigHash, r.Selected, r.Scope = ev.RepoName(), cfg.Hash(), only, c.scopeList()
 	r.Limit(*top)
@@ -96,9 +98,10 @@ func defectsFailOn(v *string, change bool, flagName string, stderr io.Writer) bo
 	return true
 }
 
-// rulesKnown checks --rule selections and config defects.disable entries.
-func rulesKnown(reg *rules.Registry, cfg *config.Config, only []string, stderr io.Writer) bool {
-	for _, id := range append(append([]string{}, only...), cfg.Defects.Disable...) {
+// rulesKnown checks --rule selections (the configuration's names are
+// checked when it is loaded).
+func rulesKnown(reg *rules.Registry, only []string, stderr io.Writer) bool {
+	for _, id := range only {
 		if !knownRule(reg, id) {
 			fmt.Fprintf(stderr, "unknown rule or category %q (see `codeeval rules`)\n", id)
 			return false
@@ -116,12 +119,67 @@ func knownRule(reg *rules.Registry, id string) bool {
 	return false
 }
 
-func listRules(w io.Writer) int {
+// rulesCmd lists every named check with its default and effective level,
+// then the defect rules by language. The levels come from the repository's
+// .codeeval.json at --rev (when --repo is a Git repository) and --config.
+func rulesCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("rules", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var k conn
+	fs.StringVar(&k.repo, "repo", ".", "repository whose "+config.RepoFile+" sets levels (outside a Git repository: the defaults)")
+	k.configFlags(fs)
+	rev := fs.String("rev", "HEAD", "revision to read "+config.RepoFile+" from")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "usage: codeeval rules [--repo PATH] [--rev REV] [--config FILE] [--no-repo-config]")
+		return 2
+	}
+	if !repoSet(fs) && !hasRevision(k.repo, *rev) {
+		k.noRepoConfig = true // not in a repository, or one without commits: nothing to read
+	}
+	cfg, err := k.loadConfig(*rev)
+	if err != nil {
+		return fail(stderr, err)
+	}
 	langs := languages.Default()
 	var ids []string
 	for _, a := range langs.Adapters() {
 		ids = append(ids, a.ID())
 	}
-	rules.WriteCatalog(w, all.Default(langs), ids)
+	reg := all.Default(langs)
+	writeLevels(stdout, cfg, config.Checks(reg.Checks()))
+	rules.WriteCatalog(stdout, reg, ids)
 	return 0
+}
+
+// hasRevision reports whether path is a Git repository in which rev
+// resolves to a commit.
+func hasRevision(path, rev string) bool {
+	repo, err := gitsrc.Open(path)
+	if err != nil {
+		return false
+	}
+	defer repo.Close()
+	_, err = repo.ResolveCommit(rev)
+	return err == nil
+}
+
+// writeLevels lists each check's default and effective level, and what
+// set it.
+func writeLevels(w io.Writer, cfg *config.Config, checks []config.Check) {
+	fmt.Fprintln(w, "Checks and levels (`rules` in "+config.RepoFile+" or --config). Defect rules: off, advisory, gate; judgement/*: off, advisory; debt/*: off, on.")
+	if len(cfg.Files()) == 0 {
+		fmt.Fprintln(w, "Configuration: built-in defaults.")
+	}
+	for _, f := range cfg.Files() {
+		fmt.Fprintf(w, "Configuration: %s\n", f)
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "  %-38s %-9s %-9s %s\n", "check", "default", "level", "set by")
+	for _, r := range cfg.Resolve(checks) {
+		fmt.Fprintf(w, "  %-38s %-9s %-9s %s\n", r.Name, r.Default, r.Effective, r.Source)
+	}
+	fmt.Fprintln(w)
 }

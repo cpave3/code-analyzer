@@ -12,10 +12,12 @@ import (
 	"github.com/cameron/code-evaluator/internal/analyzers"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/engine"
+	"github.com/cameron/code-evaluator/internal/gitsrc"
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/judgement"
 	"github.com/cameron/code-evaluator/internal/languages"
 	"github.com/cameron/code-evaluator/internal/report"
+	"github.com/cameron/code-evaluator/internal/rules/all"
 	"github.com/cameron/code-evaluator/internal/scorev2"
 )
 
@@ -40,6 +42,7 @@ type conn struct {
 	repo, cfgPath, cacheDir string
 	noCache, timing         bool
 	untracked               bool
+	noRepoConfig            bool
 }
 
 // worktreeFlags registers --working-tree and --untracked.
@@ -50,15 +53,74 @@ func (k *conn) worktreeFlags(fs *flag.FlagSet, worktree *bool, usage string) {
 
 func (k *conn) register(fs *flag.FlagSet) {
 	fs.StringVar(&k.repo, "repo", ".", "repository path")
-	fs.StringVar(&k.cfgPath, "config", "", "config file")
+	k.configFlags(fs)
 	fs.StringVar(&k.cacheDir, "cache-dir", "", "index cache directory")
 	fs.BoolVar(&k.noCache, "no-cache", false, "in-memory index only")
 }
 
-// open loads the config and opens the evaluator, refusing to write any of
-// outputs inside the evaluated repository.
-func (k *conn) open(stderr io.Writer, outputs ...string) (*engine.Evaluator, *config.Config, int) {
-	cfg, err := config.Load(k.cfgPath)
+func (k *conn) configFlags(fs *flag.FlagSet) {
+	fs.StringVar(&k.cfgPath, "config", "", "config file, laid over the repository's "+config.RepoFile)
+	fs.BoolVar(&k.noRepoConfig, "no-repo-config", false, "do not read "+config.RepoFile+" from the evaluated revision (a change's base)")
+}
+
+// loadConfig lays the repository's .codeeval.json, read through Git from
+// rev (a snapshot's revision, a change's base), then the --config file over
+// the defaults, and checks every name they set a level for.
+func (k *conn) loadConfig(rev string) (*config.Config, error) {
+	var layers []config.Layer
+	if !k.noRepoConfig && rev != "" {
+		l, ok, err := repoConfig(k.repo, rev)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			layers = append(layers, l)
+		}
+	}
+	if k.cfgPath != "" {
+		data, err := os.ReadFile(k.cfgPath)
+		if err != nil {
+			return nil, err
+		}
+		layers = append(layers, config.Layer{Origin: config.Origin{Source: config.SourceFile, Path: k.cfgPath}, Data: data})
+	}
+	cfg, err := config.Build(layers...)
+	if err != nil {
+		return nil, err
+	}
+	return cfg, cfg.Validate(checks())
+}
+
+// repoConfig reads .codeeval.json from a revision of the repository at
+// path; ok is false when the revision has none.
+func repoConfig(path, rev string) (config.Layer, bool, error) {
+	repo, err := gitsrc.Open(path)
+	if err != nil {
+		return config.Layer{}, false, err
+	}
+	defer repo.Close()
+	sha, err := repo.ResolveCommit(rev)
+	if err != nil {
+		return config.Layer{}, false, err
+	}
+	data, blob, found, err := repo.RootFile(sha, config.RepoFile, config.MaxRepoFileBytes)
+	if err != nil {
+		return config.Layer{}, false, fmt.Errorf("repository config: %w", err)
+	}
+	o := config.Origin{Source: config.SourceRepository, Path: config.RepoFile, Commit: sha, Blob: blob}
+	return config.Layer{Origin: o, Data: data}, found, nil
+}
+
+// checks is every named check: the defect rules, judgement detectors and
+// debt components.
+func checks() []config.Check {
+	return config.Checks(all.Default(languages.Default()).Checks())
+}
+
+// open loads the config for rev (see loadConfig) and opens the evaluator,
+// refusing to write any of outputs inside the evaluated repository.
+func (k *conn) open(stderr io.Writer, rev string, outputs ...string) (*engine.Evaluator, *config.Config, int) {
+	cfg, err := k.loadConfig(rev)
 	if err != nil {
 		return nil, nil, fail(stderr, err)
 	}
@@ -140,11 +202,61 @@ func (c *common) register(fs *flag.FlagSet) {
 	fs.Var(&c.paths, "path", "scope: a path prefix (module, application folder) or glob; repeatable or comma-separated")
 }
 
-func (c *common) open(stderr io.Writer) (*engine.Evaluator, *config.Config, int) {
+func (c *common) open(stderr io.Writer, rev string) (*engine.Evaluator, *config.Config, int) {
 	if !c.valid(stderr) {
 		return nil, nil, 2
 	}
-	return c.conn.open(stderr, c.output, c.summary)
+	return c.conn.open(stderr, rev, c.output, c.summary)
+}
+
+// used says which configuration a report used: the files cfg was built
+// from and, in a change (t set), a note when the target's .codeeval.json
+// differs from the base's. Nil with the defaults and no such edit.
+func (k *conn) used(cfg *config.Config, b, t *side) *config.Used {
+	note := ""
+	if t != nil && !k.noRepoConfig {
+		note = configEdit(b.snap, t.snap)
+	}
+	return config.NewUsed(cfg, note)
+}
+
+// configEdit says when a change edits .codeeval.json, which takes effect
+// only once the change is merged, and whether the edited file is valid.
+func configEdit(b, t *index.Snapshot) string {
+	before, after := b.Files[config.RepoFile], t.Files[config.RepoFile]
+	if before == nil && after == nil || before != nil && after != nil && before.Blob == after.Blob {
+		return ""
+	}
+	what := "changes"
+	if before == nil {
+		what = "adds"
+	} else if after == nil {
+		what = "removes"
+	}
+	note := fmt.Sprintf("the change %s `%s`; that takes effect only after it is merged. This check used the base's configuration.", what, config.RepoFile)
+	if after == nil {
+		return note
+	}
+	if err := validRepoConfig(t); err != nil {
+		note += " The edited file is not valid, so every check would fail once it is merged: " + err.Error()
+	}
+	return note
+}
+
+// validRepoConfig checks a snapshot's .codeeval.json as loadConfig would.
+func validRepoConfig(t *index.Snapshot) error {
+	data, err := t.Content(config.RepoFile)
+	if err != nil {
+		return err
+	}
+	if len(data) > config.MaxRepoFileBytes {
+		return fmt.Errorf("%d bytes; the limit is %d", len(data), config.MaxRepoFileBytes)
+	}
+	cfg, err := config.Build(config.Layer{Origin: config.Origin{Source: config.SourceRepository, Path: config.RepoFile, Commit: t.Commit}, Data: data})
+	if err != nil {
+		return err
+	}
+	return cfg.Validate(checks())
 }
 
 func (c *common) scopeList() []string {

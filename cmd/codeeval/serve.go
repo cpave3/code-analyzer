@@ -70,7 +70,7 @@ func serveCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error:", err)
 		return 2
 	}
-	ev, cfg, code := k.open(stderr)
+	ev, cfg, code := k.open(stderr, *target) // a viewer: one configuration for the whole history, the newest commit's
 	if ev == nil {
 		return code
 	}

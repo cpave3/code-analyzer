@@ -336,6 +336,30 @@ func (r *Repo) ReadBlob(id string) ([]byte, error) {
 	return r.batch.read(id)
 }
 
+// RootFile reads a file at the top of a commit's tree through ls-tree and
+// cat-file, never from the working tree. found is false when the tree has
+// no entry by that name. An entry that is not a regular file (a symlink, a
+// submodule, a directory) or is larger than limit bytes is an error.
+func (r *Repo) RootFile(commit, name string, limit int64) (data []byte, blob string, found bool, err error) {
+	out, err := r.run("ls-tree", "-z", "-l", "--full-tree", commit, "--", name)
+	if err != nil {
+		return nil, "", false, err
+	}
+	meta, path, ok := bytes.Cut(bytes.TrimSuffix(out, []byte{0}), []byte{'\t'})
+	if !ok || string(path) != name {
+		return nil, "", false, nil
+	}
+	f := strings.Fields(string(meta))
+	if len(f) < 4 || (f[0] != "100644" && f[0] != "100755") {
+		return nil, "", true, fmt.Errorf("%s is not a regular file in %.12s", name, commit)
+	}
+	if size, _ := strconv.ParseInt(f[3], 10, 64); size > limit {
+		return nil, "", true, fmt.Errorf("%s in %.12s is %d bytes; the limit is %d", name, commit, size, limit)
+	}
+	data, err = r.ReadBlob(f[2])
+	return data, f[2], true, err
+}
+
 // ReadTreeFile reads a path from a commit (used for build files like go.mod).
 func (r *Repo) ReadTreeFile(commit, path string) ([]byte, error) {
 	return r.run("cat-file", "blob", commit+":"+path)

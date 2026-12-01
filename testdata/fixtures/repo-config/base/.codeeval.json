@@ -1,0 +1,10 @@
+{
+  "configVersion": 1,
+  "rules": {
+    "lost-errors/log-and-continue": "gate",
+    "dead-code": "off",
+    "dead-code/unreachable-code": "advisory",
+    "judgement/thin-wrapper": "off",
+    "debt/length": "off"
+  }
+}

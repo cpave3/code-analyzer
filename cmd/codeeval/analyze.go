@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -63,16 +64,13 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	if *checks == "broad" {
 		*debtFail = "none" // debt is the quick check's job
 	}
-	ev, cfg, code := c.open(stderr)
+	ev, cfg, code := c.open(stderr, cmp.Or(*rev, *base))
 	if ev == nil {
 		return code
 	}
 	defer ev.Close()
-	a := analysis{ev: ev, cfg: cfg, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
+	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
 	a.reg = all.Default(a.langs)
-	if !rulesKnown(a.reg, cfg, nil, stderr) {
-		return 2
-	}
 	var out *combined.Report
 	var err error
 	if change {
@@ -111,6 +109,7 @@ func analyzeDebtArgs(debtFail string, budget float64, change bool) string {
 type analysis struct {
 	ev      *engine.Evaluator
 	cfg     *config.Config
+	conn    *conn
 	langs   *lang.Registry
 	reg     *rules.Registry
 	scope   scorev2.Scope
@@ -162,7 +161,8 @@ func (a analysis) snapshot(rev string) (*combined.Report, error) {
 	}
 	ex := scorev2.NewExplainReport(a.ev.RepoName(), a.cfg.Hash(), s.rev, s.snap, scorev2.Analyze(s.snap, a.cfg, scorev2.DefaultWeights()), a.scope, 0)
 	d := rules.NewReport(a.reg, nil, rules.Run(a.reg, s.snap, a.cfg, a.langs, a.opt()), a.defFail)
-	d.Revision = &s.rev
+	d.Revision, d.Config = &s.rev, a.conn.used(a.cfg, nil, nil)
+	ex.Config = d.Config
 	out := combined.Snapshot(ex, d)
 	out.AddClones(clones.Analyze(s.snap, a.cfg, a.langs, a.scope.Match))
 	if a.top > 0 && len(ex.Factors) > a.top {
@@ -184,7 +184,8 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	}
 	opt := a.changeOpt(b, t)
 	d := rules.NewReport(a.reg, rules.Run(a.reg, b.snap, a.cfg, a.langs, opt), rules.Run(a.reg, t.snap, a.cfg, a.langs, opt), a.defFail)
-	d.Base, d.Target = &b.rev, &t.rev
+	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, &b, &t)
+	ck.Config = d.Config
 	out := combined.Change(ck, d)
 	out.Checks = a.checks
 	if a.checks == "broad" {

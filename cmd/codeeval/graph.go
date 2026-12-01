@@ -28,7 +28,7 @@ func graphCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "graph needs --rev and --output")
 		return 2
 	}
-	ev, cfg, code := k.open(stderr, *output, *jsonOut)
+	ev, cfg, code := k.open(stderr, *rev, *output, *jsonOut)
 	if ev == nil {
 		return code
 	}
