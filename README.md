@@ -343,7 +343,9 @@ target, steps, acceptance criteria and caution.
   is a relaxation), so a point or two added to a function that was already
   large is guidance, not a failure; (b) added a callable whose cognitive
   complexity is above `complexity.blockNewAbove` (default twice the hotspot
-  threshold, 30; raising it is a relaxation); (c) added a structural clone
+  threshold, 30; raising it is a relaxation; a value below
+  `complexity.hotspotCognitive` is refused, since new code is judged from
+  its complexity debt, which starts there); (c) added a structural clone
   (a duplication factor the change introduced or worsened: a new clone
   group, or a new member of one); (d) added a dependency rule violation or
   cycle (a violation or cycle factor the change introduced). (c) and (d)

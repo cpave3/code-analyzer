@@ -137,4 +137,15 @@ func TestBlockNewAbove(t *testing.T) {
 	if _, err := Build(layer(repo, `{"complexity": {"blockNewAbove": -1}}`)); err == nil {
 		t.Error("negative accepted")
 	}
+	// Below the hotspot threshold it could not be enforced (new code is
+	// judged from its debt), so it is refused, in one file or across two.
+	if _, err := Build(layer(repo, `{"complexity": {"blockNewAbove": 10}}`)); err == nil || !strings.Contains(err.Error(), "below complexity.hotspotCognitive 15") {
+		t.Errorf("10 under 15: %v", err)
+	}
+	if _, err := Build(layer(repo, `{"complexity": {"blockNewAbove": 18}}`), layer(file("c.json"), `{"complexity": {"hotspotCognitive": 20}}`)); err == nil {
+		t.Error("18 under a threshold of 20 set by another file")
+	}
+	if c, err := Build(layer(repo, `{"complexity": {"blockNewAbove": 15, "blockGrowth": 1000}}`)); err != nil || c.Complexity.NewAbove() != 15 || c.Complexity.Growth() != 1000 {
+		t.Errorf("at the threshold, and a large growth: %v", err)
+	}
 }

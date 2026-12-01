@@ -167,9 +167,17 @@ type Complexity struct {
 	SignificantDegradeAt int `json:"significantDegradeAt"`
 }
 
+// validate checks the structure thresholds. blockNewAbove below the hotspot
+// threshold is refused rather than half-applied: fail-on structure judges
+// new callables from their complexity debt, which starts above the hotspot
+// threshold. A blockGrowth larger than any growth only means (a) fires on
+// crossing the threshold alone.
 func (c Complexity) validate() error {
 	if c.BlockNewAbove < 0 {
 		return fmt.Errorf("complexity.blockNewAbove must not be negative")
+	}
+	if c.BlockNewAbove != 0 && c.BlockNewAbove < c.HotspotCognitive {
+		return fmt.Errorf("complexity.blockNewAbove %d is below complexity.hotspotCognitive %d: new code is judged above the hotspot threshold, so set it to %d or more (or leave it out: twice the threshold)", c.BlockNewAbove, c.HotspotCognitive, c.HotspotCognitive)
 	}
 	if c.BlockGrowth < 0 {
 		return fmt.Errorf("complexity.blockGrowth must not be negative")

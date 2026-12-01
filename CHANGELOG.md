@@ -82,6 +82,11 @@ All versions are local proof-of-concept builds; there is no remote or release.
     call the new name, (a) judges the new one against the deleted one. A
     block that rests on such a pairing, or on lineage's similarity pairing,
     says so. The debt numbers keep lineage's view.
+  - Fix: `complexity.blockNewAbove` below `complexity.hotspotCognitive`
+    (after the files are laid over each other) is refused at load: it was
+    accepted and not enforced, since (b) reads complexity debt, which starts
+    at the hotspot threshold. `complexity.blockGrowth` of 0 is the default;
+    a large value only leaves crossing the threshold to fire (a).
 
 - **The tally is off by default.** `"tally": {"enabled": true}` in
   `.codeeval.json` or `--config` turns it on (not a relaxation; left out of
