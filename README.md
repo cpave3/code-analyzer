@@ -275,8 +275,9 @@ here checks behaviour.
 
 ### Requires judgement
 
-A change can lower its debt without getting simpler. `check` and `analyze`
-(all and quick) list new code of that kind under **Requires judgement**
+A change can lower its debt without getting simpler, edit one copy of code and
+leave the others, or add code nothing uses yet. `check` and `analyze`
+(all and quick) list such code under **Requires judgement**
 (`judgement/v1`, JSON `judgement`), each with the code, what was seen and the
 question to answer. An item is a question: it never fails a check, adds no
 debt and is in no fingerprint or budget. Whoever made the change decides on
@@ -288,7 +289,7 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `unrelated-tuple` | a new function returning several values (errors aside) computed with no shared input: no parameter, member of one, call or local | values from the same loop, text, call or deciding condition; plain arithmetic; one value and an error |
 | `literal-check-loop` | a loop over a literal collection of objects or closures, where at least 2 and half of them were branches (ifs, cases) the change removed | a table of new checks; a table that gained a row; a list of strings |
 | `moved-code` | a new function with one caller, at least 80% of whose body (20 tokens or more) is code the change deleted from that caller, directly or through other new functions | several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
-| `divergent-clone` | a production callable whose structure the change edited while, in the base, it had structural copies (a clone group of duplication debt: `duplication.minTokens` tokens or more) that the change left as they were; the item names the copies and asks whether the edit applies there too | copies all edited the same way; an edit of names or literals only; a rename, move, deletion or formatting-only touch; near-miss copies |
+| `divergent-clone` | a production callable whose structure the change edited while, in the base, it had structural copies (a clone group of duplication debt: `duplication.minTokens` tokens or more) that the change left as they were; the item names the copies and asks whether the edit applies there too | copies all edited the same way; an edit of names or literals only, which leaves the structure (the fingerprint clone groups are built on) unchanged; a rename, move, deletion or formatting-only touch; near-miss copies |
 | `change-island` | a group of new production functions and types (methods count with their type) that refer to each other while no code that existed before the change refers to any of them; one item per group, listing its members | a group wired in by a call added to existing code; entry points and library surface, and what they use (below); a new method of an existing type; a single new symbol nothing uses (the dead-code rules report that) |
 
 All six work in both languages, Go and TypeScript; C# has none yet. Differences:

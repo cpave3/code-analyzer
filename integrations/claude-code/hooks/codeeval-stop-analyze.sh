@@ -33,11 +33,12 @@
 # keeps blocking). SessionStart prints the same quick check for the agent to
 # run before it pushes.
 #
-# Code that requires judgement (thin wrappers, unrelated tuples, literal-check
-# loops, moved code) is not a failure. A stop that passes hands each item to
-# the agent once, as additionalContext (exit 0, no decision), and a stop that
-# blocks for something else lists them too. A batch is bounded; the rest is
-# asked about at the next stops, from judged-base once the base has moved on.
+# Code that requires judgement (the detectors in the README: refactors that may
+# only lower a score, divergent clone edits, change islands) is not a failure.
+# A stop that passes hands each item to the agent once, as additionalContext
+# (exit 0, no decision), and a stop that blocks for something else lists them
+# too. A batch is bounded; the rest is asked about at the next stops, from
+# judged-base once the base has moved on.
 #
 # Escape hatches, so the hook never traps an agent in a fixing loop or forces
 # it to "fix" a false positive:
@@ -142,7 +143,7 @@ report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# Requires judgement/} !skip
 # ask ITEMS: the request, and (in asked) the IDs that fit in it.
 ask() {
   local line n=0
-  asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
+  asked=() request="Requires judgement: these parts of your change need a decision (code that may only lower a score, an edit that left copies of the same code behind, new code nothing that existed refers to). They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n + ${#line})); [ "$n" -gt 3500 ] && [ "${#asked[@]}" -gt 0 ] && break

@@ -30,7 +30,8 @@
 # is approved (gh pr view) a failure is reported without blocking
 # (CODEEVAL_HOOK_WHEN_APPROVED=block keeps blocking).
 #
-# Code that requires judgement is not a failure: a stop that passes hands each
+# Code that requires judgement (refactors that may only lower a score, divergent
+# clone edits, change islands) is not a failure: a stop that passes hands each
 # item over once, as additionalContext, and a stop that blocks for something
 # else lists them too. Legato's runner does not forward a stop's context yet;
 # until it does, the agent sees the items with a block.
@@ -132,7 +133,7 @@ report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# Requires judgement/} !skip
 # ask ITEMS: the request, and (in asked) the IDs that fit in it.
 ask() {
   local line n=0
-  asked=() request="Requires judgement: these parts of your change may only lower a score. They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
+  asked=() request="Requires judgement: these parts of your change need a decision (code that may only lower a score, an edit that left copies of the same code behind, new code nothing that existed refers to). They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n + ${#line})); [ "$n" -gt 3500 ] && [ "${#asked[@]}" -gt 0 ] && break

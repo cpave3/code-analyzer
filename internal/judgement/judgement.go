@@ -1,7 +1,8 @@
-// Package judgement finds refactors that may only lower a score: code whose
-// shape is objective, but whose worth takes judgement. Its findings are
-// questions for whoever made the change. They never fail a check and carry no
-// debt.
+// Package judgement finds code in a change whose shape is objective but whose
+// worth takes judgement: refactors that may only lower a score, an edit that
+// left copies of the same code behind, new code nothing that existed refers
+// to. Its findings are questions for whoever made the change. They never fail
+// a check and carry no debt.
 //
 // Every detector looks only at what a change introduced: callables that are
 // new in the target, the changed callables that call them, and (for
