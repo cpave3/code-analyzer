@@ -6,4 +6,7 @@ func main() {
 	// increment the total
 	total++
 	println(total)
+	flush()
 }
+
+func flush() { panic("TODO: flush the buffer") }

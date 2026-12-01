@@ -10,4 +10,6 @@ public class Slop
         total++;
         return total;
     }
+
+    public void Flush() { throw new System.NotImplementedException(); }
 }

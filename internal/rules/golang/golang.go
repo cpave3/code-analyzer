@@ -52,6 +52,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except build, lint and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, goBlocks, funcName) },
 			Note: "// comments in function bodies above a one-line statement"},
+		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
+			Note: "functions and methods whose body is only a panic or a returned errors.New/fmt.Errorf whose message marks the body unimplemented, or a TODO/FIXME comment; closures are not checked"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
 			Note: "os.Getenv and os.LookupEnv calls on the os package by that name, with a string literal key, in non-test files"},
 	}

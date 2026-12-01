@@ -46,6 +46,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, tsBlocks, symbol) },
 			Note: "comments in function bodies above a one-line statement"},
+		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
+			Note: "functions, methods and functions assigned to a variable whose body is only a thrown error whose message marks the body unimplemented or a TODO/FIXME comment; anonymous callbacks are not checked"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
 			Note: "eslint-disable (a block up to an eslint-enable that turns its rules back on, else to the end of the file), eslint-disable-line, eslint-disable-next-line with their rules and -- description; @ts-ignore, @ts-expect-error (one line) and @ts-nocheck above the code (whole file); TSLint and Istanbul comments are not read"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,

@@ -245,8 +245,9 @@ func (r *Report) CapActions(n int) { r.actionCap = n }
 // findingActions are the defect categories that are one concrete action,
 // with the action's kind and the verb it opens with.
 var findingActions = map[string]struct{ kind, verb string }{
-	rules.CatDeadCode: {scorev2.ActDelete, "Delete"},
-	rules.CatComments: {scorev2.ActComment, "Rewrite or delete the comment"},
+	rules.CatDeadCode:   {scorev2.ActDelete, "Delete"},
+	rules.CatIncomplete: {scorev2.ActStub, "Implement or remove"},
+	rules.CatComments:   {scorev2.ActComment, "Rewrite or delete the comment"},
 }
 
 // changeActions are what to do about a change, by what it is worth: reuse

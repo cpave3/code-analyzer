@@ -1,6 +1,8 @@
 // Package order totals orders.
 package order
 
+import "errors"
+
 // Line is an order line.
 type Line struct {
 	Qty   int
@@ -17,4 +19,9 @@ func Total(lines []Line) int {
 	}
 	// return the total
 	return total
+}
+
+// Refund returns an order's money.
+func Refund(lines []Line) error {
+	return errors.New("refund: not implemented")
 }

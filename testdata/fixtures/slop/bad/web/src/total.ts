@@ -13,3 +13,7 @@ export function total(lines: Line[]): number {
   // return the sum
   return sum;
 }
+
+export function refund(lines: Line[]): number {
+  throw new Error(`refund of ${lines.length} lines: not implemented`);
+}

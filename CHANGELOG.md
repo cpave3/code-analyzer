@@ -4,6 +4,13 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`incomplete/stub-body`** (advisory, file-local): a production callable
+  whose whole body is a not-implemented marker (Go `panic("not
+  implemented")` or a returned `errors.New`/`fmt.Errorf` saying so; TS
+  `throw new Error("not implemented")`; C# `NotImplementedException`) or
+  only a TODO/FIXME comment. "Do this first" lists it right after dead code,
+  as "Implement or remove". No hits in this repository's history.
+
 - **Comment rules** (category `comments`, advisory, file-local so the quick
   tier runs them), in Go, TypeScript and C#:
   `comments/change-narration` reports a comment that narrates the edit

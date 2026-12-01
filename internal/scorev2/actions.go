@@ -14,6 +14,7 @@ import (
 const (
 	ActReuse      = "reuse"
 	ActDelete     = "delete"
+	ActStub       = "stub"
 	ActComment    = "comment"
 	ActSimplify   = "simplify"
 	ActNarrow     = "narrow"
@@ -21,7 +22,7 @@ const (
 	ActDependency = "dependency"
 )
 
-var actionOrder = []string{ActReuse, ActDelete, ActComment, ActSimplify, ActNarrow, ActShorten, ActDependency}
+var actionOrder = []string{ActReuse, ActDelete, ActStub, ActComment, ActSimplify, ActNarrow, ActShorten, ActDependency}
 
 // Action is one concrete thing to do about what a change introduced.
 type Action struct {
@@ -146,6 +147,8 @@ func remainder(as []Action) string {
 			part = plural(n, "copy", "copies") + " to replace with a call"
 		case ActDelete:
 			part = plural(n, "piece", "pieces") + " of dead code to delete"
+		case ActStub:
+			part = plural(n, "stub", "stubs") + " to implement or remove"
 		case ActComment:
 			part = plural(n, "comment", "comments") + " to rewrite or delete"
 		case ActSimplify:

@@ -9,6 +9,7 @@ fails a check or adds debt.
 |---|---|---|
 | A comment narrating the edit or deferring the work | `comments/change-narration` | "Now uses a running total instead of the old ..."; "Simplified version for now" |
 | A comment restating its statement | `comments/restates-code` | `// return the total` above `return total`; `// return the sum` above `return sum` |
+| A stub body | `incomplete/stub-body` | `Refund` returns `errors.New("refund: not implemented")`; `refund` throws `not implemented` |
 
 Near misses that must stay silent: `// add the line total` above
 `total += l.Qty * l.Cents` (`l` is not "line"), and the doc comments.

@@ -27,6 +27,7 @@ const (
 	SuppressionDirective  = "guardrails/suppression-directive"
 	ChangeNarration       = "comments/change-narration"
 	RestatesCode          = "comments/restates-code"
+	StubBody              = "incomplete/stub-body"
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 
 	UndeclaredKey = "config/undeclared-key"
@@ -93,6 +94,11 @@ var Rules = []rules.Rule{
 		Summary: "A one-line comment directly above a one-line statement says nothing the statement does not: each of its content words (at least two) is a word of the statement's identifiers, keywords or operators.",
 		Limits: []string{"word matching after crude stemming, with a small stop list; a comment that adds a reason in other words is not reported",
 			"comments in function bodies only: doc comments on declarations are exempt; longer comments and multi-line statements are not checked"}},
+
+	{ID: StubBody, Category: rules.CatIncomplete, Severity: rules.Advisory,
+		Summary: "A production callable whose whole body is a not-implemented marker (a panic, thrown error or returned error whose message says it is unimplemented, not yet implemented or TODO; C# NotImplementedException) or only a TODO/FIXME comment.",
+		Limits: []string{"test files are skipped; a stub kept on purpose (an unsupported operation of an interface) is reported too, and is advisory",
+			"only whole bodies: a stubbed branch inside a real body is not reported"}},
 
 	{ID: UndeclaredKey, Category: rules.CatConfig, Severity: rules.Advisory,
 		Summary: "Production code reads an environment variable by its literal name, and the declaration files the CodeEval config names (configKeys.declarations, dotenv format) do not declare it.",

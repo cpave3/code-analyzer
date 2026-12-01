@@ -6,4 +6,9 @@ function run(): number {
   return total;
 }
 
+function flush(): void {
+  throw new Error("not implemented");
+}
+
 console.log(run());
+flush();
