@@ -47,7 +47,7 @@ func Register(r *rules.Registry) error {
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
 			Note: "tsconfig*.json strict-family compilerOptions (strict, noImplicitAny, strictNullChecks and the others strict turns on) set to false; rules set to \"off\" or 0 in .eslintrc, .eslintrc.json and package.json eslintConfig, overrides included; node_modules, vendor and testdata are skipped"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
-			Note: "process.env.K, process.env[\"K\"] and import.meta.env.K with a literal key, in non-test files"},
+			Note: "process.env.K, process.env[\"K\"] and import.meta.env.K with a literal key, in non-test files; an assignment or delete is not a read, and Vite's built-in import.meta.env MODE, DEV, PROD, SSR and BASE_URL are skipped"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language
