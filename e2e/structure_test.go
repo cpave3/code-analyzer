@@ -218,3 +218,30 @@ func TestStructureRenamedAndRewritten(t *testing.T) {
 		t.Errorf("two new callables: %v", got)
 	}
 }
+
+// The reviewer's case for (d): the base has a forbidden edge a -> b; the
+// change removes it and adds a forbidden c -> d. It fails, also scoped to
+// c and through analyze's quick tier, as the hooks run it.
+func TestStructureSwappedViolation(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	use := func(from, to string) string {
+		return "package " + from + "\n\nimport \"example.com/m/" + to + "\"\n\nvar Y = " + to + ".X\n"
+	}
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"a/a.go": use("a", "b"), "b/b.go": "package b\n\nvar X = 1\n", "c/c.go": "package c\n\nvar Z = 3\n", "d/d.go": "package d\n\nvar X = 4\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"a/a.go": "package a\n\nvar Y = 2\n", "c/c.go": use("c", "d")})
+	cfg := writeConfig(t, `{"configVersion": 1, "architecture": {"rules": [{"name": "a not b", "from": "a/**", "to": "b/**"}, {"name": "c not d", "from": "c/**", "to": "d/**"}]}}`)
+	for _, args := range [][]string{
+		{"check", "--fail-on", "structure"},
+		{"check", "--fail-on", "structure", "--path", "c"},
+		{"analyze", "--checks", "quick", "--debt-fail-on", "structure"},
+	} {
+		r := cli(t, append(args, "--repo", dir, "--base", "HEAD", "--working-tree", "--no-cache", "--config", cfg)...)
+		if r.code != 3 || !strings.Contains(r.stdout, "(d) new dependency rule violation or cycle") {
+			t.Errorf("%v: exit %d\n%s", args, r.code, r.stdout)
+		}
+	}
+}
