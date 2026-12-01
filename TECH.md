@@ -72,7 +72,10 @@ through the context's paths and reader, as the dependency rules read
 applies to its findings like one in source. A rule that cannot check a
 snapshot (`config/undeclared-key` without a configured declaration file)
 calls `Context.Unavailable`, and its coverage is `unavailable` with the
-reason, not `checked`.
+reason, not `checked`. In a change, `NewReport` leaves out the findings of a
+rule and language that was unavailable on one side only (status
+`not_comparable` when the base lacked it), rather than reporting each one as
+introduced or resolved.
 
 ### Judgement (`internal/judgement`)
 

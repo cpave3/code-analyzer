@@ -524,7 +524,10 @@ JSON report).
   files list optional keys that way; any other comment, and a mention in docs
   or code, does not. Without a declaration file, or when one is not in the
   snapshot, the rule is *unavailable*: no findings, and the coverage says so
-  rather than that it passed. A finding does not prove the key is missing in
+  rather than that it passed. In a change where it is unavailable on one side
+  only (the change adds or removes the declaration file), its findings are not
+  compared: none is introduced or resolved, and the coverage says "not
+  compared". A finding does not prove the key is missing in
   a deployment, and a declared key may still be unset there. Only literal
   names are read.
 - **Change mode:** findings are matched across revisions by rule, file and a

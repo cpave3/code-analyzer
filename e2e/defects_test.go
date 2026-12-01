@@ -170,11 +170,20 @@ func TestDefectsUndeclaredKey(t *testing.T) {
 	}
 	for name, cfg := range map[string]string{
 		"unconfigured": `{"configVersion": 1}`,
-		"missing file": `{"configVersion": 1, "configKeys": {"declarations": [".env.example", "deploy/app.env"]}}`,
+		"missing file": `{"configVersion": 1, "configKeys": {"declarations": [".env.example", "deploy/missing.env"]}}`,
 	} {
 		r := cli(t, "defects", "--repo", repos["defects"], "--config", writeConfig(t, cfg), "--rev", "bad", "--rule", "config", "--no-cache")
 		if r.code != 0 || !strings.Contains(r.stdout, "- `config/undeclared-key` for go: unavailable, not checked (") || strings.Contains(r.stdout, "| `config/undeclared-key` |") {
 			t.Errorf("%s: the rule is unavailable, not passed:\n%s", name, r.stdout)
+		}
+	}
+	// A declaration file only one side has: the rule ran on that side only,
+	// so its findings are neither introduced nor resolved.
+	added := writeConfig(t, `{"configVersion": 1, "configKeys": {"declarations": ["deploy/app.env"]}}`)
+	for _, sides := range [][2]string{{"base", "bad"}, {"bad", "base"}} {
+		r := cli(t, "defects", "--repo", repos["defects"], "--config", added, "--base", sides[0], "--target", sides[1], "--rule", "config", "--no-cache")
+		if r.code != 0 || !strings.Contains(r.stdout, "Introduced: 0 gate, 0 advisory · resolved: 0") || !strings.Contains(r.stdout, "not compared") {
+			t.Errorf("%s -> %s: not comparable:\n%s", sides[0], sides[1], r.stdout)
 		}
 	}
 }

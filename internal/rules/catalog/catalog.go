@@ -85,7 +85,7 @@ var Rules = []rules.Rule{
 
 	{ID: UndeclaredKey, Category: rules.CatConfig, Severity: rules.Advisory,
 		Summary: "Production code reads an environment variable by its literal name, and the declaration files the CodeEval config names (configKeys.declarations, dotenv format) do not declare it.",
-		Limits: []string{"unavailable, not passed, when no declaration file is configured or one is not in the snapshot",
+		Limits: []string{"unavailable, not passed, when no declaration file is configured or one is not in the snapshot; in a change where it is unavailable on one side only, its findings are not compared",
 			"it does not prove the key is supplied in any deployment, nor that a declared key is",
 			"only literal names: a key built at run time, read through a wrapper or a config library is not seen",
 			"a commented-out assignment (# KEY=...) declares the key; a mention in docs or code comments does not"}},

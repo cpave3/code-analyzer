@@ -52,11 +52,15 @@ const Deferred = "deferred"
 // snapshot (Context.Unavailable); the coverage note says why.
 const Unavailable = "unavailable"
 
+// NotComparable is the coverage status, in a change, of a check that ran on
+// the target but was unavailable on the base: its findings are not compared.
+const NotComparable = "not_comparable"
+
 // Coverage records what one language implementation of a rule checked.
 type Coverage struct {
 	Rule     string `json:"rule"`
 	Language string `json:"language"`
-	Status   string `json:"status"` // checked | not_implemented | disabled | deferred | unavailable
+	Status   string `json:"status"` // checked | not_implemented | disabled | deferred | unavailable | not_comparable
 	Files    int    `json:"files"`
 	Note     string `json:"note,omitempty"`
 }

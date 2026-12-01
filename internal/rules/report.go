@@ -79,9 +79,16 @@ func notes() []string {
 func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 	r := &Report{Schema: Schema, RulesVersion: Version, Tool: report.Tool{Name: "codeeval", Version: report.ToolVersion}, FailOn: failOn, Notes: notes()}
 	r.Files, r.Coverage, r.Diagnostics, r.Suppressed = after.Files, after.Coverage, after.Diagnostics, after.Suppressed
+	var beforeFindings []Finding
+	afterFindings := after.Findings
+	if before != nil {
+		var skip map[string]bool
+		r.Coverage, skip = comparable(before.Coverage, after.Coverage)
+		beforeFindings, afterFindings = without(before.Findings, skip), without(after.Findings, skip)
+	}
 	counts := map[string]*RuleSummary{}
 	checked := map[string]bool{}
-	for _, c := range after.Coverage {
+	for _, c := range r.Coverage {
 		if c.Status == "checked" {
 			checked[c.Rule] = true
 		}
@@ -97,7 +104,7 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		}
 		counts[rule.ID] = s
 	}
-	for _, f := range after.Findings {
+	for _, f := range afterFindings {
 		if s := counts[f.Rule]; s != nil {
 			s.Findings++
 		}
@@ -107,7 +114,7 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		r.Findings = after.Findings
 	} else {
 		r.Mode = "change"
-		r.Findings, r.Resolved, r.Persisting = Compare(before.Findings, after.Findings)
+		r.Findings, r.Resolved, r.Persisting = Compare(beforeFindings, afterFindings)
 		for _, f := range r.Findings {
 			counts[f.Rule].Introduced++
 		}
@@ -147,6 +154,51 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		r.Reason = "fail-on none"
 	}
 	return r
+}
+
+// comparable finds, in a change, the rules and languages that could check
+// one side but were unavailable on the other (a declaration file the change
+// adds or removes). Comparing them would call every finding of the other side
+// introduced or resolved because the rule could run, not because the code
+// changed, so their findings are left out and their coverage says so. When
+// there are none, after is returned as it is.
+func comparable(before, after []Coverage) ([]Coverage, map[string]bool) {
+	was := map[string]Coverage{}
+	for _, c := range before {
+		was[c.Rule+"\x00"+c.Language] = c
+	}
+	skip := map[string]bool{}
+	out := make([]Coverage, 0, len(after))
+	for _, c := range after {
+		k, p := c.Rule+"\x00"+c.Language, was[c.Rule+"\x00"+c.Language]
+		switch {
+		case p.Status == Unavailable && c.Status == "checked":
+			c.Status, c.Files, c.Note = NotComparable, 0, "unavailable in the base ("+p.Note+"); its findings are not compared in this change"
+			skip[k] = true
+		case p.Status == "checked" && c.Status == Unavailable:
+			c.Note += "; the base's findings are not compared in this change"
+			skip[k] = true
+		}
+		out = append(out, c)
+	}
+	if len(skip) == 0 {
+		return after, nil
+	}
+	return out, skip
+}
+
+// without drops the findings of the skipped rules and languages.
+func without(fs []Finding, skip map[string]bool) []Finding {
+	if len(skip) == 0 {
+		return fs
+	}
+	var out []Finding
+	for _, f := range fs {
+		if !skip[f.Rule+"\x00"+f.Language] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // Limit keeps at most n findings (0 = all), gate findings first.
@@ -239,6 +291,8 @@ func WriteMarkdown(w io.Writer, r *Report) {
 			}
 		case c.Status == Unavailable:
 			fmt.Fprintf(w, "- `%s` for %s: unavailable, not checked (%s)\n", c.Rule, c.Language, c.Note)
+		case c.Status == NotComparable:
+			fmt.Fprintf(w, "- `%s` for %s: not compared (%s)\n", c.Rule, c.Language, c.Note)
 		case c.Status != "checked":
 			fmt.Fprintf(w, "- `%s` for %s: %s\n", c.Rule, c.Language, strings.ReplaceAll(c.Status, "_", " "))
 		}

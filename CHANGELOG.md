@@ -41,7 +41,8 @@ All versions are local proof-of-concept builds; there is no remote or release.
   from the declaration files named in the new `configKeys.declarations`
   config section (dotenv files such as `.env.example`). Without a
   declaration file the rule is reported as unavailable, a new coverage
-  status, never as passed. The section is left out of the config hash when
+  status, never as passed; in a change where it is unavailable on one side
+  only, its findings are not compared. The section is left out of the config hash when
   empty.
 
 ## 0.9.3-poc
