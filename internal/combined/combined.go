@@ -226,16 +226,20 @@ func Change(ck *scorev2.CheckReport, d *rules.Report) *Report {
 	if ck.Failed {
 		r.Failed = true
 		reason := "debt: check failed (fail-on " + ck.FailOn
-		if ck.DebtBudget > 0 && ck.FailOn != "gates" {
+		if ck.DebtBudget > 0 && ck.FailOn != "gates" && ck.FailOn != scorev2.FailStructure {
 			reason += fmt.Sprintf(", budget %g point(s)", ck.DebtBudget)
 		}
-		r.Reasons = append(r.Reasons, reason+")")
+		reason += ")"
+		if ck.FailOn == scorev2.FailStructure {
+			reason = "debt: fail-on structure: " + ck.BlockingSummary()
+		}
+		r.Reasons = append(r.Reasons, reason)
 	}
 	if d.Failed {
 		r.Failed = true
 		r.Reasons = append(r.Reasons, "defects: "+d.Reason)
 	}
-	r.fingerprint(ck.Factors, ck.Failed)
+	r.fingerprint(ck.FailingIDs(), ck.Failed)
 	r.Actions = changeActions(ck, d)
 	return r
 }
@@ -277,15 +281,16 @@ func changeActions(ck *scorev2.CheckReport, d *rules.Report) []scorev2.Action {
 	return out
 }
 
-// fingerprint hashes the identities of the failing items.
-func (r *Report) fingerprint(factors []scorev2.Factor, debtFailed bool) {
+// fingerprint hashes the identities of the failing items: debt factors
+// (see CheckReport.FailingIDs) and defect findings.
+func (r *Report) fingerprint(factors []string, debtFailed bool) {
 	if !r.Failed {
 		return
 	}
 	var ids []string
 	if debtFailed {
-		for _, f := range factors {
-			ids = append(ids, "factor:"+f.ID)
+		for _, id := range factors {
+			ids = append(ids, "factor:"+id)
 		}
 	}
 	if r.Defects.Failed {
@@ -367,7 +372,11 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if r.FailureFingerprint != "" {
 		fmt.Fprintf(w, "Failure fingerprint: `%s`\n\n", r.FailureFingerprint)
 	}
-	scorev2.WriteActions(w, r.Actions, "##", r.actionCap)
+	var blocks []scorev2.Block
+	if r.check != nil {
+		blocks = r.check.Blocking
+	}
+	scorev2.WriteActions(w, blocks, r.Actions, "##", r.actionCap)
 	fmt.Fprintf(w, "## Summary\n\n| Measure | Value |\n|---|---|\n")
 	if ex := r.explain; ex != nil {
 		t := ex.Totals

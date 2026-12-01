@@ -38,8 +38,10 @@
 #   - there is no background check: Legato kills the hook's process group;
 #   - Legato turns it on and off, not CODEEVAL_HOOK.
 # As there, the same failure never blocks twice, at most
-# CODEEVAL_HOOK_MAX_BLOCKS (default 3) stops are blocked, debt may rise by
-# CODEEVAL_DEBT_BUDGET points (default 10), and once the branch's pull request
+# CODEEVAL_HOOK_MAX_BLOCKS (default 3) stops are blocked, debt blocks only on
+# structure (CODEEVAL_DEBT_FAIL_ON=structure, the default; net-debt brings
+# back the CODEEVAL_DEBT_BUDGET budget, default 10), and once the branch's
+# pull request
 # is approved (gh pr view) a failure is reported without blocking
 # (CODEEVAL_HOOK_WHEN_APPROVED=block keeps blocking).
 #
@@ -141,7 +143,7 @@ fi
 # --tally records what this run raised, for codeeval votes (no check reads it).
 session=${LEGATO_EXECUTION_ID:-$(printf '%s' "$input" | json_str session_id)}
 args=(analyze --repo "$work" --base "$base" --config-rev "$cfgrev" --working-tree --checks quick --tally "${session:-legato}"
-  --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
+  --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-structure}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
   --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --actions 8 --format md)
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")

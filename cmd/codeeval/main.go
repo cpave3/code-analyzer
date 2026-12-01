@@ -26,7 +26,7 @@ Usage:
   codeeval score    --repo PATH --rev REV [flags]                 (experimental scoring/v2: absolute snapshot)
   codeeval score    --repo PATH --base REV --target REV [--steps] [flags]   (scoring/v2 delta)
   codeeval explain  --repo PATH --rev REV [--path P ...] [--top N]                     (scoring/v2 debt factors for a scope)
-  codeeval check    --repo PATH --base REV (--target REV | --working-tree) [--path P ...] [--fail-on new-debt|net-debt|gates|none] [--debt-budget N] [--top N]
+  codeeval check    --repo PATH --base REV (--target REV | --working-tree) [--path P ...] [--fail-on new-debt|net-debt|gates|structure|none] [--debt-budget N] [--top N]
                                                                                     (PR check: factors introduced/worsened; exit 3 on failure)
   codeeval graph    --repo PATH --rev REV --output FILE.html [--json FILE] [--max-callables N] [--config FILE]   (POC debt graph view)
   codeeval defects  --repo PATH (--rev REV | --base REV (--target REV | --working-tree)) [--rule ID ...] [--path P ...] [--fail-on gate|any|none] [--top N]   (defect rules, rules/v1)

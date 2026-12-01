@@ -33,7 +33,7 @@ func TestActionsOrderAndReuse(t *testing.T) {
 		t.Errorf("simplify: %s", as[2].Text)
 	}
 	var b strings.Builder
-	WriteActions(&b, as, "##", 0)
+	WriteActions(&b, nil, as, "##", 0)
 	if !strings.Contains(b.String(), ComplexityBar) || !strings.HasPrefix(b.String(), "## Do this first\n\n1. Reuse") {
 		t.Errorf("markdown:\n%s", b.String())
 	}
@@ -50,7 +50,7 @@ func TestWriteActionsCap(t *testing.T) {
 		Action{Kind: ActShorten, Text: "Shorten g", Value: 91, Limit: 80, Debt: 1})
 	SortActions(as)
 	var b strings.Builder
-	WriteActions(&b, as, "##", 3)
+	WriteActions(&b, nil, as, "##", 3)
 	want := "## Do this first\n\n1. Delete: x\n2. Delete: y\n3. Simplify fa\n\n" +
 		"4 more: 3 functions above cognitive complexity 15 (19 to 30); 1 function longer than 80 lines (91). Full list below.\n\n" +
 		ComplexityBar + "\n\n"
@@ -58,7 +58,7 @@ func TestWriteActionsCap(t *testing.T) {
 		t.Errorf("capped:\n%s\nwant:\n%s", b.String(), want)
 	}
 	b.Reset()
-	WriteActions(&b, as, "##", 8)
+	WriteActions(&b, nil, as, "##", 8)
 	if strings.Contains(b.String(), "more:") || strings.Count(b.String(), ComplexityBar) != 1 || !strings.Contains(b.String(), "7. Shorten g") {
 		t.Errorf("under the cap:\n%s", b.String())
 	}

@@ -423,8 +423,10 @@ type CheckReport struct {
 	ScopeDebtAfter  float64          `json:"scopeDebtAfter"`
 	Failed          bool             `json:"failed"`
 	FailOn          string           `json:"failOn"`
-	DebtBudget      float64          `json:"debtBudget"` // debt points a change may add before net-debt or new-debt fails
-	Guidance        []string         `json:"guidance"`
+	// Blocking is why fail-on structure failed (set only in that mode).
+	Blocking   []Block  `json:"blocking,omitempty"`
+	DebtBudget float64  `json:"debtBudget"` // debt points a change may add before net-debt or new-debt fails
+	Guidance   []string `json:"guidance"`
 	// Judgement is code to decide on. It has no part in Failed or the debt.
 	Judgement *judgement.Section `json:"judgement,omitempty"`
 	// Relocated is set when most of a debt drop is moved code.
@@ -437,7 +439,8 @@ type CheckReport struct {
 	// diverged rather than merged.
 	Diverged *Divergence `json:"divergedDuplication,omitempty"`
 
-	dupDebt [2]float64 // duplication debt in scope, before and after
+	dupDebt    [2]float64 // duplication debt in scope, before and after
+	structural []Block    // what fail-on structure fails on
 }
 
 // NewCheckReport compares two snapshots and lists factor changes within scope.
@@ -552,6 +555,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	if r.Actions = actions(r.Factors, after.Thresholds, hist.isNew); r.Actions == nil {
 		r.Actions = []Action{}
 	}
+	r.structural = hist.structural(r.Factors, r.Gates, after)
 	r.Decide(0)
 	return r
 }
@@ -578,6 +582,9 @@ func (r *CheckReport) Decide(budget float64) {
 				r.Failed = true
 			}
 		}
+	case FailStructure:
+		r.Blocking = r.structural
+		r.Failed = len(r.Blocking) > 0
 	}
 }
 

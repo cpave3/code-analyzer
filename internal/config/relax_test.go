@@ -113,3 +113,28 @@ func TestRelaxationLines(t *testing.T) {
 		t.Errorf("relaxation lines %v", lines)
 	}
 }
+
+// blockNewAbove is derived from the hotspot threshold unless set; set
+// above its default (twice the default threshold), it is a relaxation.
+func TestBlockNewAbove(t *testing.T) {
+	if d := Default().Complexity; d.NewAbove() != 30 || d.BlockNewAbove != 0 {
+		t.Errorf("default %+v", d)
+	}
+	c, err := Build(layer(repo, `{"complexity": {"blockNewAbove": 40}}`))
+	if err != nil || c.Complexity.NewAbove() != 40 || c.Hash() == Default().Hash() {
+		t.Fatalf("%+v %v", c.Complexity, err)
+	}
+	var got []string
+	for _, r := range c.Relaxations(nil) {
+		got = append(got, r.Key)
+	}
+	if strings.Join(got, ",") != "threshold|complexity.blockNewAbove|40" {
+		t.Errorf("relaxations %v", got)
+	}
+	if h, _ := Build(layer(repo, `{"complexity": {"hotspotCognitive": 20}}`)); h.Complexity.NewAbove() != 40 || len(h.Relaxations(nil)) != 1 {
+		t.Errorf("derived from the threshold, one relaxation: %v", h.Relaxations(nil))
+	}
+	if _, err := Build(layer(repo, `{"complexity": {"blockNewAbove": -1}}`)); err == nil {
+		t.Error("negative accepted")
+	}
+}

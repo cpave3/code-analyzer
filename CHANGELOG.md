@@ -4,6 +4,21 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`structure`, a fail mode that does not reward meter-chasing, is the
+  hooks' default.** Blocking on a net debt budget made agents reshape code
+  to get under it. `check --fail-on structure` / `analyze --debt-fail-on
+  structure` fail only when a change (a) grows an existing callable as a
+  hotspot (lineage-aware), (b) adds a callable above
+  `complexity.blockNewAbove` (default twice the hotspot threshold, 30;
+  raising it is a relaxation; left out of the hash unless set), (c) adds a
+  structural clone, or (d) adds a dependency rule violation or cycle.
+  Everything else is guidance in "Do this first". The failure line,
+  "Do this first" (**Blocking**, first) and JSON (`blocking`) name each
+  case and callable; the fingerprint covers only them. Both hooks default
+  to it (`CODEEVAL_DEBT_FAIL_ON` still overrides; `net-debt` with
+  `CODEEVAL_DEBT_BUDGET` behaves as before). The CLI's defaults, and every
+  other mode's output, are unchanged.
+
 - **The tally is off by default.** `"tally": {"enabled": true}` in
   `.codeeval.json` or `--config` turns it on (not a relaxation; left out of
   the hash while off). Off, `analyze --tally` writes nothing and creates no

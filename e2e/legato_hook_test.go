@@ -167,7 +167,7 @@ func TestLegatoStopBlocksOnceUntilFixed(t *testing.T) {
 	a := newLegatoAgent(t)
 	a.want(a.stop(false), 0, "no changes")
 
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	a.commit("big")
 	a.write("a.go", "package m\n\nvar dirty = 1\n")
 	before, status := tree(t, a.work), a.git("status", "--porcelain")
@@ -187,17 +187,20 @@ func TestLegatoStopBlocksOnceUntilFixed(t *testing.T) {
 
 	a.write("b.go", "package m\n"+branchy("Big", 10))
 	a.want(a.stop(true), 0, "after the refactor")
-	a.write("c.go", "package m\n"+branchy("Other", 27))
+	a.write("c.go", "package m\n"+branchy("Other", 37))
 	a.want(a.stop(true), 2, "a new failure while stop_hook_active")
 }
 
-// Debt may rise by CODEEVAL_DEBT_BUDGET points, 10 unless set: a
-// cognitive-20 function adds 5.
+// Under CODEEVAL_DEBT_FAIL_ON=net-debt, debt may rise by
+// CODEEVAL_DEBT_BUDGET points, 10 unless set: a cognitive-20 function adds
+// 5. Under the default, structure, it is guidance: new and below twice the
+// threshold.
 func TestLegatoStopDebtBudget(t *testing.T) {
 	a := newLegatoAgent(t)
 	a.write("b.go", "package m\n"+branchy("Twenty", 20))
-	a.want(a.stop(false), 0, "cognitive 20 within the default budget")
-	a.want(a.stop(false, "CODEEVAL_DEBT_BUDGET=0"), 2, "cognitive 20 with no budget")
+	a.want(a.stop(false, "CODEEVAL_DEBT_FAIL_ON=net-debt"), 0, "cognitive 20 within the default budget")
+	a.want(a.stop(false, "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0"), 2, "cognitive 20 with no budget")
+	a.want(a.stop(false, "CODEEVAL_DEBT_BUDGET=0"), 0, "cognitive 20 under structure, whatever the budget")
 }
 
 func TestLegatoStopCutsTheReport(t *testing.T) {
@@ -235,7 +238,7 @@ func TestLegatoStopJudgesOwnWorkAfterARebase(t *testing.T) {
 	a.git("rebase", "-q", "main")
 	a.want(a.stop(false), 0, "rebased onto upstream debt")
 
-	a.write("more.go", "package m\n"+branchy("More", 28))
+	a.write("more.go", "package m\n"+branchy("More", 38))
 	r := a.stop(false)
 	a.want(r, 2, "the branch's own debt after the rebase")
 	if strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
@@ -248,7 +251,7 @@ func TestLegatoStopJudgesOwnWorkAfterARebase(t *testing.T) {
 	}
 	// A reset to before the start.
 	a.git("reset", "-q", "--hard", "main")
-	a.write("later.go", "package m\n"+branchy("Later", 29))
+	a.write("later.go", "package m\n"+branchy("Later", 39))
 	a.want(a.stop(false), 2, "new work after a reset")
 }
 
@@ -269,7 +272,7 @@ func (a *legatoAgent) mainMoves() {
 func (a *legatoAgent) wantOwnWork(base, why string) {
 	a.t.Helper()
 	a.want(a.stop(false), 0, "the agent's own change is within the budget")
-	a.write("more.go", "package m\n"+branchy("More", 28))
+	a.write("more.go", "package m\n"+branchy("More", 38))
 	r := a.stop(false)
 	a.want(r, 2, "the agent's own debt")
 	if strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
@@ -291,7 +294,7 @@ func TestLegatoStopLeavesOutWhatMainBroughtIn(t *testing.T) {
 		{"merge", nil, []string{"merge", "-q", "--no-edit", "main"}},
 		{"rebase", nil, []string{"rebase", "-q", "main"}},
 		{"merge into a branch begun before the agent", func(a *legatoAgent) {
-			a.write("earlier.go", "package m\n"+branchy("Earlier", 11))
+			a.write("earlier.go", "package m\n"+branchy("Earlier", 12)) // not a clone of Mine
 			a.commit("earlier")
 		}, []string{"merge", "-q", "--no-edit", "main"}},
 	} {
@@ -379,7 +382,7 @@ func TestLegatoStopFindsTheDefaultBranch(t *testing.T) {
 func TestLegatoStopBaseWithoutASeed(t *testing.T) {
 	for _, seed := range []string{"", `{"version":1,"head":""}`, `{"head":"0123456789012345678901234567890123456789"}`} {
 		a := newLegatoAgent(t)
-		a.write("b.go", "package m\n"+branchy("Big", 26))
+		a.write("b.go", "package m\n"+branchy("Big", 36))
 		a.commit("big")
 		os.Remove(a.seed)
 		if seed != "" {
@@ -400,7 +403,7 @@ func TestLegatoStopBaseWithoutASeed(t *testing.T) {
 // names, so a later place never wins over an earlier one.
 func TestLegatoStopBinary(t *testing.T) {
 	a := newLegatoAgent(t)
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	empty := t.TempDir()
 	fake := func(code string) string {
 		p := filepath.Join(t.TempDir(), "codeeval")
@@ -436,7 +439,7 @@ func TestLegatoStopBinary(t *testing.T) {
 // What cannot be checked fails open, with the reason recorded.
 func TestLegatoStopFailsOpen(t *testing.T) {
 	a := newLegatoAgent(t)
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	broken := filepath.Join(t.TempDir(), "codeeval")
 	for _, code := range []string{"1", "2", "7"} {
 		os.WriteFile(broken, []byte("#!/bin/sh\necho broken >&2\nexit "+code+"\n"), 0o755)
@@ -458,7 +461,7 @@ func TestLegatoStopWorkTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.work = odd
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	a.want(a.stop(false), 2, "legato.work_dir with characters JSON escapes")
 	a.start()
 	in, _ := json.Marshal(map[string]any{"cwd": a.work, "stop_hook_active": false})
@@ -470,7 +473,7 @@ func TestLegatoStopWorkTree(t *testing.T) {
 func TestLegatoStopBlockBudget(t *testing.T) {
 	a := newLegatoAgent(t)
 	for i := range 4 {
-		a.write(fmt.Sprintf("f%d.go", i), "package m\n"+branchy(fmt.Sprintf("F%d", i), 26+i))
+		a.write(fmt.Sprintf("f%d.go", i), "package m\n"+branchy(fmt.Sprintf("F%d", i), 36+i))
 		want := 2
 		if i >= 2 {
 			want = 0
@@ -484,7 +487,7 @@ func TestLegatoStopBlockBudget(t *testing.T) {
 // CODEEVAL_HOOK=off is the Claude Code hook's switch; Legato has its own.
 func TestLegatoStopIgnoresTheClaudeCodeSwitch(t *testing.T) {
 	a := newLegatoAgent(t)
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	a.want(a.stop(false, "CODEEVAL_HOOK=off"), 2, "CODEEVAL_HOOK=off")
 }
 
@@ -497,7 +500,7 @@ func TestLegatoStopIsAdvisoryOnAnApprovedPR(t *testing.T) {
 		want           int
 	}{{"APPROVED", "", 0}, {"REVIEW_REQUIRED", "", 2}, {"APPROVED", "block", 2}} {
 		a := newLegatoAgent(t)
-		a.write("b.go", "package m\n"+branchy("Big", 26))
+		a.write("b.go", "package m\n"+branchy("Big", 36))
 		r := a.stop(false, "CODEEVAL_GH="+gh, "FAKE_DECISION="+tc.decision, "CODEEVAL_HOOK_WHEN_APPROVED="+tc.mode)
 		a.want(r, tc.want, tc.decision+" "+tc.mode)
 		if tc.want != 0 {

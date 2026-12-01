@@ -44,14 +44,14 @@ func TestLegatoStopReadsTheDefaultBranchRepoConfig(t *testing.T) {
 	a.commit("config")
 	a.git("update-ref", "refs/remotes/origin/main", "HEAD")
 	a.start()
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	a.want(a.stop(false), 0, "complexity debt off on the default branch")
 
 	s := newLegatoAgent(t)
 	s.write(".codeeval.json", off)
 	s.commit("config")
 	s.start()
-	s.write("b.go", "package m\n"+branchy("Big", 26))
+	s.write("b.go", "package m\n"+branchy("Big", 36))
 	r := s.stop(false)
 	s.want(r, 2, "complexity debt off in the seed, not on the default branch")
 	if !strings.Contains(r.stderr, "**Configuration revision:** `.codeeval.json` is read at `") {
@@ -60,7 +60,7 @@ func TestLegatoStopReadsTheDefaultBranchRepoConfig(t *testing.T) {
 
 	b := newLegatoAgent(t)
 	b.write(".codeeval.json", off)
-	b.write("b.go", "package m\n"+branchy("Big", 26))
+	b.write("b.go", "package m\n"+branchy("Big", 36))
 	r = b.stop(false)
 	b.want(r, 2, "complexity debt off only in the agent's own change")
 	if !strings.Contains(r.stderr, "Configuration edited:** the change adds `.codeeval.json`") {

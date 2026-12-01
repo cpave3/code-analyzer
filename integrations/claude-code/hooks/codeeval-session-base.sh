@@ -26,7 +26,7 @@ file="$dir/session-base"
 # Stop hook's check against the branch's merge base, with the same settings.
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 upstream=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
-cmd="$(q "${CODEEVAL_BIN:-codeeval}") analyze --base \"\$(git merge-base HEAD $upstream)\" --working-tree --checks quick --debt-fail-on ${CODEEVAL_DEBT_FAIL_ON:-net-debt} --debt-budget ${CODEEVAL_DEBT_BUDGET:-10}"
+cmd="$(q "${CODEEVAL_BIN:-codeeval}") analyze --base \"\$(git merge-base HEAD $upstream)\" --working-tree --checks quick --debt-fail-on ${CODEEVAL_DEBT_FAIL_ON:-structure} --debt-budget ${CODEEVAL_DEBT_BUDGET:-10}"
 [ -n "${CODEEVAL_CONFIG:-}" ] && cmd="$cmd --config $(q "$CODEEVAL_CONFIG")"
 echo "CodeEval checks this session's changes when you stop (experimental scoring). Run the same quick check yourself before you push or open a pull request, so a finding never arrives after review (exit 3 = findings):"
 echo "  $cmd"

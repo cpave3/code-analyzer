@@ -363,7 +363,7 @@ func TestStopHookAsksAboutJudgementItems(t *testing.T) {
 	h = newHookRepo(t, "judgement-leg727", "base", "CODEEVAL_DEBT_BUDGET=0")
 	h.start("B", "startup")
 	h.git("checkout", "-q", "split", "--", ".")
-	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 26)), 0o644)
+	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 36)), 0o644)
 	r = h.stop("B")
 	if r.code != 2 || !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 {
 		t.Errorf("a blocked stop lists both: exit %d\n%s", r.code, r.stderr)
@@ -515,7 +515,7 @@ func TestLegatoStopAsksAboutEveryItem(t *testing.T) {
 		t.Errorf("passes asked about %d of %d", got, n)
 	}
 	for i := range 4 {
-		a.write(fmt.Sprintf("big%d.go", i), "package m\n"+branchy(fmt.Sprintf("Big%d", i), 26+i))
+		a.write(fmt.Sprintf("big%d.go", i), "package m\n"+branchy(fmt.Sprintf("Big%d", i), 36+i))
 		r := a.stop(false, "CODEEVAL_HOOK_MAX_BLOCKS=9")
 		a.want(r, 2, "a block")
 		blocked = append(blocked, r.stderr)

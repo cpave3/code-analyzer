@@ -32,7 +32,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	target := fs.String("target", "", "target revision (change mode)")
 	var worktree = new(bool)
 	c.worktreeFlags(fs, worktree, "change mode: working-tree changes against base")
-	debtFail := fs.String("debt-fail-on", "none", "change mode: exit 3 when the v2 check fails: new-debt, net-debt, gates, none")
+	debtFail := fs.String("debt-fail-on", "none", "change mode: exit 3 when the v2 check fails: new-debt, net-debt, gates, structure, none")
 	budget := fs.Float64("debt-budget", 0, "change mode: "+debtBudgetUsage)
 	defFail := fs.String("defects-fail-on", "", "exit 3 on defects: gate, any, none (default: gate in change mode, none in snapshot mode)")
 	files := fs.Int("files", 25, "rows in the per-file table (0 = all)")
@@ -111,7 +111,7 @@ func analyzeChecksArgs(checks, session string, change bool) string {
 func analyzeDebtArgs(debtFail string, budget float64, change bool) string {
 	switch {
 	case !checkFailOn[debtFail]:
-		return "--debt-fail-on must be new-debt, net-debt, gates or none"
+		return "--debt-fail-on must be new-debt, net-debt, gates, structure or none"
 	case budget < 0:
 		return "--debt-budget must not be negative"
 	case !change && debtFail != "none":

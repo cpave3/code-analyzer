@@ -110,6 +110,9 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	}
 	fmt.Fprintf(w, "# codeeval check: %s (`%s` → `%s`, %s)\n\n", status, short(r.Base.Commit), short(r.Target.Commit), scope)
 	fmt.Fprintf(w, "- **Fail on:** `%s`%s · scoring `%s` (experimental, uncalibrated)\n", r.FailOn, budgetNote(r), r.Scoring)
+	if len(r.Blocking) > 0 {
+		fmt.Fprintf(w, "- **Blocking:** %s\n", r.BlockingSummary())
+	}
 	writeConfig(w, r.Header)
 	fmt.Fprintf(w, "- **Change:** %d measured source file(s), %d changed lines", r.Size.ChangedSupportedFiles, r.Size.ChangedSupportedLines)
 	if len(r.Size.UnsupportedChangedFiles) > 0 {
@@ -131,7 +134,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	fmt.Fprintf(w, "- **Repository debt:** %+.2f (%s)\n", l.Debt.Total, l.Debt.PartsText(true))
 	fmt.Fprintf(w, "- **Changed callables:** cognitive %+d; modified pre-existing %d (cognitive %d → %d), added %d\n\n",
 		c.NetCognitive, c.Modified, c.ModifiedCognitive[0], c.ModifiedCognitive[1], c.Added)
-	WriteActions(w, r.Actions, "##", r.actionCap)
+	WriteActions(w, r.Blocking, r.Actions, "##", r.actionCap)
 	fmt.Fprint(w, "| Gate | Result |\n|---|---|\n")
 	for _, g := range r.Gates {
 		res := "pass"
@@ -166,7 +169,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 
 // budgetNote states the debt budget when it applies to the fail-on mode.
 func budgetNote(r *CheckReport) string {
-	if r.DebtBudget == 0 || r.FailOn == "gates" || r.FailOn == "none" {
+	if r.DebtBudget == 0 || r.FailOn == "gates" || r.FailOn == "none" || r.FailOn == FailStructure {
 		return ""
 	}
 	return fmt.Sprintf(" (budget %g point(s): the change may add up to that much debt)", r.DebtBudget)

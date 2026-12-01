@@ -139,6 +139,9 @@ func (c *Config) relaxedThresholds() []Relaxation {
 		{"judgement.movedCode.similarity", j.MovedCode.Threshold(), dj.MovedCode.Threshold(), true},
 		{"judgement.movedCode.minTokens", f(j.MovedCode.Smallest()), f(dj.MovedCode.Smallest()), true},
 	}
+	if c.Complexity.BlockNewAbove != 0 { // derived from hotspotCognitive unless set
+		ts = append(ts, threshold{"complexity.blockNewAbove", f(c.Complexity.NewAbove()), f(d.Complexity.NewAbove()), true})
+	}
 	var out []Relaxation
 	for _, t := range ts {
 		if t.value == t.def || (t.value > t.def) != t.higherLess {

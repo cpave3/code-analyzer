@@ -46,7 +46,7 @@ func explainCmd(args []string, stdout, stderr io.Writer) int {
 	return c.emit(r, md.Bytes(), stdout, stderr)
 }
 
-var checkFailOn = map[string]bool{"new-debt": true, "net-debt": true, "gates": true, "none": true}
+var checkFailOn = map[string]bool{"new-debt": true, "net-debt": true, "gates": true, scorev2.FailStructure: true, "none": true}
 
 // checkCmd reports debt factors a change introduced or worsened (PR check).
 func checkCmd(args []string, stdout, stderr io.Writer) int {
@@ -58,7 +58,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 	target := fs.String("target", "", "target revision")
 	var worktree = new(bool)
 	c.worktreeFlags(fs, worktree, "check working-tree changes against base")
-	failOn := fs.String("fail-on", "new-debt", "exit 3 when: new-debt (any factor introduced or worsened in scope), net-debt (debt in scope rises), gates (any advisory gate fails), none")
+	failOn := fs.String("fail-on", "new-debt", "exit 3 when: new-debt (any factor introduced or worsened in scope), net-debt (debt in scope rises), gates (any advisory gate fails), structure (an existing hotspot grew, a new callable far above the threshold, a new clone, a new dependency violation or cycle), none")
 	top := fs.Int("top", 0, "factors listed per section (0 = all)")
 	actions := fs.Int("actions", scorev2.DefaultActions, actionsUsage)
 	budget := fs.Float64("debt-budget", 0, debtBudgetUsage)

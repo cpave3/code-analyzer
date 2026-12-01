@@ -114,7 +114,7 @@ func TestStopHookKeepsEachSessionsState(t *testing.T) {
 // A stop that passes moves the session's base to HEAD, so a later turn is
 // not blocked on committed work an earlier turn's check already passed.
 func TestStopHookAdvancesTheBaseOnAPass(t *testing.T) {
-	h := newHookRepo(t, "rename", "base")
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt")
 	h.start("A", "startup")
 	h.addOnePoint(true)
 	if r := h.stop("A", "CODEEVAL_DEBT_BUDGET=5"); r.code != 0 {
@@ -147,13 +147,18 @@ func TestStopHookKeepsTheBaseOnABlock(t *testing.T) {
 	}
 }
 
-// The hook's default budget lets a change add a little debt.
+// Under CODEEVAL_DEBT_FAIL_ON=net-debt, the hook's default budget lets a
+// change add a little debt; under the default, structure, the same point
+// blocks, because it grows an existing hotspot (a).
 func TestStopHookDefaultBudget(t *testing.T) {
 	h := newHookRepo(t, "rename", "base")
 	h.start("A", "startup")
 	h.addOnePoint(false)
-	if r := h.stop("A"); r.code != 0 {
+	if r := h.stop("A", "CODEEVAL_DEBT_FAIL_ON=net-debt"); r.code != 0 {
 		t.Errorf("+1 is within the default budget: %d\n%s", r.code, r.stderr)
+	}
+	if r := h.stop("A"); r.code != 2 || !strings.Contains(r.stderr, "existing callable grew as a hotspot") {
+		t.Errorf("structure, a grown hotspot: %d\n%s", r.code, r.stderr)
 	}
 }
 
@@ -272,7 +277,7 @@ func TestStopHookLeavesOutWhatMainBroughtIn(t *testing.T) {
 			h := onFeature(t)
 			c.setup(h)
 			base := h.git("rev-parse", c.base)[:12]
-			h.commitFile("delivery/more.go", branchy("More", 28))
+			h.commitFile("delivery/more.go", branchy("More", 38))
 			r := h.stop("A")
 			if r.code != 2 || strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
 				t.Errorf("only the session's own work should be reported: exit %d\n%s", r.code, r.stderr)

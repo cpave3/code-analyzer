@@ -46,7 +46,7 @@ func tallyRepo(t *testing.T) string {
 	git(t, dir, "init", "-q", "-b", "main")
 	commit(t, dir, "go.mod", "module example.com/m\n\ngo 1.22\n", "init")
 	commit(t, dir, ".codeeval.json", tallyOnJSON, "tally on")
-	body := "package m\n" + branchy("Big", 26) + `
+	body := "package m\n" + branchy("Big", 36) + `
 func A(err error) {
 	if err != nil {
 	}
@@ -136,7 +136,7 @@ func TestHooksTallyTheirSession(t *testing.T) {
 	}
 
 	a := newLegatoAgent(t)
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	a.stop(false, "LEGATO_EXECUTION_ID=ex-1", "CODEEVAL_CONFIG="+tallyOn(t))
 	runs = runsIn(t, filepath.Join(a.work, ".git"))
 	if len(runs) != 1 || runs[0].Session != "ex-1" || len(runs[0].Raised) != 2 || runs[0].Raised[0] != (tally.Item{Check: "debt/complexity", Key: "cog:b.go:Big", File: "b.go", Lang: "go"}) {
@@ -203,7 +203,7 @@ func TestHooksMentionVotingOnce(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(h.dir, "extra"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(h.dir, "extra", "extra.go"), []byte("package extra\n"+branchy("Big", 26)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(h.dir, "extra", "extra.go"), []byte("package extra\n"+branchy("Big", 36)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	second := h.stop("s")
@@ -215,9 +215,9 @@ func TestHooksMentionVotingOnce(t *testing.T) {
 	}
 
 	a := newLegatoAgent(t)
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	r1 := a.stop(false, "CODEEVAL_CONFIG="+on)
-	a.write("c.go", "package m\n"+branchy("Other", 27))
+	a.write("c.go", "package m\n"+branchy("Other", 37))
 	r2 := a.stop(true, "CODEEVAL_CONFIG="+on)
 	if r1.code != 2 || r2.code != 2 || strings.Count(r1.stderr, voteHint) != 1 || strings.Contains(r2.stderr, voteHint) {
 		t.Errorf("Legato hook: %d %d\n%s\n---\n%s", r1.code, r2.code, r1.stderr, r2.stderr)
@@ -227,7 +227,7 @@ func TestHooksMentionVotingOnce(t *testing.T) {
 	off.start("s", "startup")
 	off.addOnePoint(false)
 	lo := newLegatoAgent(t)
-	lo.write("b.go", "package m\n"+branchy("Big", 26))
+	lo.write("b.go", "package m\n"+branchy("Big", 36))
 	for name, r := range map[string]run{"Claude Code": off.stop("s"), "Legato": lo.stop(false)} {
 		if r.code != 2 || strings.Contains(r.stderr, voteHint) {
 			t.Errorf("%s hook, tally off: exit %d\n%s", name, r.code, r.stderr)
@@ -242,7 +242,7 @@ func TestTallyOffWritesNothing(t *testing.T) {
 	dir := t.TempDir()
 	git(t, dir, "init", "-q", "-b", "main")
 	commit(t, dir, "go.mod", "module example.com/m\n\ngo 1.22\n", "init")
-	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte("package m\n"+branchy("Big", 26)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte("package m\n"+branchy("Big", 36)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	folder := filepath.Join(dir, ".git", "codeeval")
@@ -270,7 +270,7 @@ func TestTallyOffWritesNothing(t *testing.T) {
 	gone("vote --enabled")
 
 	a := newLegatoAgent(t)
-	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.write("b.go", "package m\n"+branchy("Big", 36))
 	a.stop(false)
 	if _, err := os.Stat(filepath.Join(a.work, ".git", "codeeval")); !os.IsNotExist(err) {
 		t.Errorf("the Legato hook wrote in the repository: %v", err)

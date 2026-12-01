@@ -296,7 +296,7 @@ import-level rules; correctness is not measured.
 codeeval explain --repo PATH --rev REV [--path internal/service] [--path 'web/**/*.tsx'] [--top N] [--detailed N]
 # What did this change add? Exit 3 when the check fails.
 codeeval check --repo PATH --base REV (--target REV | --working-tree) [--path P] \
-  [--fail-on new-debt|net-debt|gates|none] [--debt-budget N] [--top N]
+  [--fail-on new-debt|net-debt|gates|structure|none] [--debt-budget N] [--top N]
 ```
 
 Every **factor** is one item of v2 debt in scope. It has a `kind`
@@ -331,9 +331,26 @@ target, steps, acceptance criteria and caution.
   name, is compared with its old self (structural similarity of the bodies),
   so only what the change added to it counts.
 - **Fail modes:** `new-debt` (any new or worsened factor), `net-debt` (debt
-  in scope rises), `gates`, or `none`. `--debt-budget N` lets a change add
-  up to N points before `net-debt` (the rise) or `new-debt` (the sum the
-  introduced and worsened factors added) fails; gates ignore it.
+  in scope rises), `gates`, `structure` (below), or `none`. `--debt-budget N`
+  lets a change add up to N points before `net-debt` (the rise) or
+  `new-debt` (the sum the introduced and worsened factors added) fails;
+  gates and `structure` ignore it.
+- **`structure`** (the hooks' default) fails only when the change
+  (a) made a callable that existed before it (renamed or moved, it is the
+  same callable) grow as a hotspot: its cognitive complexity grew and is
+  above `complexity.hotspotCognitive`; (b) added a callable whose cognitive
+  complexity is above `complexity.blockNewAbove` (default twice the hotspot
+  threshold, 30; raising it is a relaxation); (c) added a structural clone
+  (`no_new_structural_duplicates` failed: a duplication factor introduced
+  or worsened); (d) added a dependency rule violation or cycle
+  (`no_new_rule_violations` or `no_new_cycles` failed). Everything else (a
+  new callable modestly above the threshold, parameter and length debt,
+  debt totals) is guidance in "Do this first", never a failure in this
+  mode. A debt component that is `off` has no factors, so it cannot fail.
+  The failure line names each case and callable (*debt: fail-on structure:
+  a: `Discount` (existing callable grew as a hotspot)*), "Do this first"
+  opens with them under **Blocking**, JSON lists them in `blocking`, and the
+  failure fingerprint covers only them.
 - **Requires judgement:** see [below](#requires-judgement). Never part of a
   failure.
 

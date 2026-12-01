@@ -100,12 +100,20 @@ func reuseText(f Factor, new func(file, name string) bool) string {
 
 // WriteActions renders actions as a numbered list under a heading, at most
 // max of them (0 = all), then one line for what was cut, by kind, and the
-// complexity bar once when a restructuring is asked for.
-func WriteActions(w io.Writer, as []Action, heading string, max int) {
-	if len(as) == 0 {
+// complexity bar once when a restructuring is asked for. Blocking items
+// (fail-on structure) come first.
+func WriteActions(w io.Writer, blocks []Block, as []Action, heading string, max int) {
+	if len(as) == 0 && len(blocks) == 0 {
 		return
 	}
 	fmt.Fprintf(w, "%s Do this first\n\n", heading)
+	if len(blocks) > 0 {
+		fmt.Fprint(w, "**Blocking** (fail-on structure): fix these, or say why the change needs them. Everything else below is guidance.\n\n")
+		for _, t := range BlockingText(blocks) {
+			fmt.Fprintf(w, "- %s\n", t)
+		}
+		fmt.Fprintln(w)
+	}
 	shown := as
 	if max > 0 && len(as) > max {
 		shown = as[:max]

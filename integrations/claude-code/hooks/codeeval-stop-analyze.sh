@@ -34,9 +34,14 @@
 # names it, its commit and the error: a broken file must not switch the hook
 # off.
 #
-# Debt may rise by up to CODEEVAL_DEBT_BUDGET points (default 10) before the
-# hook blocks: scoring/v2 is uncalibrated, and a safety check always adds
-# branches. Once the branch's pull request is approved (gh pr view), a
+# Debt blocks only on structure (CODEEVAL_DEBT_FAIL_ON=structure, the
+# default): an existing callable that grew as a hotspot, a new callable far
+# above the threshold (cognitive > complexity.blockNewAbove, 30), a new
+# structural clone, a new dependency violation or cycle. Everything else
+# (debt totals, a new callable modestly above the threshold, parameter and
+# length debt) is guidance in "Do this first": blocking on a debt budget made
+# agents reshape code to get under it. CODEEVAL_DEBT_FAIL_ON=net-debt brings
+# the budget back (CODEEVAL_DEBT_BUDGET, default 10). Once the branch's pull request is approved (gh pr view), a
 # failure is reported to the user and does not block, so a late finding does
 # not send approved work back for review (CODEEVAL_HOOK_WHEN_APPROVED=block
 # keeps blocking). SessionStart prints the same quick check for the agent to
@@ -66,8 +71,9 @@
 # vote-hint, analyze.err and broad/ (reset by codeeval-session-base.sh when that session starts).
 #
 # Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
-# CODEEVAL_DEBT_FAIL_ON (new-debt|net-debt|gates|none, default net-debt),
-# CODEEVAL_DEBT_BUDGET (default 10), CODEEVAL_DEFECTS_FAIL_ON (gate|any|none,
+# CODEEVAL_DEBT_FAIL_ON (structure|new-debt|net-debt|gates|none, default
+# structure), CODEEVAL_DEBT_BUDGET (default 10, for net-debt and new-debt),
+# CODEEVAL_DEFECTS_FAIL_ON (gate|any|none,
 # default gate), CODEEVAL_PATHS, CODEEVAL_HOOK, CODEEVAL_HOOK_MAX_BLOCKS,
 # CODEEVAL_HOOK_WHEN_APPROVED (advisory|block, default advisory), CODEEVAL_GH,
 # CODEEVAL_STOP_CHECKS (tiered: quick + background broad, the default;
@@ -138,7 +144,7 @@ if [ -z "$cfgrev" ]; then
   fi
 fi
 mode=${CODEEVAL_STOP_CHECKS:-tiered}
-args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}"
+args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-structure}"
   --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}" --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --files 15 --top 10 --actions 8 --format md)
 [ -n "$cfgrev" ] && args+=(--config-rev "$cfgrev")
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")

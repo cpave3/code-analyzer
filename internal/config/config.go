@@ -152,9 +152,22 @@ type Complexity struct {
 	// one with more lines owes the excess as length debt.
 	MaxParameters int `json:"maxParameters"`
 	MaxLines      int `json:"maxLines"`
+	// BlockNewAbove: under fail-on structure, a new callable fails the
+	// check above this cognitive complexity. 0 (the default, left out of
+	// the hash) is twice HotspotCognitive.
+	BlockNewAbove int `json:"blockNewAbove,omitempty"`
 	// Scoring on modified (pre-existing) callables' net cognitive delta.
 	DegradeAt            int `json:"degradeAt"`
 	SignificantDegradeAt int `json:"significantDegradeAt"`
+}
+
+// NewAbove is the cognitive complexity above which fail-on structure fails
+// a new callable: BlockNewAbove, else twice the hotspot threshold.
+func (c Complexity) NewAbove() int {
+	if c.BlockNewAbove > 0 {
+		return c.BlockNewAbove
+	}
+	return 2 * c.HotspotCognitive
 }
 
 // Architecture rules.
@@ -255,6 +268,9 @@ func decode(data []byte, c *Config) error {
 		if r.From == "" || (r.To == "" && len(r.Only) == 0) {
 			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
+	}
+	if c.Complexity.BlockNewAbove < 0 {
+		return fmt.Errorf("complexity.blockNewAbove must not be negative")
 	}
 	if err := c.Judgement.validate(); err != nil {
 		return err

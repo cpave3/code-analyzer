@@ -113,7 +113,7 @@ func claudeCodeDone(stdout io.Writer, o hookinstall.Options) {
 		runs = o.Bin
 	}
 	fmt.Fprintf(stdout, "\nInstalled the CodeEval hooks for Claude Code in %s (running %s).\n", o.Root, runs)
-	fmt.Fprintln(stdout, "- SessionStart records the commit a session starts from and prints the check to run before pushing; Stop runs `codeeval analyze` from there (or from its last passing stop) and blocks once on introduced gate defects or a debt rise of more than CODEEVAL_DEBT_BUDGET (default 10) points, unless the pull request is already approved.")
+	fmt.Fprintln(stdout, "- SessionStart records the commit a session starts from and prints the check to run before pushing; Stop runs `codeeval analyze` from there (or from its last passing stop) and blocks once on introduced gate defects or on structure (an existing callable that grew as a hotspot, a new callable far above the threshold, a new clone, a new dependency violation or cycle; CODEEVAL_DEBT_FAIL_ON=net-debt brings back a debt budget), unless the pull request is already approved.")
 	fmt.Fprintln(stdout, "- Escape hatches: CODEEVAL_HOOK=off, CODEEVAL_HOOK_MAX_BLOCKS (default 3), `codeeval-ignore <rule>: <reason>` comments.")
 	fmt.Fprintln(stdout, "- New Claude Code sessions pick it up; commit .claude/ to share it with the team, or run `codeeval hook uninstall --tool claude-code` to remove it.")
 }
