@@ -229,4 +229,6 @@ func checkReport(ev *engine.Evaluator, cfg *config.Config, b, t side, scope scor
 	return r, nil
 }
 
+const actionsUsage = "actions listed under \"Do this first\" before one line for the rest (0 = all; JSON keeps all)"
+
 const debtBudgetUsage = "debt points the change may add before net-debt or new-debt fails (default 0: any rise fails)"

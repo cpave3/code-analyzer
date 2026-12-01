@@ -113,7 +113,7 @@ fi
 
 args=(analyze --repo "$work" --base "$base" --working-tree --checks quick
   --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
-  --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --format md)
+  --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --actions 8 --format md)
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 out=$("$bin" "${args[@]}" 2>"$state/analyze.err"); code=$?

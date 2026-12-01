@@ -117,7 +117,7 @@ since checked-base; base=$since basewhy=$why
 head=$(git rev-parse -q --verify HEAD 2>/dev/null)
 mode=${CODEEVAL_STOP_CHECKS:-tiered}
 args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}"
-  --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}" --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --files 15 --top 10 --format md)
+  --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}" --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --files 15 --top 10 --actions 8 --format md)
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 state="$dir/hook-state"

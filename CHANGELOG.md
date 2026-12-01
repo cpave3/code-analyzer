@@ -18,6 +18,12 @@ All versions are local proof-of-concept builds; there is no remote or release.
   the existing-callable gate (`no_complexity_growth_in_existing_callables`)
   count cognitive complexity; v1's `significantDegradeAt` default is 15
   (cognitive points). Debt numbers are not comparable with earlier reports.
+- **"Do this first" is capped** at `--actions` items (default 8, both hooks
+  pass 8), with one line for the rest by kind and range (*22 more: 22
+  functions above cognitive complexity 15 (19 to 56). Full list below.*).
+  The extraction guidance is stated once after the list instead of on every
+  Simplify line. JSON, the detailed sections, totals, fingerprints and
+  pass/fail are unchanged; each action now carries `value` and `limit`.
 - **Invariant tests** of the debt model on a new `invariants` fixture: rename,
   move, comments and blank lines, padding and accepting a judgement item
   leave debt unchanged; consolidating clones (−2.1) and extracting a narrow

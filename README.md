@@ -299,11 +299,16 @@ target, steps, acceptance criteria and caution.
   concrete action per item, ordered by what it is worth: reuse first (*`slugTag`
   copies `Slugify` at text/slug.go:9; call it instead of keeping the copy*),
   then dead code the change left to delete (`analyze`, from the defect rules),
-  then complexity, parameters, length and dependencies. When a restructuring
-  is asked for it states the bar: extracting a subroutine with a narrow
-  interface lowers debt; a helper that needs many parameters adds parameter
-  debt instead; removing branches or reusing existing code is the real fix.
-  The hooks print this first. JSON: `actions`.
+  then complexity, parameters, length and dependencies; within a kind, the
+  largest added debt first. It lists at most `--actions` items (default 8,
+  0 = all; a strict cap, no slots reserved per kind), then one line for the
+  rest by kind, with the range of each kind's measure: *22 more: 22
+  functions above cognitive complexity 15 (19 to 56). Full list below.*
+  When a restructuring is asked for it states the bar once: extraction
+  counts when the helper has a narrow interface; removing branches or
+  calling existing code is the real fix. The cap cuts only this list: the
+  detailed sections, JSON (`actions`), totals, fingerprints and pass/fail
+  are unchanged. The hooks print this first, with `--actions 8`.
 - **Renames:** a callable renamed or moved, or whose body moved to a new
   name, is compared with its old self (structural similarity of the bodies),
   so only what the change added to it counts.

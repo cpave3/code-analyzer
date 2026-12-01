@@ -34,6 +34,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	defFail := fs.String("defects-fail-on", "", "exit 3 on defects: gate, any, none (default: gate in change mode, none in snapshot mode)")
 	files := fs.Int("files", 25, "rows in the per-file table (0 = all)")
 	top := fs.Int("top", 50, "debt factors and defect findings listed per section (0 = all)")
+	actions := fs.Int("actions", scorev2.DefaultActions, "change mode: "+actionsUsage)
 	detailed := fs.Int("detailed", 5, "debt factors with full remediation text (snapshot mode)")
 	checks := fs.String("checks", "all", "change mode: all; quick (v2 debt and single-file defect rules on the changed files; for agent hooks); broad (cross-file defect rules and near-duplication; never fails on debt)")
 	if err := fs.Parse(args); err != nil {
@@ -84,6 +85,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), c.scopeList()
 	var md bytes.Buffer
+	out.CapActions(*actions)
 	combined.WriteMarkdown(&md, out, *files, *detailed, *top)
 	if code := c.emit(out, md.Bytes(), stdout, stderr); code != 0 {
 		return code

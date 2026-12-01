@@ -63,11 +63,12 @@ type Report struct {
 	FailureFingerprint string `json:"failureFingerprint,omitempty"`
 	// Actions are what to do about a change, reuse first, then deleting dead
 	// code, then restructuring (change mode).
-	Actions  []scorev2.Action `json:"actions,omitempty"`
-	Notes    []string         `json:"notes"`
-	Revision *report.Revision `json:"revision,omitempty"`
-	Base     *report.Revision `json:"base,omitempty"`
-	Target   *report.Revision `json:"target,omitempty"`
+	Actions   []scorev2.Action `json:"actions,omitempty"`
+	actionCap int
+	Notes     []string         `json:"notes"`
+	Revision  *report.Revision `json:"revision,omitempty"`
+	Base      *report.Revision `json:"base,omitempty"`
+	Target    *report.Revision `json:"target,omitempty"`
 
 	explain *scorev2.ExplainReport
 	check   *scorev2.CheckReport
@@ -238,6 +239,9 @@ func Change(ck *scorev2.CheckReport, d *rules.Report) *Report {
 	return r
 }
 
+// CapActions lists at most n actions in Markdown (0 = all); JSON keeps all.
+func (r *Report) CapActions(n int) { r.actionCap = n }
+
 // changeActions are what to do about a change, by what it is worth: reuse
 // existing code, delete dead code the change left, then restructure.
 func changeActions(ck *scorev2.CheckReport, d *rules.Report) []scorev2.Action {
@@ -332,7 +336,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if r.FailureFingerprint != "" {
 		fmt.Fprintf(w, "Failure fingerprint: `%s`\n\n", r.FailureFingerprint)
 	}
-	scorev2.WriteActions(w, r.Actions, "##", clonesTop)
+	scorev2.WriteActions(w, r.Actions, "##", r.actionCap)
 	fmt.Fprintf(w, "## Summary\n\n| Measure | Value |\n|---|---|\n")
 	if ex := r.explain; ex != nil {
 		t := ex.Totals

@@ -59,6 +59,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 	c.worktreeFlags(fs, worktree, "check working-tree changes against base")
 	failOn := fs.String("fail-on", "new-debt", "exit 3 when: new-debt (any factor introduced or worsened in scope), net-debt (debt in scope rises), gates (any advisory gate fails), none")
 	top := fs.Int("top", 0, "factors listed per section (0 = all)")
+	actions := fs.Int("actions", scorev2.DefaultActions, actionsUsage)
 	budget := fs.Float64("debt-budget", 0, debtBudgetUsage)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -85,6 +86,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	r.Limit(*top)
+	r.CapActions(*actions)
 	var md bytes.Buffer
 	scorev2.WriteCheckMarkdown(&md, r)
 	if code := c.emit(r, md.Bytes(), stdout, stderr); code != 0 {

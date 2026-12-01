@@ -431,7 +431,8 @@ type CheckReport struct {
 	Relocated *Relocation `json:"relocatedDebt,omitempty"`
 	// Actions are what to do about the introduced and worsened factors,
 	// reuse first, then restructuring.
-	Actions []Action `json:"actions"`
+	Actions   []Action `json:"actions"`
+	actionCap int
 	// Diverged is set when part of a fall in duplication debt is copies that
 	// diverged rather than merged.
 	Diverged *Divergence `json:"divergedDuplication,omitempty"`
@@ -582,6 +583,9 @@ func (r *CheckReport) Decide(budget float64) {
 
 // Limit keeps the first n introduced/worsened and improved factors (0 = all).
 // Judgement items are never cut: each needs a decision.
+// CapActions lists at most n actions in Markdown (0 = all); JSON keeps all.
+func (r *CheckReport) CapActions(n int) { r.actionCap = n }
+
 func (r *CheckReport) Limit(n int) {
 	r.Factors, r.Improved = limit(r.Factors, n), limit(r.Improved, n)
 }
