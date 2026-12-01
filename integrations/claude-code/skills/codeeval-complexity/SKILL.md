@@ -9,6 +9,24 @@ codeeval measures structure read-only (Go and TypeScript). It never runs code,
 so behaviour must be protected by tests. Its numbers are an uncalibrated
 structural proxy: use them to find and verify work, not as a target to game.
 
+## The bar
+
+- Keep functions flat. When a function grows, pull out a nested step with a
+  narrow interface (few parameters, one purpose): that lowers its cognitive
+  complexity, because the step no longer pays for the nesting around it.
+- Splitting flat code is fine when each piece is a unit a reader would name:
+  a phase (parse, validate, apply), a case, a loop body; one thing each, a
+  name that says what it does, few parameters, sensible without its caller.
+  Such a split does not lower the total, so it is asked about
+  (`judgement/flat-split`), never blocked.
+- What blocks (the hooks' `structure` mode): an existing function that grows
+  as a hotspot (cognitive complexity above 15 by default), a new function
+  above twice that (30), a new structural clone, a new dependency rule
+  violation or cycle.
+- Everything else (a new function a little above 15, parameter or length
+  debt, the debt total) is guidance under "Do this first": fix it where it
+  makes the code better, not to move a number.
+
 ## Commands
 
 Run from the repository root (outputs must go outside the repository, e.g. `/tmp`):
@@ -24,7 +42,7 @@ codeeval check --repo . --base "$(git merge-base HEAD origin/main)" --working-tr
 # Before you push or open a PR: the Stop hook's quick check, so a finding
 # never arrives after review (the session's start prints it with its settings)
 codeeval analyze --base "$(git merge-base HEAD origin/main)" --working-tree \
-  --checks quick --debt-fail-on net-debt --debt-budget 10
+  --checks quick --debt-fail-on structure
 
 # Debt factors in a module, application folder, path or glob, largest first
 codeeval explain --repo . --rev HEAD --path internal/service --top 20 --format md

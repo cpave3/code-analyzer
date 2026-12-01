@@ -124,7 +124,13 @@ checked too:
   change added to it is reported, as *worsened*, not *introduced*.
 - **Before pushing:** `SessionStart` prints the same quick check, with the
   hook's binary, config and budget, against the branch's merge base, for the
-  agent to run before it pushes or opens a pull request. Run early, a
+  agent to run before it pushes or opens a pull request. It also prints the
+  bar, before any code is written: keep functions flat; when one grows,
+  pull out a nested step with a narrow interface (that lowers complexity);
+  splitting flat code is fine when the pieces are units a reader would name,
+  and is asked about; what blocks is an existing function grown as a hotspot,
+  a new function above 30, a new structural clone, a new dependency
+  violation or cycle; everything else is guidance. Run early, a
   finding never sends reviewed work back.
 - **After approval:** when the branch's pull request is already approved
   (`gh pr view`), a failure is shown to the user and does not block

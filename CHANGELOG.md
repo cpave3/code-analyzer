@@ -4,6 +4,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **The bar, up front.** The Claude Code hook's `SessionStart` text, the
+  skill and the hook docs state it before code is written: keep functions
+  flat; when one grows, pull out a nested step with a narrow interface (it
+  lowers complexity); splitting flat code is fine when the pieces are units
+  a reader would name, and is asked about; what blocks is (a) to (d) of
+  `structure`; everything else is guidance. The pre-push check it prints
+  uses `--debt-fail-on structure`.
+
 - **`judgement/flat-split`**, and de-nesting is no longer questioned.
   Cognitive complexity charges nesting, so pulling a nested block out
   lowers the summed complexity of a function and its pieces, while cutting

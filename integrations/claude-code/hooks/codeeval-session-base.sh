@@ -30,6 +30,13 @@ cmd="$(q "${CODEEVAL_BIN:-codeeval}") analyze --base \"\$(git merge-base HEAD $u
 [ -n "${CODEEVAL_CONFIG:-}" ] && cmd="$cmd --config $(q "$CODEEVAL_CONFIG")"
 echo "CodeEval checks this session's changes when you stop (experimental scoring). Run the same quick check yourself before you push or open a pull request, so a finding never arrives after review (exit 3 = findings):"
 echo "  $cmd"
+# The bar, before any code is written.
+cat <<'BAR'
+The bar: keep functions flat. When a function grows, pull out a nested step with a narrow interface (few parameters, one purpose): that lowers its complexity.
+Splitting flat code is fine when each piece is a unit a reader would name (a phase, a case, a loop body); such a split is asked about, not blocked.
+What blocks a stop: an existing function that grows as a hotspot (cognitive complexity above 15 by default), a new function above twice that (30), a new structural clone, a new dependency rule violation or cycle.
+Everything else (a new function a little above 15, many parameters, a long function, the debt total) is guidance, listed under "Do this first".
+BAR
 
 if printf '%s' "$input" | grep -Eq '"source"[[:space:]]*:[[:space:]]*"(resume|compact)"' && [ -s "$file" ]; then
   exit 0

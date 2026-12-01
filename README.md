@@ -499,8 +499,15 @@ codeeval hook uninstall --tool legato [--dir DIR]
   `requires.paths` turns a hook off when a resource it names is not defined.
 - **What it checks:** `codeeval analyze --checks quick` on the working tree:
   v2 debt and the single-file defect rules, on changed files. It blocks on an
-  introduced gate defect or a debt rise of more than `CODEEVAL_DEBT_BUDGET`
-  points (default 10). The report it shows opens with "Do this first".
+  introduced gate defect or on structure (`--debt-fail-on structure`, see
+  [fail modes](#debt-factor-reports-and-pr-checks-for-fixing-by-people-or-agents)):
+  an existing function that grew as a hotspot, a new function above
+  `complexity.blockNewAbove` (30), a new structural clone, a new dependency
+  violation or cycle. Everything else is guidance; `CODEEVAL_DEBT_FAIL_ON=net-debt`
+  brings back the `CODEEVAL_DEBT_BUDGET` budget (default 10). The report it
+  shows opens with "Do this first", blocking items first. Legato has no
+  session-start text, so the bar the Claude Code hook prints at
+  `SessionStart` is not shown up front here; the skill states it.
 - **Base:** the later of the commit checked out when Legato started the agent
   (`head` in its seed) and the merge-base with the default branch. Commits
   that came in from the default branch since, by a merge or a rebase, are

@@ -303,11 +303,14 @@ func TestStopHookWithoutADefaultBranch(t *testing.T) {
 	}
 }
 
-// SessionStart tells the agent how to run the same check before it pushes.
+// SessionStart tells the agent how to run the same check before it pushes,
+// and the bar before it writes code.
 func TestSessionStartGivesThePrePushCheck(t *testing.T) {
 	h := newHookRepo(t, "rename", "base")
 	r := h.start("A", "startup")
-	for _, want := range []string{binary + "' analyze", "--working-tree", "--checks quick", "--debt-budget 10", "git merge-base HEAD"} {
+	for _, want := range []string{binary + "' analyze", "--working-tree", "--checks quick", "--debt-fail-on structure", "git merge-base HEAD",
+		"The bar: keep functions flat.", "pull out a nested step with a narrow interface", "such a split is asked about, not blocked",
+		"What blocks a stop: an existing function that grows as a hotspot", "Everything else", "is guidance"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("SessionStart output lacks %q:\n%s", want, r.stdout)
 		}
