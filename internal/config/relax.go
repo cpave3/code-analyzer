@@ -142,6 +142,9 @@ func (c *Config) relaxedThresholds() []Relaxation {
 	if c.Complexity.BlockNewAbove != 0 { // derived from hotspotCognitive unless set
 		ts = append(ts, threshold{"complexity.blockNewAbove", f(c.Complexity.NewAbove()), f(d.Complexity.NewAbove()), true})
 	}
+	if c.Complexity.BlockGrowth != 0 {
+		ts = append(ts, threshold{"complexity.blockGrowth", f(c.Complexity.Growth()), f(d.Complexity.Growth()), true})
+	}
 	var out []Relaxation
 	for _, t := range ts {
 		if t.value == t.def || (t.value > t.def) != t.higherLess {

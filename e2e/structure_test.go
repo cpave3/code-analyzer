@@ -41,7 +41,8 @@ func TestStructureCases(t *testing.T) {
 		code             int
 		want             string
 	}{
-		{"rename", "wrapper", nil, 3, "a Service.verifyPane"},
+		{"rename", "wrapper", nil, 0, ""}, // one point on an existing hotspot: guidance
+		{"rename", "wrapper", []string{"--config", writeConfig(t, `{"configVersion": 1, "complexity": {"blockGrowth": 1}}`)}, 3, "a Service.verifyPane"},
 		{"complexity", "bad", nil, 3, "a Discount"},
 		{"reuse", "bad", nil, 3, "c slugTag"},
 		{"layering", "bad", []string{"--config", scenarios["layering"].Config}, 3, "d internal/store/dump.go"},

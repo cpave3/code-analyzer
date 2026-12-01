@@ -59,7 +59,8 @@ All versions are local proof-of-concept builds; there is no remote or release.
   hooks' default.** Blocking on a net debt budget made agents reshape code
   to get under it. `check --fail-on structure` / `analyze --debt-fail-on
   structure` fail only when a change (a) grows an existing callable as a
-  hotspot (lineage-aware), (b) adds a callable above
+  hotspot (lineage-aware: it crosses the threshold, or was above it and
+  grew by at least `complexity.blockGrowth`, default 3), (b) adds a callable above
   `complexity.blockNewAbove` (default twice the hotspot threshold, 30;
   raising it is a relaxation; left out of the hash unless set), (c) adds a
   structural clone, or (d) adds a dependency rule violation or cycle.

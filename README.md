@@ -337,8 +337,11 @@ target, steps, acceptance criteria and caution.
   gates and `structure` ignore it.
 - **`structure`** (the hooks' default) fails only when the change
   (a) made a callable that existed before it (renamed or moved, it is the
-  same callable) grow as a hotspot: its cognitive complexity grew and is
-  above `complexity.hotspotCognitive`; (b) added a callable whose cognitive
+  same callable) grow as a hotspot: it is above
+  `complexity.hotspotCognitive` and either crossed that threshold in this
+  change or grew by at least `complexity.blockGrowth` (default 3; raising it
+  is a relaxation), so a point or two added to a function that was already
+  large is guidance, not a failure; (b) added a callable whose cognitive
   complexity is above `complexity.blockNewAbove` (default twice the hotspot
   threshold, 30; raising it is a relaxation); (c) added a structural clone
   (`no_new_structural_duplicates` failed: a duplication factor introduced

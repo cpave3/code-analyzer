@@ -20,7 +20,8 @@ structural proxy: use them to find and verify work, not as a target to game.
   Such a split does not lower the total, so it is asked about
   (`judgement/flat-split`), never blocked.
 - What blocks (the hooks' `structure` mode): an existing function that grows
-  as a hotspot (cognitive complexity above 15 by default), a new function
+  as a hotspot (it crosses cognitive complexity 15, or was above it and grew
+  by 3 or more), a new function
   above twice that (30), a new structural clone, a new dependency rule
   violation or cycle.
 - Everything else (a new function a little above 15, parameter or length

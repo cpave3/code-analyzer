@@ -40,8 +40,10 @@ type Block struct {
 // structural lists what fail-on structure fails on, from the introduced
 // and worsened factors (a debt component that is off has none):
 //   - a: a complexity factor of a callable that existed before the change
-//     (lineage-aware: renamed or moved, it is the same callable), so its
-//     cognitive complexity grew and is above the hotspot threshold;
+//     (lineage-aware: renamed or moved, it is the same callable) that is
+//     above the hotspot threshold and either crossed it in this change or
+//     grew by at least complexity.blockGrowth (default 3): a point or two
+//     added to a function that was already large is guidance;
 //   - b: a complexity factor of a new callable whose cognitive complexity
 //     is above complexity.blockNewAbove (default twice the threshold);
 //   - c: a duplication factor, when no_new_structural_duplicates failed;
@@ -61,7 +63,9 @@ func (h callableHistory) structural(factors []Factor, gates []Gate, after *Analy
 		case f.Kind == KindComplexity:
 			c := h.after[f.Location.File+":"+f.Location.Symbol]
 			if p := h.pred[c.Key]; p != nil {
-				add(CaseHotspotGrew, f, fmt.Sprintf("cognitive complexity %d → %d, above %d", p.Metrics.Cognitive, c.Cognitive, after.Thresholds.HotspotCognitive))
+				if was, limit := p.Metrics.Cognitive, after.Thresholds.HotspotCognitive; was <= limit || c.Cognitive-was >= after.growth {
+					add(CaseHotspotGrew, f, fmt.Sprintf("cognitive complexity %d → %d, above %d", was, c.Cognitive, limit))
+				}
 			} else if c.Cognitive > after.newAbove {
 				add(CaseNewFarAbove, f, fmt.Sprintf("new, cognitive complexity %d, above %d for new code", c.Cognitive, after.newAbove))
 			}

@@ -157,6 +157,11 @@ type Complexity struct {
 	// check above this cognitive complexity. 0 (the default, left out of
 	// the hash) is twice HotspotCognitive.
 	BlockNewAbove int `json:"blockNewAbove,omitempty"`
+	// BlockGrowth: under fail-on structure, an existing callable that was
+	// already a hotspot fails the check when its cognitive complexity grew
+	// by at least this much (one that crosses the threshold fails whatever
+	// its growth). 0 (the default, left out of the hash) is 3.
+	BlockGrowth int `json:"blockGrowth,omitempty"`
 	// Scoring on modified (pre-existing) callables' net cognitive delta.
 	DegradeAt            int `json:"degradeAt"`
 	SignificantDegradeAt int `json:"significantDegradeAt"`
@@ -166,7 +171,20 @@ func (c Complexity) validate() error {
 	if c.BlockNewAbove < 0 {
 		return fmt.Errorf("complexity.blockNewAbove must not be negative")
 	}
+	if c.BlockGrowth < 0 {
+		return fmt.Errorf("complexity.blockGrowth must not be negative")
+	}
 	return nil
+}
+
+// Growth is how much an existing hotspot's cognitive complexity must grow
+// for fail-on structure to fail it: BlockGrowth, else 3. A one- or two-point
+// addition to a function that is already large is guidance, not a failure.
+func (c Complexity) Growth() int {
+	if c.BlockGrowth > 0 {
+		return c.BlockGrowth
+	}
+	return 3
 }
 
 // NewAbove is the cognitive complexity above which fail-on structure fails

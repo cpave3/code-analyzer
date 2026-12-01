@@ -126,7 +126,7 @@ func keyOf(t *testing.T, args []string, rule string) string {
 
 // Both hooks record their foreground check under their session.
 func TestHooksTallyTheirSession(t *testing.T) {
-	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0", "CODEEVAL_CONFIG="+tallyOn(t))
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0", "CODEEVAL_CONFIG="+tallyOn(t))
 	h.start("sess-a", "startup")
 	h.addOnePoint(false)
 	h.stop("sess-a")
@@ -149,7 +149,7 @@ func TestHooksTallyTheirSession(t *testing.T) {
 // way each time.
 func TestVotesReport(t *testing.T) {
 	on := tallyOn(t)
-	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0", "CODEEVAL_CONFIG="+on)
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0", "CODEEVAL_CONFIG="+on)
 	if r := cliEnv(t, h.dir, nil, "votes"); r.code != 0 || !strings.Contains(r.stdout, "Nothing recorded yet") || !strings.Contains(r.stdout, "The tally is off for this repository") {
 		t.Fatalf("empty: exit %d %s%s", r.code, r.stdout, r.stderr)
 	}
@@ -196,7 +196,7 @@ const voteHint = "vote <check> up|down --reason"
 // new session says it again. With the tally off, neither says it.
 func TestHooksMentionVotingOnce(t *testing.T) {
 	on := tallyOn(t)
-	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0", "CODEEVAL_CONFIG="+on)
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0", "CODEEVAL_CONFIG="+on)
 	h.start("s", "startup")
 	h.addOnePoint(false)
 	first := h.stop("s")
@@ -223,7 +223,7 @@ func TestHooksMentionVotingOnce(t *testing.T) {
 		t.Errorf("Legato hook: %d %d\n%s\n---\n%s", r1.code, r2.code, r1.stderr, r2.stderr)
 	}
 
-	off := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	off := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0")
 	off.start("s", "startup")
 	off.addOnePoint(false)
 	lo := newLegatoAgent(t)
@@ -275,7 +275,7 @@ func TestTallyOffWritesNothing(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.work, ".git", "codeeval")); !os.IsNotExist(err) {
 		t.Errorf("the Legato hook wrote in the repository: %v", err)
 	}
-	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0")
 	h.start("s", "startup")
 	h.addOnePoint(false)
 	h.stop("s")

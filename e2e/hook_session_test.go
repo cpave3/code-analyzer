@@ -91,7 +91,7 @@ func (h *hookRepo) addOnePoint(commit bool) {
 // CE-3: two sessions in one checkout keep their own base, block budget and
 // shown findings.
 func TestStopHookKeepsEachSessionsState(t *testing.T) {
-	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0")
 	x := h.git("rev-parse", "HEAD")
 	h.start("A", "startup")
 	h.addOnePoint(true)
@@ -136,7 +136,7 @@ func TestStopHookAdvancesTheBaseOnAPass(t *testing.T) {
 
 // A stop that blocks keeps the base, so the next stop still sees the change.
 func TestStopHookKeepsTheBaseOnABlock(t *testing.T) {
-	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0")
 	h.start("A", "startup")
 	h.addOnePoint(false)
 	if r := h.stop("A"); r.code != 2 {
@@ -148,8 +148,9 @@ func TestStopHookKeepsTheBaseOnABlock(t *testing.T) {
 }
 
 // Under CODEEVAL_DEBT_FAIL_ON=net-debt, the hook's default budget lets a
-// change add a little debt; under the default, structure, the same point
-// blocks, because it grows an existing hotspot (a).
+// change add a little debt. Under the default, structure, one point added to
+// a function that was already a hotspot is guidance; it blocks (a) once the
+// growth reaches complexity.blockGrowth (default 3, here set to 1).
 func TestStopHookDefaultBudget(t *testing.T) {
 	h := newHookRepo(t, "rename", "base")
 	h.start("A", "startup")
@@ -157,8 +158,12 @@ func TestStopHookDefaultBudget(t *testing.T) {
 	if r := h.stop("A", "CODEEVAL_DEBT_FAIL_ON=net-debt"); r.code != 0 {
 		t.Errorf("+1 is within the default budget: %d\n%s", r.code, r.stderr)
 	}
-	if r := h.stop("A"); r.code != 2 || !strings.Contains(r.stderr, "existing callable grew as a hotspot") {
-		t.Errorf("structure, a grown hotspot: %d\n%s", r.code, r.stderr)
+	strict := "CODEEVAL_CONFIG=" + writeConfig(t, `{"configVersion": 1, "complexity": {"blockGrowth": 1}}`)
+	if r := h.stop("A", strict); r.code != 2 || !strings.Contains(r.stderr, "existing callable grew as a hotspot") {
+		t.Errorf("structure with blockGrowth 1, a grown hotspot: %d\n%s", r.code, r.stderr)
+	}
+	if r := h.stop("A"); r.code != 0 {
+		t.Errorf("structure, one point on an existing hotspot is guidance: %d\n%s", r.code, r.stderr)
 	}
 }
 
@@ -179,7 +184,7 @@ func TestStopHookIsAdvisoryOnAnApprovedPR(t *testing.T) {
 		{"REVIEW_REQUIRED", "", 2},
 		{"APPROVED", "CODEEVAL_HOOK_WHEN_APPROVED=block", 2},
 	} {
-		h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0", ghEnv, "FAKE_DECISION="+tc.decision, tc.mode)
+		h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0", ghEnv, "FAKE_DECISION="+tc.decision, tc.mode)
 		h.start("A", "startup")
 		h.addOnePoint(false)
 		r := h.stop("A")
