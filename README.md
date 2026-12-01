@@ -289,8 +289,9 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `literal-check-loop` | a loop over a literal collection of objects or closures, where at least 2 and half of them were branches (ifs, cases) the change removed | a table of new checks; a table that gained a row; a list of strings |
 | `moved-code` | a new function with one caller, at least 80% of whose body (20 tokens or more) is code the change deleted from that caller, directly or through other new functions | several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
 | `divergent-clone` | a production callable whose structure the change edited while, in the base, it had structural copies (a clone group of duplication debt: `duplication.minTokens` tokens or more) that the change left as they were; the item names the copies and asks whether the edit applies there too | copies all edited the same way; an edit of names or literals only; a rename, move, deletion or formatting-only touch; near-miss copies |
+| `change-island` | a group of new production functions and types (methods count with their type) that refer to each other while no code that existed before the change refers to any of them; one item per group, listing its members | a group wired in by a call added to existing code; entry points and library surface, and what they use (below); a new method of an existing type; a single new symbol nothing uses (the dead-code rules report that) |
 
-Both languages, Go and TypeScript, have all five; C# has none yet. Differences:
+All six work in both languages, Go and TypeScript; C# has none yet. Differences:
 - *Private* is unexported in its package (Go) or file (TypeScript).
 - A TypeScript tuple is a returned array or object that is typed as a tuple
   (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
@@ -298,9 +299,21 @@ Both languages, Go and TypeScript, have all five; C# has none yet. Differences:
   `findIndex`, `some` and `every` on a literal.
 - A function nested in another is part of it, as for complexity, so a helper
   inside a component is not seen.
+- *Entry points and library surface* for `change-island`: Go `main` and
+  `init`, and exported symbols outside `internal/`; TypeScript exported
+  symbols of a package entry (`package.json` `main`, `module`, `types`, `bin`
+  or `exports`; a `.js` path also names the `.ts` file beside it, a path into
+  built output names nothing), of a route file (`page`, `layout`, `route`,
+  `middleware`, `template`, `loading`, `error`, `not-found`) or of a file under
+  `pages/`, a default export, and every symbol of a `*.config.*` file. Test
+  files never wire code in.
 
 Calls are matched by name, so a same-named function or field hides a thin
-wrapper rather than making one up. Everything is compared with the base: code
+wrapper rather than making one up. An island's references are matched by name
+too, and its item says so: the same name anywhere in older code, even in a
+string or comment, hides the island; code reached only from files CodeEval
+does not parse, or by a framework convention not listed above, looks unwired.
+Everything is compared with the base: code
 that was written and moved within the change was never in the base, so it is
 not *moved*.
 
@@ -832,8 +845,8 @@ TypeScript pairs (`testdata/fixtures/ts`): reuse versus a renamed copy
 
 Judgement fixtures (`judgement-go`, `judgement-ts`) have a positive case and a
 near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
-that prompted it; `judgement-clone` has divergent clone edits in both
-languages. They are read with `check`, not `evaluate`.
+that prompted it; `judgement-clone` has divergent clone edits and
+`judgement-island` change islands, in both languages. They are read with `check`, not `evaluate`.
 
 ```bash
 go test ./...                    # unit, contract and e2e (real CLI subprocess) tests

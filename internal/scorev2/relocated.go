@@ -104,7 +104,11 @@ func WriteJudgementMarkdown(w io.Writer, s *judgement.Section, heading string) {
 	for _, it := range s.Items {
 		var sigs []string
 		for _, sig := range it.Signals {
-			sigs = append(sigs, fmt.Sprintf("**%s**: %s. %s", sig.Detector, sig.Detail, sig.Question))
+			s := fmt.Sprintf("**%s**: %s. %s", sig.Detector, sig.Detail, sig.Question)
+			if sig.Caveat != "" {
+				s += " (" + sig.Caveat + ".)"
+			}
+			sigs = append(sigs, s)
 		}
 		fmt.Fprintf(w, "- [%s] `%s` at `%s`: %s\n", it.ID, esc(it.Symbol), locStr(Location{File: it.File, StartLine: it.StartLine, EndLine: it.EndLine}), strings.Join(sigs, " "))
 	}

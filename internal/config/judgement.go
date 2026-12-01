@@ -13,9 +13,10 @@ const (
 	JudgeLiteralLoop = "literal-check-loop"
 	JudgeMovedCode   = "moved-code"
 	JudgeDivergent   = "divergent-clone"
+	JudgeIsland      = "change-island"
 )
 
-var judgeDetectors = []string{JudgeThinWrapper, JudgeTuple, JudgeLiteralLoop, JudgeMovedCode, JudgeDivergent}
+var judgeDetectors = []string{JudgeThinWrapper, JudgeTuple, JudgeLiteralLoop, JudgeMovedCode, JudgeDivergent, JudgeIsland}
 
 // Judgement configures the detectors of code that requires judgement. A
 // threshold left out (or 0) is its default.

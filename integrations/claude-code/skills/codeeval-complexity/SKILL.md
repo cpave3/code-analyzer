@@ -85,8 +85,9 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
 
 Items under "Requires judgement" never fail a check. Decide on each before you
 finish: keep it and say why in one line, or undo or redo it. "The check passes"
-is not a reason. When the report says a debt drop is relocated code, do not
-present the drop as an improvement. Use
+is not a reason. When the report says a debt drop is relocated code, or a
+duplication drop is copies that diverged, do not present the drop as an
+improvement. Use
 `codeeval-ignore judgement/<detector>: <reason>` only for code you would keep
 whatever the score.
 

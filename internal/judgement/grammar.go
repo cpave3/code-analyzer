@@ -50,6 +50,9 @@ type grammar struct {
 	// samePlace: an identifier in one place can name the other's private
 	// declarations.
 	samePlace func(a, b *model.Symbol) bool
+	// names are the kinds that can refer to a declaration by name; opaque
+	// kinds (comments, strings) hold none.
+	names, opaque map[string]bool
 }
 
 var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}
@@ -142,6 +145,8 @@ var goGrammar = &grammar{
 	},
 	private:   func(s *model.Symbol) bool { return s.Name != "" && !isUpper(s.Name) },
 	samePlace: func(a, b *model.Symbol) bool { return a.Package == b.Package },
+	names:     set("identifier", "type_identifier", "field_identifier"),
+	opaque:    set("comment", "interpreted_string_literal", "raw_string_literal"),
 }
 
 func isUpper(name string) bool { return strings.ToUpper(name[:1]) == name[:1] && name[0] != '_' }
@@ -202,6 +207,8 @@ var tsGrammar = &grammar{
 	},
 	private:   func(s *model.Symbol) bool { return !s.Exported },
 	samePlace: func(a, b *model.Symbol) bool { return a.File == b.File },
+	names:     set("identifier", "type_identifier", "property_identifier", "shorthand_property_identifier"),
+	opaque:    set("comment", "string", "regex"),
 }
 
 // tsFunction is the function a value holds: itself, or the first argument of

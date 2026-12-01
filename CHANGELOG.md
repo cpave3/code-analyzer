@@ -30,6 +30,12 @@ All versions are local proof-of-concept builds; there is no remote or release.
   `linters.disable`, strict-family `tsconfig` options set to false and ESLint
   rules set to off. C# config is a recorded gap. A `codeeval-ignore` comment
   now also works in config files that allow comments.
+- **Change islands** (judgement `change-island`): `check` and `analyze` ask
+  where new code is wired in when a group of new functions and types refers
+  to each other but nothing that existed before the change refers to any of
+  them. Entry points, library surface and new methods of existing types are
+  wired by definition. References are matched by name, so an island can be
+  missed but not made up; the item says so.
 
 ## 0.9.3-poc
 

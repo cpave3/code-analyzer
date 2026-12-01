@@ -38,17 +38,21 @@ var questions = map[string]string{
 	config.JudgeTuple:       "Should these be two functions, or stay inline?",
 	config.JudgeThinWrapper: "Did this name add meaning, or only move a line?",
 	config.JudgeDivergent:   "Does this change apply to the copies too?",
+	config.JudgeIsland:      "Nothing that existed before this change refers to these: where is it wired in?",
 }
 
-var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent}
+var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent, config.JudgeIsland}
 
 // Signal is one detector's observation about an item.
 type Signal struct {
 	Detector string `json:"detector"`
 	Detail   string `json:"detail"`
 	Question string `json:"question"`
-	// Related is the other code the signal names (a clone's copies).
+	// Related is the other code the signal names (a clone's copies, an
+	// island's other members).
 	Related []Place `json:"related,omitempty"`
+	// Caveat is what the observation cannot see.
+	Caveat string `json:"caveat,omitempty"`
 }
 
 // Place is a symbol's location in the target.
@@ -162,7 +166,11 @@ type found struct {
 	// question replaces the detector's question; related is the code it names.
 	question string
 	related  []Place
+	caveat   string
 	diverged *Divergence
+	// members are the other callables of one decision (an island): a comment
+	// on, or an accepted pattern for, any of them keeps it.
+	members []*callable
 }
 
 var detectors = map[string]func(*run, config.Judgement) []found{
@@ -171,6 +179,7 @@ var detectors = map[string]func(*run, config.Judgement) []found{
 	config.JudgeLiteralLoop: literalCheckLoops,
 	config.JudgeMovedCode:   movedCode,
 	config.JudgeDivergent:   divergentClones,
+	config.JudgeIsland:      changeIslands,
 }
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {
@@ -189,7 +198,7 @@ func (s *Section) add(r *run, detector string, f found, accept []config.Accepted
 		s.Accepted = append(s.Accepted, Accepted{detector, sym.File, sym.DisplayName(), by, reason})
 		return
 	}
-	sig := Signal{Detector: detector, Detail: f.detail, Question: cmp.Or(f.question, questions[detector]), Related: f.related}
+	sig := Signal{Detector: detector, Detail: f.detail, Question: cmp.Or(f.question, questions[detector]), Related: f.related, Caveat: f.caveat}
 	for i, it := range s.Items {
 		// One decision per new callable, whatever was seen in it. A finding
 		// inside a callable is about those lines.
@@ -203,11 +212,18 @@ func (s *Section) add(r *run, detector string, f found, accept []config.Accepted
 }
 
 func accepted(f found, detector string, line int, accept []config.AcceptedPattern) (by, reason string, ok bool) {
-	if reason, ok := rules.Suppression(f.c.file.src, line, "judgement/"+detector); ok {
-		return "comment", reason, true
+	all := append([]*callable{f.c}, f.members...)
+	for i, c := range all {
+		at := c.sym.StartLine
+		if i == 0 {
+			at = line
+		}
+		if reason, ok := rules.Suppression(c.file.src, at, "judgement/"+detector); ok {
+			return "comment", reason, true
+		}
 	}
 	for _, a := range accept {
-		if a.Matches(detector, f.c.sym.File, f.c.sym.DisplayName()) {
+		if slices.ContainsFunc(all, func(c *callable) bool { return a.Matches(detector, c.sym.File, c.sym.DisplayName()) }) {
 			return "config", a.Reason, true
 		}
 	}

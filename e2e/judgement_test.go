@@ -132,6 +132,41 @@ func TestJudgementLEG727(t *testing.T) {
 	}
 }
 
+// New code that only other new code refers to.
+func TestJudgementChangeIsland(t *testing.T) {
+	c, _ := judged(t, "judgement-island", "positive")
+	wantSignals(t, "positive", signals(c, "change-island"),
+		"writeCSV change-island", "summary change-island", "JSONOptions change-island", "toCsv change-island")
+	related := map[string]string{"writeCSV": "csvRow", "summary": "totalLine", "JSONOptions": "ToJSON", "toCsv": "row"}
+	for _, it := range c.Judgement.Items {
+		for _, sig := range it.Signals {
+			if sig.Detector != "change-island" {
+				continue
+			}
+			if len(sig.Related) != 1 || sig.Related[0].Symbol != related[it.Symbol] || !strings.Contains(sig.Caveat, "matched by name") ||
+				sig.Question != "Nothing that existed before this change refers to these: where is it wired in?" {
+				t.Errorf("an island lists its members, with the caveat: %s %+v", it.Symbol, sig)
+			}
+		}
+	}
+	// A comment on any member accepts the island.
+	if a := c.Judgement.Accepted; len(a) != 1 || a[0].Symbol != "toXML" || a[0].By != "comment" || a[0].Detector != "change-island" {
+		t.Errorf("accepted by comment: %+v", a)
+	}
+	// Wired in by a call in existing code, entry points, library surface, a
+	// method of an existing type, a lone unused function, and a same-named
+	// older identifier.
+	c, _ = judged(t, "judgement-island", "near-miss")
+	wantSignals(t, "near miss", signals(c, "change-island"))
+
+	cfg := writeConfig(t, `{"configVersion": 1, "judgement": {"accept": [{"detector": "change-island", "symbol": "row", "reason": "the export page wires it"}]}}`)
+	c, _ = judged(t, "judgement-island", "positive", "--config", cfg, "--path", "src")
+	wantSignals(t, "in scope, accepted by a pattern for a member", signals(c, "change-island"))
+	if len(c.Judgement.Accepted) != 1 || c.Judgement.Accepted[0].Symbol != "toCsv" {
+		t.Errorf("accepted by config: %+v", c.Judgement.Accepted)
+	}
+}
+
 // When moved code accounts for most of a debt drop, the report says so.
 func TestJudgementRelocatedDebt(t *testing.T) {
 	c, _ := judged(t, "judgement-go", "relocated")
@@ -213,7 +248,7 @@ func TestJudgementDivergedDuplication(t *testing.T) {
 // Judgement items never fail a check, and add no debt: with the detectors
 // off, everything else is the same.
 func TestJudgementHasNoEffectOnTheGate(t *testing.T) {
-	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code", "divergent-clone"]}}`)
+	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code", "divergent-clone", "change-island"]}}`)
 	for _, tc := range [][2]string{{"judgement-go", "positive"}, {"judgement-leg727", "split"}, {"judgement-ts", "positive"}, {"judgement-clone", "positive"}} {
 		for _, failOn := range []string{"net-debt", "new-debt", "gates"} {
 			on, r1 := judged(t, tc[0], tc[1], "--fail-on", failOn)

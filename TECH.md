@@ -94,6 +94,16 @@ the grammar what a node is, so a language is supported once it has a grammar.
   that now shares the edited callable's fingerprint was edited the same way.
   The diverged-copies note counts a group only when the edit was the one change
   to it, so the debt the group lost is that edit's.
+- *Change island* is reachability by name over the target. Each identifier
+  in a file with new symbols is attributed to the innermost new symbol around
+  it (a method to its new type), else to older code; a file without new
+  symbols contributes its parse result's references. A name used by older
+  code, an entry point or library surface wires that symbol, and wiring
+  spreads along what wired symbols use. What is left, joined by references in
+  groups of two or more, is checked once more against the text of older code
+  (strings and comments included, new symbols and their doc comments blanked)
+  before it is reported, so a use the parse results do not record hides an
+  island rather than leaving one.
 - *Unrelated tuple* is data flow without order: a local depends on everything
   ever assigned to it and on the conditions that guard it, except conditions on
   an error alone. `s.With` and `s.hookOffs()` are different inputs; `s` as a
