@@ -206,7 +206,7 @@ each module (Go package):
 | Component | Raw | Default weight |
 |---|---|---|
 | complexity | Σ max(0, cognitive − H): debt exactly when a callable is a hotspot (cognitive above H = 15) | 1 per point |
-| parameters | Σ max(0, parameters − P), P = 5, the receiver not counted | 2 per parameter |
+| parameters | Σ max(0, parameters − P)² per callable, P = 4, the receiver not counted | 1 per unit (5 parameters owe 1, 6 owe 4, 7 owe 9, 8 owe 16) |
 | length | Σ max(0, lines − L), L = 80 | 1 per 10 lines |
 | duplication | redundant tokens in structural clone groups (each member carries (n−1)/n of its tokens) | 1 per 20 tokens |
 | architecture | configured-rule-violating edges, units inside dependency cycles | 10 per edge, 20 per unit |
@@ -245,14 +245,15 @@ measured and reported, and feed no debt, gate or hotspot.
 **Parameter and length debt** are companions to complexity, so a careless
 split trades one debt for another instead of earning credit: a helper that
 needs many of its caller's locals owes parameter debt, and a long one length
-debt. Extracting a subroutine with a narrow interface (few parameters, one
-purpose) lowers debt; threading locals through a new function lowers it by
-less, and **can still lower it**: a split removes up to the threshold's
-worth of cognitive excess, while only parameters above 5 are charged, at 2
-each. In the invariants fixture, moving a cognitive-23 function's tail into
-an eight-parameter helper lowers debt by 2 (excess −8, parameters +6), where
-the narrow extraction lowers it by 8. Nothing judges intent: the companions
-measure the shape of the result. Bundling the parameters into one struct or
+debt. Every function gets the hotspot threshold free, so a split can save
+up to 15 points of cognitive excess per helper; parameter debt is the
+*square* of the excess over 4 so that a helper needing 8 or more of its
+caller's values (16 or more) always costs more than a split can save, while
+5 or 6 parameters stay cheap (1 and 4). In the invariants fixture, splitting
+a cognitive-23 function's tail (excess 8) through a helper changes debt by
+−8 with 4 parameters, −7 with 5, **−4 with 6** (a split through a
+6-parameter helper still lowers debt somewhat) and +8 with 8. Nothing judges
+intent: the companions measure the shape of the result. Bundling the parameters into one struct or
 object evades the parameter count; a reviewer sees that, this measure does
 not.
 
@@ -261,9 +262,8 @@ each an explicit expectation: renaming, moving, comments and blank lines,
 padding with straight-line code and accepting a judgement item leave debt
 unchanged (padding lowers debt per kLOC, which is why that is not a target);
 consolidating clones and extracting a narrow subroutine from a hotspot lower
-it. Threading many locals through a helper is expected not to lower it, and
-does: that one is a known violation, tested as such so a change to the model
-shows.
+it; threading eight locals through a helper raises it, with 4-, 5- and
+6-parameter splits pinned to show the boundary.
 
 Limits: weights are uncalibrated defaults recorded in every report; only
 languages with adapters are measured (coverage is reported, unsupported is
@@ -879,7 +879,7 @@ findings deterministically and adds the result to the report schema.
   "configVersion": 1,
   "exclude": ["gen/**"],
   "duplication": {"minTokens": 40, "nearThreshold": 0.85, "includeTests": false, "degradeAt": 1, "significantDegradeAt": 3},
-  "complexity": {"hotspotCognitive": 15, "maxParameters": 5, "maxLines": 80, "degradeAt": 3, "significantDegradeAt": 15},
+  "complexity": {"hotspotCognitive": 15, "maxParameters": 4, "maxLines": 80, "degradeAt": 3, "significantDegradeAt": 15},
   "architecture": {"rules": [
     {"name": "store must not depend on presentation", "from": "internal/store/**", "to": "internal/cli/**"},
     {"name": "lib allow-list", "from": "web/src/lib/**", "to": "", "only": ["web/src/shared/**"]}

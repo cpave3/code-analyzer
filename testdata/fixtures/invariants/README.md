@@ -15,8 +15,9 @@ complexity 23 (8 over the threshold of 15) and the clone pair
 | thin-accepted | thin, accepted with `codeeval-ignore judgement/thin-wrapper` | 0 against thin |
 | consolidate | `linesTotal` deleted, its caller uses `itemsTotal` | −2.1 |
 | narrow | shipping extracted to `shippingFor(o, weight, fragile, bulky)` | −8 |
-| careless | everything after the loop moved to `finish`, which takes eight parameters | should be ≥ 0; is −2 (known violation) |
+| careless | everything after the loop moved to `finish`, which takes eight parameters | +8 (excess −8, parameters (8 − 4)² = 16) |
+| split6 | shipping and the total moved to `shippingTotal`, six parameters | −4 (parameters 4) |
+| split5 | the same split, passing the discounted subtotal: `withShipping`, five parameters | −7 (parameters 1) |
 
-`careless` breaks the invariant that threading locals through a helper does
-not lower debt: `finish` sits at the threshold and `Total` falls to 8, so the
-excess of 8 goes, and eight parameters cost only 2 × (8 − 5) = 6.
+In every split the hotspot's excess of 8 goes; the helper's parameter debt,
+(parameters − 4)², decides the result. `narrow` is the 4-parameter case.

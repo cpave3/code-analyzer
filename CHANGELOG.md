@@ -27,10 +27,9 @@ All versions are local proof-of-concept builds; there is no remote or release.
 - **Invariant tests** of the debt model on a new `invariants` fixture: rename,
   move, comments and blank lines, padding and accepting a judgement item
   leave debt unchanged; consolidating clones (−2.1) and extracting a narrow
-  subroutine from a hotspot (−8) lower it. One invariant fails and is tested
-  as a known violation: threading eight locals through a helper lowers debt
-  by 2 (cognitive excess −8, parameter debt +6), because parameter debt
-  charges less than the excess a split removes.
+  subroutine from a hotspot (−8) lower it; threading eight locals through a
+  helper raises it (+8), and splits through 5- and 6-parameter helpers are
+  pinned (−7, −4).
 - **"Do this first"** opens `check` and `analyze` (change mode), and so what
   a blocked agent reads from either hook: one concrete action per item,
   ordered by what it is worth: reuse (*X copies Y at path; call it*), then
@@ -46,9 +45,11 @@ All versions are local proof-of-concept builds; there is no remote or release.
   it could be raised by adding simple code. Debt, its components and debt per
   kLOC remain. The dashboard page, which could not be rebuilt offline, still
   shows a score computed for it alone (see README, "Dashboard").
-- **Parameter and length debt**, companions to complexity: a callable owes 2
-  points per parameter above `complexity.maxParameters` (default 5, the
-  receiver not counted) and 1 point per 10 lines above `complexity.maxLines`
+- **Parameter and length debt**, companions to complexity: a callable owes
+  the square of its parameters above `complexity.maxParameters` (default 4,
+  the receiver not counted: 5 owe 1, 6 owe 4, 7 owe 9, 8 owe 16), so a
+  helper threading 8 or more of its caller's values costs more than the 15
+  points a split can save, and 1 point per 10 lines above `complexity.maxLines`
   (default 80), each a factor of its own (`parameters`, `length`) with
   remediation. A split that threads many locals through a helper trades
   complexity debt for parameter debt; a subroutine with a narrow interface

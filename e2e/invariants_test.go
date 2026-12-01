@@ -55,20 +55,26 @@ func TestDebtInvariantAcceptanceIsReal(t *testing.T) {
 	}
 }
 
-// Known violation, kept visible rather than tuned away: moving Total's tail
-// into finish, which takes eight parameters, should not lower debt, but it
-// does. Total's cognitive excess (8) goes, because finish sits at the
-// threshold (15) and Total falls to 8, while the parameters cost
-// 2 × (8 − 5) = 6. A split removes up to the threshold's worth of excess and
-// only parameters above 5 are charged, so threading locals through a helper
-// is cheaper than the hotspot whenever 2 × (p − 5) is less than the excess
-// removed. If the model changes so that the invariant holds, this test fails:
-// then expect a change of at least 0.
-func TestDebtInvariantThreadingLocalsKnownViolation(t *testing.T) {
-	d := deltaV2(t, repos["invariants"], "", "base", "careless")
-	want := scorev2.Debt{Complexity: -8, Parameters: 6, Total: -2}
-	got := d.Ledger.Debt
-	if !near(got.Complexity, want.Complexity) || !near(got.Parameters, want.Parameters) || !near(got.Total, want.Total) {
-		t.Errorf("threading eight values through finish: debt change %+v, documented violation is %+v", got, want)
+// Splitting the hotspot's tail off through a helper: the cognitive excess
+// (8) goes either way, and the helper's parameter debt, (p − 4)², decides
+// the result. Threading eight locals through costs 16, more than the
+// threshold's worth (15) a split can ever save, so it raises debt; four
+// parameters cost nothing; five and six still lower debt, by less.
+func TestDebtInvariantThreadingLocals(t *testing.T) {
+	for _, c := range []struct {
+		variant, helper string
+		params          float64
+	}{
+		{"careless", "finish, 8 parameters", 16},
+		{"split6", "shippingTotal, 6 parameters", 4},
+		{"split5", "withShipping, 5 parameters", 1},
+		{"narrow", "shippingFor, 4 parameters", 0},
+	} {
+		d := deltaV2(t, repos["invariants"], "", "base", c.variant)
+		want := scorev2.Debt{Complexity: -8, Parameters: c.params, Total: c.params - 8}
+		got := d.Ledger.Debt
+		if !near(got.Complexity, want.Complexity) || !near(got.Parameters, want.Parameters) || !near(got.Total, want.Total) {
+			t.Errorf("%s (%s): debt change %+v, want %+v", c.variant, c.helper, got, want)
+		}
 	}
 }

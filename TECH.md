@@ -171,10 +171,13 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
 - **Companion debt instead of judging intent.** Cognitive complexity gives a
   function no base cost, so extracting code always lowers the caller's
   complexity, and a split below the threshold can look like a fix. Parameter
-  debt (above 5, the receiver not counted) and length debt (above 80 lines)
-  charge the shape of the result, as SonarQube does with its parameter and
-  length rules: a helper that needs many of its caller's locals pays for its
-  wide interface. Bundling parameters into a struct evades the count; that is
+  debt ((parameters − 4)² per callable, the receiver not counted) and length
+  debt (above 80 lines) charge the shape of the result. The square is the
+  point: each helper gets the hotspot threshold (15) free, so a linear
+  charge let a helper threading eight locals cost less than the excess the
+  split removed; at (8 − 4)² = 16 it costs more. As with SonarQube's
+  parameter and length rules, a helper that needs many of its caller's
+  locals pays for its wide interface. Bundling parameters into a struct evades the count; that is
   stated, not detected.
 - **Hotspot excess instead of hotspot counts.** Σ max(0, cognitive − H)
   removes the threshold-edge step of counting hotspots: shrinking a

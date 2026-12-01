@@ -154,7 +154,7 @@ func remediation(f *Factor, t Thresholds) Remediation {
 	case KindParameters:
 		return Remediation{
 			Strategy: "narrow this callable's interface",
-			Target:   fmt.Sprintf("≤ %d parameters (now %d) removes this factor", t.MaxParameters, f.Metrics["params"]),
+			Target:   fmt.Sprintf("≤ %d parameters (now %d) removes this factor; it owes the square of the excess, so each parameter removed saves more than the next", t.MaxParameters, f.Metrics["params"]),
 			Steps: []string{
 				"pass what the callable needs, not everything its caller has: compute values inside it, or split it by responsibility",
 				"if it was extracted from a larger function and needs many of its locals, keep that step inline or move more of the work, with its data, into it",

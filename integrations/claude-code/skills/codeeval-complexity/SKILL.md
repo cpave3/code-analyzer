@@ -80,7 +80,8 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
   debt; a helper that needs many parameters adds parameter debt instead.
   Keep every new helper at or below the threshold.
 - **parameters**: pass less, compute values inside the callable, or keep
-  the step inline. Bundling the parameters into one struct only hides them.
+  the step inline. Parameter debt is the square of the count above 4, so 8
+  parameters owe 16: more than splitting a hotspot can save. Bundling the parameters into one struct only hides them.
 - **length**: delete dead and duplicated code, then extract self-contained
   steps with narrow interfaces.
 - **rule_violation**: check the rule still reflects intent, then route the

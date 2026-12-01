@@ -40,8 +40,8 @@ func callableFactors(c CallableDebt, t Thresholds, w Weights) []Factor {
 			c.Cognitive, c.Cognitive-t.HotspotCognitive, t.HotspotCognitive, c.Nesting, c.Lines)))
 	}
 	if c.ParameterDebt > 0 {
-		out = append(out, f("params", KindParameters, c.ParameterDebt, fmt.Sprintf("%d parameters, %d above the limit of %d (×%g)",
-			c.Params, c.Params-t.MaxParameters, t.MaxParameters, w.ParameterExcess)))
+		out = append(out, f("params", KindParameters, c.ParameterDebt, fmt.Sprintf("%d parameters, %d above the limit of %d: %d² (×%g)",
+			c.Params, c.Params-t.MaxParameters, t.MaxParameters, c.Params-t.MaxParameters, w.ParameterExcess)))
 	}
 	if c.LengthDebt > 0 {
 		out = append(out, f("len", KindLength, c.LengthDebt, fmt.Sprintf("%d lines, %d above the limit of %d (%g per 10 lines)",

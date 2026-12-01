@@ -49,17 +49,17 @@ const (
 
 // Weights convert raw excess into debt points. They are uncalibrated defaults.
 type Weights struct {
-	CognitiveExcess  float64 `json:"cognitiveExcessPoint"`    // debt per cognitive point above the hotspot threshold
-	ParameterExcess  float64 `json:"parameterExcessPoint"`    // debt per parameter above the limit
-	LengthPer10Lines float64 `json:"lengthExcessPer10Lines"`  // debt per 10 lines above the limit
-	TokensPerPoint   float64 `json:"redundantTokensPerPoint"` // redundant clone tokens per debt point
-	RuleViolation    float64 `json:"ruleViolationEdge"`       // debt per configured-rule-violating edge
-	CycleUnit        float64 `json:"cycleUnit"`               // debt per unit inside a dependency cycle
+	CognitiveExcess  float64 `json:"cognitiveExcessPoint"`        // debt per cognitive point above the hotspot threshold
+	ParameterExcess  float64 `json:"parameterExcessSquaredPoint"` // debt per unit of (parameters − limit)², per callable
+	LengthPer10Lines float64 `json:"lengthExcessPer10Lines"`      // debt per 10 lines above the limit
+	TokensPerPoint   float64 `json:"redundantTokensPerPoint"`     // redundant clone tokens per debt point
+	RuleViolation    float64 `json:"ruleViolationEdge"`           // debt per configured-rule-violating edge
+	CycleUnit        float64 `json:"cycleUnit"`                   // debt per unit inside a dependency cycle
 }
 
 // DefaultWeights returns the v2 defaults.
 func DefaultWeights() Weights {
-	return Weights{CognitiveExcess: 1, ParameterExcess: 2, LengthPer10Lines: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20}
+	return Weights{CognitiveExcess: 1, ParameterExcess: 1, LengthPer10Lines: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20}
 }
 
 // Thresholds copied from the configuration.
@@ -80,7 +80,7 @@ type Components struct {
 	DecisionPoints  int     `json:"decisionPoints"`  // measured, not judged
 	Hotspots        int     `json:"hotspots"`        // callables with cognitive complexity above the threshold
 	CognitiveExcess int     `json:"cognitiveExcess"`
-	ParameterExcess int     `json:"parameterExcess"`               // parameters above the limit, summed over callables
+	ParameterExcess int     `json:"parameterExcessSquared"`        // Σ (parameters − limit)² over callables above the limit
 	LengthExcess    int     `json:"lengthExcess"`                  // lines above the limit, summed over callables
 	ClonedCallables int     `json:"clonedCallables"`               // members of structural clone groups (size ≥ 2)
 	ExactRedundant  int     `json:"exactRedundant,omitempty"`      // Σ(group size − 1), exact groups (codebase only)
@@ -326,6 +326,7 @@ func (a *Analysis) callable(u *Unit, s *model.Symbol, language string) {
 		c.Hotspots++
 	}
 	c.CognitiveExcess += cog
+	params *= params // quadratic: a helper that threads many locals costs more than a split saves
 	c.ParameterExcess += params
 	c.LengthExcess += lines
 	cd := CallableDebt{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine,
