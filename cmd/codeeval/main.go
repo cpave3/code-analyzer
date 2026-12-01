@@ -34,6 +34,7 @@ Usage:
   codeeval serve    [PATH] [--last N | --since DATE --until DATE] [--base REV] [--target REV] [--max N] [--addr 127.0.0.1:8765]   (web dashboard of the checkout's history: quality over time, graph per commit, provenance)
   codeeval hook     install|uninstall --tool claude-code [--bin PATH] [--config FILE] [--dry-run]   (add the analyze hooks to the project in the current directory)
   codeeval rules    [--repo PATH] [--rev REV] [--config FILE] [--no-repo-config]   (every named check and its level; defect rules × languages)
+  codeeval vote     [--repo PATH] <check> up|down --reason "text" [--finding REF]   (record whether a check was useful; writes <git common dir>/codeeval/votes.jsonl, read by no check)
   codeeval attribution --repo PATH --base REV --target REV [--group-by model,harness,workflow] [--defects] [--infer-co-authors=false]   (step deltas by commit provenance)
   codeeval languages
   codeeval analyzers
@@ -97,6 +98,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return hookCmd(args[1:], stdout, stderr)
 	case "serve":
 		return serveCmd(args[1:], stdout, stderr)
+	case "vote":
+		return voteCmd(args[1:], stdout, stderr)
 	case "attribution":
 		return attributionCmd(args[1:], stdout, stderr)
 	case "languages":

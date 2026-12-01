@@ -426,6 +426,16 @@ type CommitMessage struct {
 	Note    string // note text from the requested notes ref, if any
 }
 
+// CommonDir is the repository's common git directory (shared by all its
+// worktrees), as an absolute path.
+func (r *Repo) CommonDir() (string, error) {
+	out, err := r.run("rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // HasRef reports whether a fully qualified ref exists.
 func (r *Repo) HasRef(ref string) bool {
 	_, err := r.run("rev-parse", "--verify", "-q", "--end-of-options", ref)

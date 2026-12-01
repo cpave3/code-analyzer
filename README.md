@@ -27,6 +27,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
 | `codeeval hook install --tool legato` | Give the quick check to every agent Legato starts, as a [Legato managed hook](#legato-managed-hook) (`uninstall` removes it) | – |
 | `codeeval rules` | Every named check (defect rules, `judgement/*`, `debt/*`) with its default and effective level and what set it, then the defect rules and which languages implement each ([Configuring rules](#configuring-rules)) | – |
+| `codeeval vote <check> up\|down --reason "..."` | Record whether a check was useful, for the owner to read ([Votes](#votes-was-a-check-useful)). Writes `codeeval/votes.jsonl` in the common git directory; changes no check | – |
 | `codeeval attribution --base A --target B --group-by model,harness,workflow [--defects]` | Per-step v2 debt deltas (and defects) grouped by commit provenance: which model, harness and workflow made each change | v2 (+ `rules/v1`) |
 | `codeeval languages` / `analyzers` / `version` | Adapters and their limits, analyzers, version | – |
 
@@ -168,6 +169,13 @@ scripts or hooks. It also:
 
 The e2e tests fingerprint refs, status, stash, worktrees and every file
 (content and mtime) before and after each run.
+
+These guarantees are about evaluating. Two commands write, and say where:
+`hook install` (the hooks, in `.claude/` or Legato's folder) and `vote`,
+which appends to `codeeval/votes.jsonl` in the repository's common git
+directory (`git rev-parse --git-common-dir`, inside `.git`, never tracked).
+Nothing `vote` writes is read by any check: votes feed a tally a person
+reads ([Votes](#votes-was-a-check-useful)).
 
 ## What it measures
 
@@ -799,6 +807,40 @@ the stop that makes it. A repository without a default branch the hooks
 recognise reads the file from the session's start, so a relaxation
 committed during a session applies to the next session. `codeeval` run by
 hand with `--base` uses the base's file unless given `--config-rev`.
+
+## Votes: was a check useful?
+
+```bash
+codeeval vote [--repo PATH] <check> up|down --reason "text" [--finding REF]
+```
+
+An agent (or a person) records whether a check helped: `up` when it found
+something worth fixing, `down` when it was noise. A vote **changes nothing
+by itself**: no check reads votes. They feed a tally the repository's owner
+reads, who may then change a level in `.codeeval.json`.
+
+- **`<check>`** is a check's name as `codeeval rules` lists it
+  (`lost-errors/log-and-continue`, `judgement/thin-wrapper`,
+  `debt/complexity`); a category is refused, and an unknown name is an
+  error naming the nearest ones, as in the configuration.
+- **`--reason`** is required; at most 500 bytes are kept. **`--finding`**
+  is free text saying what the vote is about: a judgement item id
+  (`j-1a2b3c4d`) or `file:line` (at most 200 bytes).
+- **Where:** one JSON line appended to `codeeval/votes.jsonl` in the
+  common git directory, so every worktree of a clone shares one tally with
+  nothing to sync. The line is written in one append, so concurrent votes
+  never interleave:
+
+  ```json
+  {"v":1,"check":"judgement/thin-wrapper","vote":"down","reason":"a named constructor","finding":"j-1a2b3c4d","commit":"<HEAD>","time":"2026-12-01T10:00:00Z","session":"<id>","model":"claude-opus-5-5","harness":"claude-code"}
+  ```
+
+  `session` is `CLAUDE_CODE_SESSION_ID`, else `LEGATO_EXECUTION_ID`, else
+  empty; `model` and `harness` are `AGENT_MODEL` and `AGENT_HARNESS`, as for
+  [provenance notes](#attribution-by-model-harness-and-workflow). No file
+  content is stored, only what the voter typed.
+- **Separate clones** keep separate tallies: syncing them is out of scope.
+  Git notes on a dedicated ref, as provenance uses, would be the way.
 
 ## Near-miss and fragment duplication (`clones/v1`, unscored)
 

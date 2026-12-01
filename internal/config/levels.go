@@ -229,6 +229,25 @@ func (c *Config) Validate(checks []Check) error {
 	return nil
 }
 
+// KnownCheck checks that name is one of checks, not a category: an unknown
+// name is an error naming the nearest known ones, as in Validate.
+func KnownCheck(name string, checks []Check) error {
+	var names, in []string
+	for _, ch := range checks {
+		if ch.Name == name {
+			return nil
+		}
+		names = append(names, ch.Name)
+		if Category(ch.Name) == name {
+			in = append(in, `"`+ch.Name+`"`)
+		}
+	}
+	if len(in) > 0 {
+		return fmt.Errorf("%q is a category; name one of its checks: %s", name, strings.Join(in, ", "))
+	}
+	return fmt.Errorf("unknown check %q; nearest: %s (`codeeval rules` lists them all)", name, strings.Join(nearest(name, names, 3), ", "))
+}
+
 // Resolved is a check's default and effective level, and what set it.
 type Resolved struct {
 	Name      string

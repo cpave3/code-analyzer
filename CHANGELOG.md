@@ -4,6 +4,15 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`codeeval vote <check> up|down --reason "..." [--finding REF]`.** Agents
+  and people record whether a check was useful. One JSON line per vote
+  (check, vote, reason, finding, HEAD, UTC time, session, model, harness)
+  is appended in a single write to `codeeval/votes.jsonl` in the common git
+  directory, shared by every worktree. The name is checked as configuration
+  names are (nearest names suggested; categories refused), the reason is
+  required and bounded. A writing command, like `hook install`; no check
+  reads what it writes.
+
 - **The hooks read `.codeeval.json` from the default branch, and block on
   an invalid one.** `--config-rev REV` (every command that reads the
   repository's file) reads it from `REV` instead of the evaluated revision;

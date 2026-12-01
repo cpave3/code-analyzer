@@ -1,0 +1,155 @@
+// Package tally records what people and agents make of CodeEval's checks,
+// for a person to read: votes (was a check useful?) and, per hook run, the
+// items a check raised, from which what became of them is worked out.
+//
+// Both are JSON lines files in <common git dir>/codeeval/, shared by every
+// worktree of a clone. They are written by `codeeval vote` and `analyze
+// --tally`, read by `codeeval votes` and the dashboard, and read by no
+// check: nothing in them changes what CodeEval reports or fails.
+package tally
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/cameron/code-evaluator/internal/gitsrc"
+)
+
+// Files, in Folder under the common git directory.
+const (
+	Folder     = "codeeval"
+	VotesFile  = "votes.jsonl"
+	RaisedFile = "raised.jsonl"
+)
+
+// Record version, the "v" of every line.
+const Version = 1
+
+// Bounds on free text, in bytes (cut at a character boundary).
+const (
+	MaxReason  = 500
+	MaxFinding = 200
+	MaxSession = 200
+)
+
+// Vote values.
+const (
+	Up   = "up"
+	Down = "down"
+)
+
+// Vote is one opinion of a check.
+type Vote struct {
+	V       int    `json:"v"`
+	Check   string `json:"check"`
+	Vote    string `json:"vote"` // up | down
+	Reason  string `json:"reason"`
+	Finding string `json:"finding"` // free text: a judgement item id, file:line
+	Commit  string `json:"commit"`  // HEAD when the vote was cast ("" without commits)
+	Time    string `json:"time"`    // RFC 3339, UTC
+	Session string `json:"session"` // CLAUDE_CODE_SESSION_ID, else LEGATO_EXECUTION_ID
+	Model   string `json:"model"`   // AGENT_MODEL
+	Harness string `json:"harness"` // AGENT_HARNESS
+}
+
+// Dir is the tally folder of the repository at path: <common git
+// dir>/codeeval. It is not created.
+func Dir(path string) (string, error) {
+	repo, err := gitsrc.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer repo.Close()
+	common, err := repo.CommonDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(common, Folder), nil
+}
+
+// Cut shortens s to at most n bytes, at a character boundary.
+func Cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// Clean bounds a vote's free text.
+func (v Vote) Clean() Vote {
+	v.V = Version
+	v.Reason = Cut(strings.TrimSpace(v.Reason), MaxReason)
+	v.Finding = Cut(strings.TrimSpace(v.Finding), MaxFinding)
+	v.Session = Cut(v.Session, MaxSession)
+	return v
+}
+
+// appendLine adds one JSON line to dir/name in a single write to a file
+// opened for appending, so lines from concurrent writers never interleave.
+func appendLine(dir, name string, rec any) error {
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(line, '\n'))
+	return errors.Join(err, f.Close())
+}
+
+// AppendVote records a vote.
+func AppendVote(dir string, v Vote) error { return appendLine(dir, VotesFile, v.Clean()) }
+
+// readLines decodes each line of dir/name with keep, which reports whether
+// the line is a valid record. A missing file is empty; lines that are not
+// valid are counted and skipped, so one bad write does not hide the rest.
+func readLines(dir, name string, keep func([]byte) bool) (skipped int, err error) {
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(nil, len(data)+1)
+	for sc.Scan() {
+		if line := bytes.TrimSpace(sc.Bytes()); len(line) > 0 && !keep(line) {
+			skipped++
+		}
+	}
+	return skipped, sc.Err()
+}
+
+// ReadVotes reads the votes in dir, in the order they were cast.
+func ReadVotes(dir string) ([]Vote, int, error) {
+	var out []Vote
+	skipped, err := readLines(dir, VotesFile, func(line []byte) bool {
+		var v Vote
+		if json.Unmarshal(line, &v) != nil || v.Check == "" || v.Vote != Up && v.Vote != Down {
+			return false
+		}
+		out = append(out, v)
+		return true
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s: %w", VotesFile, err)
+	}
+	return out, skipped, nil
+}

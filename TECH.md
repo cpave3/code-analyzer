@@ -197,6 +197,14 @@ the grammar what a node is, so a language is supported once it has a grammar.
   is that a broken file on the default branch blocks every agent until a
   person fixes it, which is the point. What this cannot stop is stated in
   the README: once on the default branch, a relaxation applies.
+- **Votes are kept beside the repository, and read by no check.** A vote
+  is an opinion; letting it change a level would let an agent vote a check
+  off. So `vote` appends to `<common git dir>/codeeval/votes.jsonl` (shared
+  by worktrees, never tracked, one `O_APPEND` write per line so concurrent
+  writers do not interleave) and only `votes` reads it, for a person who may
+  edit `.codeeval.json`. Separate clones do not share votes; git notes on a
+  dedicated ref would carry them, as they carry provenance, and are left
+  for when that is needed.
 - **Levels are applied after checking, not inside rules.** A defect rule
   set to another level gives that level to every finding of the rule once
   the run is done, so findings cached per file content stay valid under any

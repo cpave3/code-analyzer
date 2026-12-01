@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -207,5 +208,19 @@ func TestExplicitDefaultIsHashed(t *testing.T) {
 	cat, _ := Build(layer(file("c.json"), `{"rules": {"dead-code": "gate"}}`))
 	if under.Hash() == cat.Hash() {
 		t.Error("a name set explicitly under a category setting hashes as the category alone")
+	}
+}
+
+func TestKnownCheck(t *testing.T) {
+	for name, want := range map[string]string{
+		"dead-code/unused-import":  "",
+		"judgement/thin-wrapper":   "",
+		"dead-code/unused-imports": `unknown check "dead-code/unused-imports"; nearest: "dead-code/unused-import", "dead-code/unused-export"`,
+		"dead-code":                `"dead-code" is a category; name one of its checks: "dead-code/unused-import", "dead-code/unused-export"`,
+	} {
+		err := KnownCheck(name, testChecks)
+		if got := fmt.Sprint(err); want == "" && err != nil || want != "" && !strings.HasPrefix(got, want) {
+			t.Errorf("%s: %v, want %q", name, err, want)
+		}
 	}
 }
