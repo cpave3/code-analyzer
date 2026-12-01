@@ -51,14 +51,7 @@ func Named(n *sitter.Node) []*sitter.Node {
 }
 
 // HasComment reports whether a node directly contains a comment.
-func HasComment(n *sitter.Node) bool {
-	for i := uint(0); i < n.NamedChildCount(); i++ {
-		if n.NamedChild(i).Kind() == "comment" {
-			return true
-		}
-	}
-	return false
-}
+func HasComment(n *sitter.Node) bool { return HasChild(n, "comment") }
 
 // MemberCall reads a call of a member, obj.name(...): n is of kind call and
 // its function of kind member, with the object and name in those fields.

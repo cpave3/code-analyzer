@@ -47,7 +47,7 @@ func zeroValue(n *sitter.Node) bool {
 }
 
 // nilReturn reports `return nil` or `return <zero values>, nil`.
-func nilReturn(f *rules.File, s *sitter.Node) bool {
+func nilReturn(s *sitter.Node) bool {
 	if s.Kind() != "return_statement" {
 		return false
 	}
@@ -107,7 +107,7 @@ func branchVerdict(f *rules.File, n *sitter.Node, stmts []*sitter.Node) string {
 		return ""
 	case logs == len(stmts) && rules.Followed(n):
 		return "execution continues"
-	case logs == len(stmts)-1 && nilReturn(f, stmts[logs]):
+	case logs == len(stmts)-1 && nilReturn(stmts[logs]):
 		if fn := rules.Ancestor(n, "function_declaration", "method_declaration", "func_literal"); fn != nil && returnsError(f, fn) {
 			return "the function returns a nil error"
 		}
