@@ -162,3 +162,26 @@ func TestLegatoStopBlocksOnAnInvalidRepoConfig(t *testing.T) {
 		}
 	}
 }
+
+// Without a default branch or a seed, the Legato hook's base is HEAD at
+// each stop, so it reads .codeeval.json from the base of its first stop
+// (config-base): a relaxation the agent commits later in the execution
+// does not apply to it.
+func TestLegatoStopPinsTheConfigWithoutSeedOrDefaultBranch(t *testing.T) {
+	a := newLegatoAgent(t)
+	a.git("checkout", "-q", "-b", "feature")
+	a.git("branch", "-q", "-D", "main")
+	a.git("update-ref", "-d", "refs/remotes/origin/main")
+	if err := os.Remove(a.seed); err != nil {
+		t.Fatal(err)
+	}
+	a.want(a.stop(false), 0, "first stop, nothing changed")
+	a.write(".codeeval.json", `{"configVersion": 1, "rules": {"lost-errors/empty-handler": "off"}}`)
+	a.commit("relax")
+	a.write("h.go", "package m\n\nfunc F(err error) {\n\tif err != nil {\n\t}\n}\n")
+	r := a.stop(false)
+	a.want(r, 2, "an empty handler after a committed relaxation")
+	if !strings.Contains(r.stderr, "lost-errors/empty-handler") {
+		t.Errorf("stderr:\n%s", r.stderr)
+	}
+}

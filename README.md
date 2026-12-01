@@ -520,7 +520,8 @@ Both keep the fingerprint rule (the same failure never blocks twice) and
 Both read the repository's `.codeeval.json` (`--config-rev`) from the
 merge-base with the default branch; without a default branch, from the
 session's start (Claude Code: `session-base`, else `HEAD` at the session's
-first stop) or the seed (Legato). Never from a base that moves with the
+first stop) or the seed (Legato; without a seed, the base at the
+execution's first stop, kept in its state folder). Never from a base that moves with the
 agent's own commits, so an edit of the file takes effect only once it is on
 the default branch. `CODEEVAL_CONFIG` is laid over it. When the file there
 is not valid, both block every stop, outside the block budget, until it is

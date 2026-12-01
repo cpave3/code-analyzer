@@ -21,7 +21,8 @@
 #
 # Configuration: the repository's .codeeval.json is read (--config-rev) from
 # the merge-base with the default branch, else from the seed's head, else
-# from the base: an edit of the file takes effect only once it is on the
+# from the base at the execution's first stop (config-base in the state
+# folder): an edit of the file takes effect only once it is on the
 # default branch. When the file there is not valid (analyze exits 4), every
 # stop blocks with one line that names it, its commit and the error, rather
 # than being let through as "could not check".
@@ -123,13 +124,18 @@ else
   base=$(git rev-parse HEAD) why="HEAD"
 fi
 
-# The configuration's revision: the merge-base, else the seed, else the base.
+# The configuration's revision: the merge-base, else the seed, else the base
+# at the execution's first stop (config-base), never a later one: without a
+# seed or a default branch the base is HEAD, which moves with the agent.
 if [ -n "$fork" ]; then
   cfgrev=$fork cfgwhy="merge-base with $from"
 elif [ -n "$seed" ]; then
   cfgrev=$seed cfgwhy="seed"
+elif ! cfgrev=$(commit "$(cat "$state/config-base" 2>/dev/null)"); then
+  cfgrev=$base cfgwhy="first stop"
+  echo "$cfgrev" > "$state/config-base"
 else
-  cfgrev=$base cfgwhy="base"
+  cfgwhy="first stop"
 fi
 
 # --tally records what this run raised, for codeeval votes (no check reads it).

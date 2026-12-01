@@ -92,6 +92,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
   `--config` file stays exit 1), and both hooks block every stop on it,
   outside the block budget, with one line naming the file, its commit and
   the error: committing a broken file no longer switches the hooks off.
+  - Fix: the Legato hook, without a default branch or a seed, read the
+    file at each stop's base, which is then `HEAD`: a relaxation committed
+    during the execution applied from the next stop. It now reads it at
+    the first stop's base, kept as `config-base` in its state folder.
 
 - **Named checks with levels, and a configuration file in the repository.**
   Every check that produces a finding, a question or debt has a name:
