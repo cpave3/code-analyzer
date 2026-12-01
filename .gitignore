@@ -4,3 +4,4 @@
 /.pnpm-store/
 /internal/dashboard/web/node_modules/
 /internal/dashboard/web/*.tsbuildinfo
+/.claude/worktrees/
