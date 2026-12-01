@@ -39,6 +39,9 @@ All versions are local proof-of-concept builds; there is no remote or release.
     other give: a rule one file disables and another gates by name no
     longer hashes the same as the reverse. A single file, and any layers
     whose levels the merged fields already say, hash as before.
+  - Fix: `null` for `rules`, `defects.disable` or `judgement.disable` is
+    refused. It cleared the merged field but left a lower file's levels in
+    force, so `rules`, `defects` and the hash disagreed.
 
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never

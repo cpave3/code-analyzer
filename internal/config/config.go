@@ -235,6 +235,9 @@ func decode(data []byte, c *Config) error {
 	if err := dec.Decode(&rest); err != io.EOF {
 		return fmt.Errorf("more than one JSON value, or content after it")
 	}
+	if err := nullLevels(data); err != nil {
+		return err
+	}
 	if c.ConfigVersion != Version {
 		return fmt.Errorf("configVersion %d unsupported (want %d)", c.ConfigVersion, Version)
 	}
@@ -252,6 +255,26 @@ func decode(data []byte, c *Config) error {
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {
 		if _, err := compile(g); err != nil {
 			return fmt.Errorf("bad glob %q: %w", g, err)
+		}
+	}
+	return nil
+}
+
+// nullLevels refuses null for the settings that carry levels: decoding
+// null clears the merged field, but would leave the levels the files below
+// set in force, so the fields, the levels and the hash would disagree.
+func nullLevels(data []byte) error {
+	var probe struct {
+		Rules     json.RawMessage                   `json:"rules"`
+		Defects   struct{ Disable json.RawMessage } `json:"defects"`
+		Judgement struct{ Disable json.RawMessage } `json:"judgement"`
+	}
+	if json.Unmarshal(data, &probe) != nil {
+		return nil // the strict decode has reported it
+	}
+	for name, v := range map[string]json.RawMessage{"rules": probe.Rules, "defects.disable": probe.Defects.Disable, "judgement.disable": probe.Judgement.Disable} {
+		if string(v) == "null" {
+			return fmt.Errorf("%s is null: give a value, or leave it out", name)
 		}
 	}
 	return nil

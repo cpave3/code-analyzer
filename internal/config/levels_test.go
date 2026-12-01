@@ -80,6 +80,9 @@ func TestLevelsAreChecked(t *testing.T) {
 		`{"rules": {"lost-errors/empty-handler": "gate"}}}`:                           "content after it",
 		`{"configVersion": 1}]`:                                                       "content after it",
 		`{"configVersion": 1} x`:                                                      "content after it",
+		`{"defects": {"disable": null}}`:                                              "defects.disable is null",
+		`{"judgement": {"disable": null}}`:                                            "judgement.disable is null",
+		`{"rules": null}`:                                                             "rules is null",
 		`{"configVersion": 1, "rules": {"x": "off"},}`:                                "invalid character",
 	} {
 		_, err := Build(layer(repo, body))
@@ -179,5 +182,14 @@ func TestHashCoversLayeredLevels(t *testing.T) {
 	two, _ := Build(layer(repo, `{"rules": {"dead-code": "off"}}`), layer(file("c.json"), gate))
 	if one.Hash() != two.Hash() {
 		t.Errorf("same levels, same fields: %s != %s", one.Hash(), two.Hash())
+	}
+}
+
+// A null disable list over a file that disables a rule is refused, rather
+// than clearing the merged field while the rule stays off.
+func TestNullOverALowerLevelIsRefused(t *testing.T) {
+	_, err := Build(layer(repo, `{"defects": {"disable": ["lost-errors/empty-handler"]}}`), layer(file("c.json"), `{"defects": {"disable": null}}`))
+	if err == nil || !strings.HasPrefix(err.Error(), "config c.json: defects.disable is null") {
+		t.Errorf("err %v", err)
 	}
 }
