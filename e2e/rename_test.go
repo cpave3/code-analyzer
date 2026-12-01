@@ -38,8 +38,8 @@ func TestCheckFollowsRenamedCallables(t *testing.T) {
 				cc = &c.Factors[i]
 			}
 		}
-		if cc == nil || cc.Location.Symbol != tc.name || cc.DebtDelta != 1 || cc.Metrics["baseCyclomatic"] != 15 {
-			t.Errorf("%s: want %s worsened by 1 point from cyclomatic 15, got %s", tc.target, tc.name, ids(c.Factors))
+		if cc == nil || cc.Location.Symbol != tc.name || cc.DebtDelta != 1 || cc.Metrics["baseCognitive"] != 25 {
+			t.Errorf("%s: want %s worsened by 1 point from cognitive 25, got %s", tc.target, tc.name, ids(c.Factors))
 		}
 		if len(c.Improved) != 0 {
 			t.Errorf("%s: the old callable's debt moved, it was not removed: %s", tc.target, ids(c.Improved))
@@ -54,7 +54,7 @@ func TestCheckFollowsRenamedCallables(t *testing.T) {
 	if len(c.Factors) != 0 || code != 0 {
 		t.Errorf("split: nothing introduced or worsened, got %s (exit %d)", ids(c.Factors), code)
 	}
-	if got := ids(c.Improved); !strings.Contains(got, "removed cc:delivery/delivery.go:Service.VerifyPaneCommand") {
+	if got := ids(c.Improved); !strings.Contains(got, "removed cog:delivery/delivery.go:Service.VerifyPaneCommand") {
 		t.Errorf("split: want the old hotspot reported as removed, got %s", got)
 	}
 }

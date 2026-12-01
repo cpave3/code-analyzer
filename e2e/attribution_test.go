@@ -30,8 +30,13 @@ const complexParse = `package p
 func Parse(s string) int {
 	n := 0
 	for _, r := range s {
-		if r == 'a' { n++ } else if r == 'b' { n += 2 } else if r == 'c' { n += 3 } else if r == 'd' { n += 4 }
-		if r == 'e' || r == 'f' || r == 'g' || r == 'h' || r == 'i' { n-- }
+		if r != ' ' {
+			if r == 'a' { n++ } else if r == 'b' { n += 2 } else if r == 'c' { n += 3 } else if r == 'd' { n += 4 }
+			if r == 'e' || r == 'f' || r == 'g' || r == 'h' || r == 'i' { n-- }
+			if n > 100 {
+				if r == 'z' { n = 0 }
+			}
+		}
 	}
 	return n
 }

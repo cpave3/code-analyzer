@@ -42,7 +42,7 @@ type Step struct {
 	Commits   []provenance.Record `json:"commits"` // commits the step brings in (a merge: the merged branch too)
 	Size      scorev2.ChangeSize  `json:"size"`
 	DebtDelta scorev2.Debt        `json:"debtDelta"`
-	Decisions int                 `json:"decisionPointsDelta"`
+	Cognitive int                 `json:"cognitiveDelta"`
 	Defects   *Defects            `json:"defects,omitempty"`
 }
 
@@ -54,7 +54,7 @@ type Group struct {
 	ChangedLines int          `json:"changedSupportedSourceLines"`
 	DebtDelta    scorev2.Debt `json:"debtDelta"`
 	DebtPerKLOC  *float64     `json:"debtDeltaPerChangedKLOC"`
-	Decisions    int          `json:"decisionPointsDelta"`
+	Cognitive    int          `json:"cognitiveDelta"`
 	Defects      *Defects     `json:"defects,omitempty"`
 	GatePerKLOC  *float64     `json:"introducedGatePerChangedKLOC,omitempty"`
 	StepsDebtUp  int          `json:"stepsWithDebtIncrease"`
@@ -82,10 +82,7 @@ type Report struct {
 
 func r2(v float64) float64 { return math.Round(v*100) / 100 }
 
-func addDebt(a, b scorev2.Debt) scorev2.Debt {
-	return scorev2.Debt{Complexity: a.Complexity + b.Complexity, Nesting: a.Nesting + b.Nesting, Duplication: a.Duplication + b.Duplication,
-		Architecture: a.Architecture + b.Architecture, Total: a.Total + b.Total}
-}
+func addDebt(a, b scorev2.Debt) scorev2.Debt { return a.Add(b) }
 
 // GroupKey is the key of a step: its commits' shared key, or Mixed. Merge
 // commits without provenance are bookkeeping and do not take part, unless
@@ -125,7 +122,7 @@ func (r *Report) Finish() {
 		g.Commits += len(s.Commits)
 		g.ChangedLines += s.Size.ChangedSupportedLines
 		g.DebtDelta = addDebt(g.DebtDelta, s.DebtDelta)
-		g.Decisions += s.Decisions
+		g.Cognitive += s.Cognitive
 		switch {
 		case s.DebtDelta.Total > 0.005:
 			g.StepsDebtUp++
@@ -148,8 +145,7 @@ func (r *Report) Finish() {
 	}
 	r.NetDebt = r2(r.NetDebt)
 	for _, g := range byKey {
-		g.DebtDelta = scorev2.Debt{Complexity: r2(g.DebtDelta.Complexity), Nesting: r2(g.DebtDelta.Nesting), Duplication: r2(g.DebtDelta.Duplication),
-			Architecture: r2(g.DebtDelta.Architecture), Total: r2(g.DebtDelta.Total)}
+		g.DebtDelta = g.DebtDelta.Rounded()
 		if g.ChangedLines > 0 {
 			v := r2(g.DebtDelta.Total * 1000 / float64(g.ChangedLines))
 			g.DebtPerKLOC = &v
@@ -190,7 +186,7 @@ func WriteMarkdown(w io.Writer, r *Report) {
 	sort.Strings(src)
 	fmt.Fprintf(w, "%d steps, net debt Δ %+.2f. Commit provenance sources: %s.\n\n", len(r.Steps), r.NetDebt, strings.Join(src, ", "))
 	defects := len(r.Groups) > 0 && r.Groups[0].Defects != nil
-	head := "| Group | Steps | Commits | Changed lines | Debt Δ | Debt Δ / changed kLOC | Steps debt ↑/↓ | Decision points Δ |"
+	head := "| Group | Steps | Commits | Changed lines | Debt Δ | Debt Δ / changed kLOC | Steps debt ↑/↓ | Cognitive Δ |"
 	sep := "|---|---|---|---|---|---|---|---|"
 	if defects {
 		head += " Gate defects introduced | Advisory introduced | Resolved | Gate / changed kLOC |"
@@ -203,7 +199,7 @@ func WriteMarkdown(w io.Writer, r *Report) {
 		if g.DebtPerKLOC != nil {
 			per = fmt.Sprintf("%+.2f", *g.DebtPerKLOC)
 		}
-		fmt.Fprintf(w, "| %s | %d | %d | %d | %+.2f | %s | %d/%d | %+d |", g.Key, g.Steps, g.Commits, g.ChangedLines, g.DebtDelta.Total, per, g.StepsDebtUp, g.StepsDebtDn, g.Decisions)
+		fmt.Fprintf(w, "| %s | %d | %d | %d | %+.2f | %s | %d/%d | %+d |", g.Key, g.Steps, g.Commits, g.ChangedLines, g.DebtDelta.Total, per, g.StepsDebtUp, g.StepsDebtDn, g.Cognitive)
 		if defects && g.Defects != nil {
 			gp := "–"
 			if g.GatePerKLOC != nil {

@@ -140,7 +140,7 @@ func (at *attributer) step(index int, p [2]string) (attribution.Step, error) {
 		return attribution.Step{}, err
 	}
 	step := attribution.Step{Index: index, Parent: p[0], Commit: p[1], Subject: st.Subject, Size: st.Size, DebtDelta: st.Ledger.Debt,
-		Decisions: st.Ledger.Components.DecisionPoints}
+		Cognitive: st.Ledger.Components.CognitiveTotal}
 	for _, s := range shas {
 		rec, ok := at.records[s]
 		if !ok {

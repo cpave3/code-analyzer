@@ -120,7 +120,7 @@ func (s *Server) measure(sha string) (m Metrics) {
 	}
 	a := scorev2.Analyze(snap, s.cfg, scorev2.DefaultWeights())
 	c := a.Codebase.Components
-	m.Debt, m.DebtPerKLOC, m.Score = a.Codebase.Debt, a.Codebase.DebtPerKLOC, a.Codebase.Score
+	m.Debt, m.DebtPerKLOC, m.Score = toLegacy(a.Codebase.Debt), a.Codebase.DebtPerKLOC, legacyScore(a.Codebase.Debt.Total, c.SourceLines)
 	m.Lines, m.Files, m.Callables, m.Hotspots, m.Decisions = c.SourceLines, c.SourceFiles, c.Callables, c.Hotspots, c.DecisionPoints
 	m.Cloned, m.Violations, m.CycleUnits = c.ClonedCallables, c.RuleViolations, c.CycleUnits
 	return m

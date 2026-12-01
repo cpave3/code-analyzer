@@ -108,8 +108,8 @@ checked too:
   default `gate`) or a debt rise (`CODEEVAL_DEBT_FAIL_ON`, default
   `net-debt`) of more than `CODEEVAL_DEBT_BUDGET` points (default 10).
   scoring/v2 is uncalibrated and a safety check always adds branches, so a
-  change may add a little debt; one new hotspot at cyclomatic 19 is 10
-  points, a helper at exactly the threshold is 1.
+  change may add a little debt; one new hotspot at cognitive complexity 25
+  is 10 points, a helper at 16 is 1.
 - **Renames:** a callable that is renamed, or whose body moves to a new name
   (the old name left as a wrapper, say), keeps its debt: only what the
   change added to it is reported, as *worsened*, not *introduced*.
@@ -122,12 +122,12 @@ checked too:
   (`CODEEVAL_HOOK_WHEN_APPROVED=block` keeps blocking; `CODEEVAL_GH` names
   the gh binary). It needs gh signed in; without it the hook blocks as
   before.
-- **Thresholds:** a callable is a hotspot at cyclomatic 10 (each `case` is a
-  path, as McCabe counts it) or nesting 4. A repository that finds that too
-  tight sets `complexity.hotspotCyclomatic` in a codeeval config and installs
-  with `--config` (or sets `CODEEVAL_CONFIG`). The config file needs only the
-  keys it changes:
-  `{"configVersion": 1, "complexity": {"hotspotCyclomatic": 15}}`.
+- **Thresholds:** a callable is a hotspot above cognitive complexity 15
+  (a flat switch counts 1, each nested branch counts its depth). A
+  repository that finds that too tight sets `complexity.hotspotCognitive` in
+  a codeeval config and installs with `--config` (or sets
+  `CODEEVAL_CONFIG`). The config file needs only the keys it changes:
+  `{"configVersion": 1, "complexity": {"hotspotCognitive": 20}}`.
 - **Code that requires judgement:** a stop that passes hands each new item
   ([what they are](../../README.md#requires-judgement)) to Claude once, as
   `additionalContext` (exit 0, no decision), and asks it to keep it with a

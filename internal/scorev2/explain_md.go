@@ -73,8 +73,9 @@ func WriteExplainMarkdown(w io.Writer, r *ExplainReport, detailed int) {
 	writeCoverage(w, r.Coverage)
 	t := r.Totals
 	fmt.Fprintf(w, "**Scope:** %d source files, %d lines, %d callables (%d hotspots) in %d module(s).\n\n", t.SourceFiles, t.SourceLines, t.Callables, t.Hotspots, len(t.Modules))
-	fmt.Fprint(w, "| Debt | complexity | nesting | duplication | architecture | Debt/kLOC | Score |\n|---:|---:|---:|---:|---:|---:|---:|\n")
-	fmt.Fprintf(w, "| **%s** | %s | %s | %s | %s | %s | %s |\n\n", f2(t.Debt.Total), f2(t.Debt.Complexity), f2(t.Debt.Nesting), f2(t.Debt.Duplication), f2(t.Debt.Architecture), opt(t.DebtPerKLOC), opt(t.Score))
+	heads, align := partHeads("")
+	fmt.Fprintf(w, "| Debt |%s Debt/kLOC | Score |\n|---:|%s---:|---:|\n", heads, align)
+	fmt.Fprintf(w, "| **%s** |%s %s | %s |\n\n", f2(t.Debt.Total), partCells(t.Debt, f2), opt(t.DebtPerKLOC), opt(t.Score))
 	n := len(r.Factors)
 	if c := r.Concentration; c.Factors > 0 {
 		fmt.Fprintf(w, "**Concentration:** %d factor(s) in scope; the largest %d carry 50%% of the debt and the largest %d carry 80%%.\n\n", c.Factors, c.For50Pct, c.For80Pct)
@@ -126,9 +127,9 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	if r.Diverged != nil {
 		fmt.Fprintf(w, "- **Diverged copies:** %s\n", r.Diverged.Note)
 	}
-	fmt.Fprintf(w, "- **Repository debt:** %+.2f (complexity %+.2f, nesting %+.2f, duplication %+.2f, architecture %+.2f)\n", l.Debt.Total, l.Debt.Complexity, l.Debt.Nesting, l.Debt.Duplication, l.Debt.Architecture)
-	fmt.Fprintf(w, "- **Changed callables:** decision points %+d, function base points %+d; modified pre-existing %d (decisions %d → %d), added %d\n\n",
-		c.NetDecisionPoints, c.NetBasePoints, c.Modified, c.ModifiedDecisions[0], c.ModifiedDecisions[1], c.Added)
+	fmt.Fprintf(w, "- **Repository debt:** %+.2f (%s)\n", l.Debt.Total, l.Debt.PartsText(true))
+	fmt.Fprintf(w, "- **Changed callables:** cognitive %+d; modified pre-existing %d (cognitive %d → %d), added %d\n\n",
+		c.NetCognitive, c.Modified, c.ModifiedCognitive[0], c.ModifiedCognitive[1], c.Added)
 	fmt.Fprint(w, "| Gate | Result |\n|---|---|\n")
 	for _, g := range r.Gates {
 		res := "pass"

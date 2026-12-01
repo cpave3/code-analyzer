@@ -289,15 +289,15 @@ func TestExtractionVersusNesting(t *testing.T) {
 	if s := score(t, bad, "complexity"); s != -1 {
 		t.Errorf("bad complexity %d, want -1: %s", s, b.ScoreRule)
 	}
-	mb, mg := measurement(t, b, "cyclomatic_sum", "modified_callables"), measurement(t, g, "cyclomatic_sum", "modified_callables")
-	if *mb.Before != 4 || *mb.After != 10 || *mg.Before != 4 || *mg.After != 1 {
-		t.Errorf("Discount cyclomatic: bad %d→%d (want 4→10), good %d→%d (want 4→1)", *mb.Before, *mb.After, *mg.Before, *mg.After)
+	mb, mg := measurement(t, b, "cognitive_sum", "modified_callables"), measurement(t, g, "cognitive_sum", "modified_callables")
+	if *mb.Before != 3 || *mb.After != 17 || *mg.Before != 3 || *mg.After != 0 {
+		t.Errorf("Discount cognitive: bad %d→%d (want 3→17), good %d→%d (want 3→0)", *mb.Before, *mb.After, *mg.Before, *mg.After)
 	}
 	if v := *measurement(t, g, "callables_added", "").Value; v != 3 {
 		t.Errorf("good should add 3 helpers, got %d", v)
 	}
 	// Extraction must not be reported as net removal.
-	total := measurement(t, g, "cyclomatic_sum", "changed_scope")
+	total := measurement(t, g, "cognitive_sum", "changed_scope")
 	if *total.Delta <= 0 {
 		t.Errorf("changed-scope total should increase for extraction, got %+v", total)
 	}

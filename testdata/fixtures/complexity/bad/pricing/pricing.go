@@ -33,8 +33,10 @@ func Discount(o Order) float64 {
 			d += 0.05
 		}
 	}
-	if d > 0.30 {
-		d = 0.30
+	if d > 0 {
+		if d > 0.30 {
+			d = 0.30
+		}
 	}
 	return d
 }

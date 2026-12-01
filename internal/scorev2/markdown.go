@@ -37,9 +37,9 @@ func esc(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
 func writeHeader(w io.Writer, h Header) {
 	fmt.Fprintf(w, "- **Scoring:** `%s` (experimental) · config `%s` · tool %s\n", h.Scoring, h.ConfigHash, h.Tool.Version)
-	fmt.Fprintf(w, "- **Weights (uncalibrated):** cyclomatic excess ×%g, nesting excess ×%g, %g redundant tokens = 1 point, rule-violating edge ×%g, unit in cycle ×%g; score half-point at %g debt/kLOC\n",
-		h.Weights.CyclomaticExcess, h.Weights.NestingExcess, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit, h.Weights.HalfScoreDensity)
-	fmt.Fprintf(w, "- **Thresholds:** hotspot cyclomatic %d, nesting %d, clone min tokens %d\n\n", h.Thresholds.HotspotCyclomatic, h.Thresholds.HotspotNesting, h.Thresholds.MinTokens)
+	fmt.Fprintf(w, "- **Weights (uncalibrated):** cognitive excess ×%g, %g redundant tokens = 1 point, rule-violating edge ×%g, unit in cycle ×%g; score half-point at %g debt/kLOC\n",
+		h.Weights.CognitiveExcess, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit, h.Weights.HalfScoreDensity)
+	fmt.Fprintf(w, "- **Thresholds:** hotspot above cognitive %d, clone min tokens %d\n\n", h.Thresholds.HotspotCognitive, h.Thresholds.MinTokens)
 }
 
 func writeCoverage(w io.Writer, c Coverage) {
@@ -78,32 +78,32 @@ func WriteSnapshotMarkdown(w io.Writer, r *SnapshotReport, modules int) {
 	fmt.Fprintf(w, "| Score (0–100) | Debt | Debt / kLOC | Source lines | Callables |\n|---:|---:|---:|---:|---:|\n| **%s** | **%s** | %s | %d | %d |\n\n",
 		opt(r.Codebase.Score), f2(d.Total), opt(r.Codebase.DebtPerKLOC), c.SourceLines, c.Callables)
 	fmt.Fprint(w, "| Component | Raw | Debt |\n|---|---|---:|\n")
-	fmt.Fprintf(w, "| complexity | cyclomatic excess %d (hotspots %d; decision points %d, cyclomatic total %d) | %s |\n", c.CyclomaticExcess, c.Hotspots, c.DecisionPoints, c.CyclomaticTotal, f2(d.Complexity))
-	fmt.Fprintf(w, "| nesting | nesting excess %d | %s |\n", c.NestingExcess, f2(d.Nesting))
+	fmt.Fprintf(w, "| complexity | cognitive excess %d (hotspots %d; cognitive total %d; measured: cyclomatic total %d, decision points %d) | %s |\n", c.CognitiveExcess, c.Hotspots, c.CognitiveTotal, c.CyclomaticTotal, c.DecisionPoints, f2(d.Complexity))
 	fmt.Fprintf(w, "| duplication | redundant tokens %s (structural redundant %d, exact %d, cloned callables %d) | %s |\n", f2(c.RedundantTokens), c.StructRedundant, c.ExactRedundant, c.ClonedCallables, f2(d.Duplication))
 	fmt.Fprintf(w, "| architecture | rule-violating edges %d, units in cycles %d (internal edges %d) | %s |\n\n", c.RuleViolations, c.CycleUnits, c.InternalEdges, f2(d.Architecture))
 
 	if len(r.Languages) > 1 {
-		fmt.Fprint(w, "## By language\n\n| Language | Score | Debt | Debt/kLOC | Lines | Callables | Hotspots | Complexity | Nesting | Duplication | Architecture |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+		heads, align := partHeads("")
+		fmt.Fprintf(w, "## By language\n\n| Language | Score | Debt | Debt/kLOC | Lines | Callables | Hotspots |%s\n|---|---:|---:|---:|---:|---:|---:|%s\n", heads, align)
 		for _, l := range r.Languages {
-			fmt.Fprintf(w, "| %s | %s | %s | %s | %d | %d | %d | %s | %s | %s | %s |\n", l.ID, opt(l.Score), f2(l.Debt.Total), opt(l.DebtPerKLOC), l.Components.SourceLines, l.Components.Callables, l.Components.Hotspots,
-				f2(l.Debt.Complexity), f2(l.Debt.Nesting), f2(l.Debt.Duplication), f2(l.Debt.Architecture))
+			fmt.Fprintf(w, "| %s | %s | %s | %s | %d | %d | %d |%s\n", l.ID, opt(l.Score), f2(l.Debt.Total), opt(l.DebtPerKLOC), l.Components.SourceLines, l.Components.Callables, l.Components.Hotspots,
+				partCells(l.Debt, f2))
 		}
-		fmt.Fprint(w, "\nComplexity is measured per language adapter; cyclomatic counts are not directly comparable across languages (see adapter capability notes).\n\n")
+		fmt.Fprint(w, "\nComplexity is measured per language adapter; cognitive counts are not directly comparable across languages (see adapter capability notes).\n\n")
 	}
 	n := len(r.Modules)
 	if modules > 0 && n > modules {
 		n = modules
 	}
 	fmt.Fprintf(w, "## Modules (top %d of %d by debt)\n\n", n, len(r.Modules))
-	fmt.Fprint(w, "| Module | Score | Debt | Debt/kLOC | Lines | Complexity | Nesting | Duplication | Architecture |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
+	heads, align := partHeads("")
+	fmt.Fprintf(w, "| Module | Score | Debt | Debt/kLOC | Lines |%s\n|---|---:|---:|---:|---:|%s\n", heads, align)
 	for _, m := range r.Modules[:n] {
-		fmt.Fprintf(w, "| `%s` | %s | %s | %s | %d | %s | %s | %s | %s |\n", esc(m.ID), opt(m.Score), f2(m.Debt.Total), opt(m.DebtPerKLOC), m.Components.SourceLines,
-			f2(m.Debt.Complexity), f2(m.Debt.Nesting), f2(m.Debt.Duplication), f2(m.Debt.Architecture))
+		fmt.Fprintf(w, "| `%s` | %s | %s | %s | %d |%s\n", esc(m.ID), opt(m.Score), f2(m.Debt.Total), opt(m.DebtPerKLOC), m.Components.SourceLines, partCells(m.Debt, f2))
 	}
-	fmt.Fprint(w, "\n## Largest callable debts\n\n| Callable | Location | cc | nesting | lines | debt |\n|---|---|---:|---:|---:|---:|\n")
+	fmt.Fprint(w, "\n## Largest callable debts\n\n| Callable | Location | cognitive | lines | debt |\n|---|---|---:|---:|---:|\n")
 	for _, c := range r.Callables {
-		fmt.Fprintf(w, "| `%s` | %s:%d-%d | %d | %d | %d | %s |\n", esc(c.Name), esc(c.File), c.StartLine, c.EndLine, c.Cyclomatic, c.Nesting, c.Lines, f2(c.Debt))
+		fmt.Fprintf(w, "| `%s` | %s:%d-%d | %d | %d | %s |\n", esc(c.Name), esc(c.File), c.StartLine, c.EndLine, c.Cognitive, c.Lines, f2(c.Debt))
 	}
 	fmt.Fprint(w, "\n## Largest clone groups\n\n| Kind | Redundant tokens | Debt | Members |\n|---|---:|---:|---|\n")
 	for _, g := range r.Clones {
@@ -167,10 +167,11 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 	fmt.Fprintf(w, "| debt / kLOC | %s | %s | %s | |\n\n", opt(b.DebtPerKLOC), opt(a.DebtPerKLOC), optSigned(l.DebtPerKLOC))
 
 	if len(r.Languages) > 1 {
-		fmt.Fprint(w, "| Language | Debt before → after | Δ total | Δ complexity | Δ nesting | Δ duplication | Δ architecture | Score before → after |\n|---|---|---:|---:|---:|---:|---:|---|\n")
+		heads, align := partHeads("Δ ")
+		fmt.Fprintf(w, "| Language | Debt before → after | Δ total |%s Score before → after |\n|---|---|---:|%s---|\n", heads, align)
 		for _, x := range r.Languages {
-			fmt.Fprintf(w, "| %s | %s → %s | %s | %s | %s | %s | %s | %s → %s |\n", x.Language, f2(x.Before.Debt.Total), f2(x.After.Debt.Total), sf(x.Ledger.Debt.Total),
-				sf(x.Ledger.Debt.Complexity), sf(x.Ledger.Debt.Nesting), sf(x.Ledger.Debt.Duplication), sf(x.Ledger.Debt.Architecture), opt(x.Before.Score), opt(x.After.Score))
+			fmt.Fprintf(w, "| %s | %s → %s | %s |%s %s → %s |\n", x.Language, f2(x.Before.Debt.Total), f2(x.After.Debt.Total), sf(x.Ledger.Debt.Total),
+				partCells(x.Ledger.Debt, sf), opt(x.Before.Score), opt(x.After.Score))
 		}
 		fmt.Fprintln(w)
 	}
@@ -181,9 +182,10 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 		x, y int
 	}{
 		{"source lines", bc.SourceLines, ac.SourceLines}, {"callables", bc.Callables, ac.Callables},
-		{"decision points", bc.DecisionPoints, ac.DecisionPoints}, {"cyclomatic total", bc.CyclomaticTotal, ac.CyclomaticTotal},
-		{"hotspots", bc.Hotspots, ac.Hotspots}, {"cyclomatic excess", bc.CyclomaticExcess, ac.CyclomaticExcess},
-		{"nesting excess", bc.NestingExcess, ac.NestingExcess}, {"exact redundant callables", bc.ExactRedundant, ac.ExactRedundant},
+		{"cognitive total", bc.CognitiveTotal, ac.CognitiveTotal}, {"hotspots", bc.Hotspots, ac.Hotspots},
+		{"cognitive excess", bc.CognitiveExcess, ac.CognitiveExcess},
+		{"decision points (measured)", bc.DecisionPoints, ac.DecisionPoints}, {"cyclomatic total (measured)", bc.CyclomaticTotal, ac.CyclomaticTotal},
+		{"exact redundant callables", bc.ExactRedundant, ac.ExactRedundant},
 		{"structural redundant callables", bc.StructRedundant, ac.StructRedundant}, {"rule-violating edges", bc.RuleViolations, ac.RuleViolations},
 		{"units in cycles", bc.CycleUnits, ac.CycleUnits}, {"internal edges", bc.InternalEdges, ac.InternalEdges},
 	}
@@ -193,10 +195,10 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 	fmt.Fprintf(w, "| redundant tokens | %s | %s | %s |\n\n", f2(bc.RedundantTokens), f2(ac.RedundantTokens), sf(lc.RedundantTokens))
 
 	c := r.Changed
-	fmt.Fprint(w, "## Changed callables: decision points versus function base points\n\n")
-	fmt.Fprintf(w, "- modified pre-existing: %d, decision points %d → %d (%s), cyclomatic %d → %d\n", c.Modified, c.ModifiedDecisions[0], c.ModifiedDecisions[1], si(c.ModifiedDecisions[1]-c.ModifiedDecisions[0]), c.ModifiedCyclomatic[0], c.ModifiedCyclomatic[1])
-	fmt.Fprintf(w, "- added: %d (decision points %d); deleted: %d (decision points %d)\n", c.Added, c.AddedDecisions, c.Deleted, c.DeletedDecisions)
-	fmt.Fprintf(w, "- **changed scope: decision points %s, function base points %s** (cyclomatic = decisions + 1 per function)\n\n", si(c.NetDecisionPoints), si(c.NetBasePoints))
+	fmt.Fprint(w, "## Changed callables: cognitive complexity\n\n")
+	fmt.Fprintf(w, "- modified pre-existing: %d, cognitive %d → %d (%s)\n", c.Modified, c.ModifiedCognitive[0], c.ModifiedCognitive[1], si(c.ModifiedCognitive[1]-c.ModifiedCognitive[0]))
+	fmt.Fprintf(w, "- added: %d (cognitive %d); deleted: %d (cognitive %d)\n", c.Added, c.AddedCognitive, c.Deleted, c.DeletedCognitive)
+	fmt.Fprintf(w, "- **changed scope: cognitive %s** (a new function adds none of its own: what moved into it moved, what left left)\n\n", si(c.NetCognitive))
 
 	fmt.Fprint(w, "## Advisory gates\n\n| Gate | Result | Detail |\n|---|---|---|\n")
 	for _, g := range r.Gates {
@@ -215,7 +217,8 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 		label = fmt.Sprintf("the %d worst and %d best", modules-modules/2, modules/2)
 	}
 	fmt.Fprintf(w, "\n## Module changes (%d changed; %s)\n\n", len(r.Modules), label)
-	fmt.Fprint(w, "| Module | Debt before → after | Δ total | Δ complexity | Δ nesting | Δ duplication | Δ architecture | Score before → after |\n|---|---|---:|---:|---:|---:|---:|---|\n")
+	heads, align := partHeads("Δ ")
+	fmt.Fprintf(w, "| Module | Debt before → after | Δ total |%s Score before → after |\n|---|---|---:|%s---|\n", heads, align)
 	show := r.Modules[:n]
 	if modules > 0 && len(r.Modules) > modules {
 		// worst and best halves
@@ -223,14 +226,15 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 		show = append(append([]ModuleDelta{}, r.Modules[:modules-h]...), r.Modules[len(r.Modules)-h:]...)
 	}
 	for _, m := range show {
-		fmt.Fprintf(w, "| `%s` | %s → %s | %s | %s | %s | %s | %s | %s → %s |\n", esc(m.ID), f2(m.DebtBefore), f2(m.DebtAfter), sf(m.DebtDelta.Total),
-			sf(m.DebtDelta.Complexity), sf(m.DebtDelta.Nesting), sf(m.DebtDelta.Duplication), sf(m.DebtDelta.Architecture), opt(m.ScoreBefore), opt(m.ScoreAfter))
+		fmt.Fprintf(w, "| `%s` | %s → %s | %s |%s %s → %s |\n", esc(m.ID), f2(m.DebtBefore), f2(m.DebtAfter), sf(m.DebtDelta.Total),
+			partCells(m.DebtDelta, sf), opt(m.ScoreBefore), opt(m.ScoreAfter))
 	}
 	if len(r.Steps) > 0 {
-		fmt.Fprint(w, "\n## First-parent steps\n\n| # | Commit | Subject (untrusted) | Changed lines | Δ debt | Δ complexity | Δ nesting | Δ duplication | Δ architecture | Δ score | Gates failed |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|\n")
+		heads, align := partHeads("Δ ")
+		fmt.Fprintf(w, "\n## First-parent steps\n\n| # | Commit | Subject (untrusted) | Changed lines | Δ debt |%s Δ score | Gates failed |\n|---|---|---|---:|---:|%s---:|---|\n", heads, align)
 		for _, s := range r.Steps {
-			fmt.Fprintf(w, "| %d | `%s` | %s | %d | %s | %s | %s | %s | %s | %s | %s |\n", s.Index, short(s.Commit), esc(trunc(s.Subject, 70)), s.Size.ChangedSupportedLines,
-				sf(s.Ledger.Debt.Total), sf(s.Ledger.Debt.Complexity), sf(s.Ledger.Debt.Nesting), sf(s.Ledger.Debt.Duplication), sf(s.Ledger.Debt.Architecture), optSigned(s.Ledger.Score), strings.Join(s.Failed, ", "))
+			fmt.Fprintf(w, "| %d | `%s` | %s | %d | %s |%s %s | %s |\n", s.Index, short(s.Commit), esc(trunc(s.Subject, 70)), s.Size.ChangedSupportedLines,
+				sf(s.Ledger.Debt.Total), partCells(s.Ledger.Debt, sf), optSigned(s.Ledger.Score), strings.Join(s.Failed, ", "))
 		}
 		if sc := r.StepCheck; sc != nil {
 			fmt.Fprintf(w, "\n**Telescoping check:** Σ step Δdebt %s vs net %s → %v (chain starts at base: %v)\n", sf(sc.SumOfStepDebt), sf(sc.NetDebt), sc.Telescopes, sc.ChainStartsAtBase)
@@ -256,15 +260,24 @@ func sortStrings(s []string) []string {
 	return s
 }
 
-// debtRows are the ledger rows of the delta report, in order.
-var debtRows = []struct {
+// debtRows are the ledger rows of the delta report, in order: the total,
+// then each component.
+var debtRows = func() []struct {
 	label string
 	bold  bool
 	get   func(Debt) float64
-}{
-	{"**Total debt**", true, func(d Debt) float64 { return d.Total }},
-	{"complexity debt", false, func(d Debt) float64 { return d.Complexity }},
-	{"nesting debt", false, func(d Debt) float64 { return d.Nesting }},
-	{"duplication debt", false, func(d Debt) float64 { return d.Duplication }},
-	{"architecture debt", false, func(d Debt) float64 { return d.Architecture }},
-}
+} {
+	rows := []struct {
+		label string
+		bold  bool
+		get   func(Debt) float64
+	}{{"**Total debt**", true, func(d Debt) float64 { return d.Total }}}
+	for _, p := range debtParts {
+		rows = append(rows, struct {
+			label string
+			bold  bool
+			get   func(Debt) float64
+		}{p.name + " debt", false, p.get})
+	}
+	return rows
+}()

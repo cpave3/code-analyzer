@@ -59,11 +59,11 @@ func (r *CheckReport) AddJudgement(s *judgement.Section) {
 	r.Relocated = rel
 }
 
-// takenOff is the complexity and nesting debt existing callables lost.
+// takenOff is the complexity debt existing callables lost.
 func (r *CheckReport) takenOff() float64 {
 	sum := 0.0
 	for _, f := range r.Improved {
-		if f.Kind == KindComplexity || f.Kind == KindNesting {
+		if f.Kind == KindComplexity {
 			sum -= f.DebtDelta
 		}
 	}
@@ -72,22 +72,22 @@ func (r *CheckReport) takenOff() float64 {
 
 // relocated estimates how much of a callable's debt drop is code that moved
 // out of it: what its debt would be with that code inlined again, capped at
-// what it was, less its debt now and the moved code's own.
+// what it was, less its debt now and the moved code's own. Inlined at a
+// call nested d deep, a helper's branches would each cost up to d more; its
+// decision points bound how many there are.
 func (r *CheckReport) relocated(moves []judgement.Move) float64 {
 	b, t := moves[0].Origin, moves[0].From
-	cc, nest := t.Metrics.Cyclomatic, t.Metrics.MaxNesting
-	own := r.debtOf(t.Metrics.Cyclomatic, t.Metrics.MaxNesting)
+	cog := t.Metrics.Cognitive
+	own := r.debtOf(t.Metrics.Cognitive)
 	for _, m := range moves {
-		cc += m.Helper.Metrics.Decisions
-		nest = max(nest, m.Depth+m.Helper.Metrics.MaxNesting)
-		own += r.debtOf(m.Helper.Metrics.Cyclomatic, m.Helper.Metrics.MaxNesting)
+		cog += m.Helper.Metrics.Cognitive + m.Depth*m.Helper.Metrics.Decisions
+		own += r.debtOf(m.Helper.Metrics.Cognitive)
 	}
-	return r.debtOf(min(cc, b.Metrics.Cyclomatic), min(nest, b.Metrics.MaxNesting)) - own
+	return r.debtOf(min(cog, b.Metrics.Cognitive)) - own
 }
 
-func (r *CheckReport) debtOf(cyclomatic, nesting int) float64 {
-	return float64(max(0, cyclomatic-r.Thresholds.HotspotCyclomatic+1))*r.Weights.CyclomaticExcess +
-		float64(max(0, nesting-r.Thresholds.HotspotNesting+1))*r.Weights.NestingExcess
+func (r *CheckReport) debtOf(cognitive int) float64 {
+	return float64(max(0, cognitive-r.Thresholds.HotspotCognitive)) * r.Weights.CognitiveExcess
 }
 
 // WriteJudgementMarkdown renders the section, with a heading of the given

@@ -161,11 +161,18 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
 - **Additive debt.** Debt is attributed to the module that owns the callable,
   clone member (pro rata (n−1)/n) or importing unit, so modules sum to the
   codebase.
-- **Hotspot excess instead of hotspot counts.** Σ max(0, cc − H + 1) removes
-  the threshold-edge step of counting hotspots: shrinking a cc-107 function
-  to 96 removes 11 points, and a new helper at cc 10 adds 1. It rewards
-  splitting large functions; the decision-point ledger shows whether logic
-  was removed or moved.
+- **Cognitive complexity, not cyclomatic.** Debt, hotspots and gates use
+  cognitive complexity (SonarSource): it weights each branch by how deeply it
+  is nested and gives a function no base cost. Cyclomatic complexity counts
+  every path equally and adds 1 per function, so it neither charged nesting
+  (which needed its own debt component) nor credited a real extraction
+  fairly. Cyclomatic complexity, decisions and max nesting stay as reported
+  measurements.
+- **Hotspot excess instead of hotspot counts.** Σ max(0, cognitive − H)
+  removes the threshold-edge step of counting hotspots: shrinking a
+  cognitive-60 function to 40 removes 20 points, and a new helper at 16 adds
+  1. It rewards splitting large functions; the cognitive ledger of the
+  changed callables shows whether complexity was removed or only moved.
 - **Debt as the primary scalar, density score for comparison, neither as a
   sole target.** Normalised scores can be diluted by adding low-complexity
   code. Debt cannot be diluted that way but is size-sensitive and gameable

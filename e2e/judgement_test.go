@@ -169,19 +169,22 @@ func TestJudgementChangeIsland(t *testing.T) {
 
 // When moved code accounts for most of a debt drop, the report says so.
 func TestJudgementRelocatedDebt(t *testing.T) {
-	c, _ := judged(t, "judgement-go", "relocated")
+	// Price is a cognitive-12 callable: a lower threshold gives it debt to
+	// relocate.
+	cfg := writeConfig(t, `{"configVersion": 1, "complexity": {"hotspotCognitive": 8}}`)
+	c, _ := judged(t, "judgement-go", "relocated", "--config", cfg)
 	if c.ScopeDebtAfter >= c.ScopeDebtBefore {
 		t.Fatalf("the fixture should drop debt: %v -> %v", c.ScopeDebtBefore, c.ScopeDebtAfter)
 	}
 	if c.Relocated == nil || c.Relocated.Points != c.ScopeDebtBefore-c.ScopeDebtAfter || c.Relocated.Drop != c.Relocated.Points {
 		t.Fatalf("the whole drop is relocated code: %+v", c.Relocated)
 	}
-	r := cli(t, "check", "--repo", repos["judgement-go"], "--base", "base", "--target", "relocated", "--no-cache")
+	r := cli(t, "check", "--repo", repos["judgement-go"], "--base", "base", "--target", "relocated", "--no-cache", "--config", cfg)
 	if !strings.Contains(r.stdout, "debt down 4, of which ~4 is relocated code") {
 		t.Errorf("no relocated-debt note:\n%s", r.stdout)
 	}
 	for _, v := range []string{"near-miss", "positive"} {
-		if c, _ := judged(t, "judgement-go", v); (c.Relocated != nil) != (v == "positive") {
+		if c, _ := judged(t, "judgement-go", v, "--config", cfg); (c.Relocated != nil) != (v == "positive") {
 			t.Errorf("%s: %+v (the near miss rewrote the code it took out)", v, c.Relocated)
 		}
 	}
@@ -360,7 +363,7 @@ func TestStopHookAsksAboutJudgementItems(t *testing.T) {
 	h = newHookRepo(t, "judgement-leg727", "base", "CODEEVAL_DEBT_BUDGET=0")
 	h.start("B", "startup")
 	h.git("checkout", "-q", "split", "--", ".")
-	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 20)), 0o644)
+	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 26)), 0o644)
 	r = h.stop("B")
 	if r.code != 2 || !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 {
 		t.Errorf("a blocked stop lists both: exit %d\n%s", r.code, r.stderr)
@@ -396,7 +399,7 @@ func TestLegatoStopAsksAboutJudgementItems(t *testing.T) {
 	if a.want(r, 0, "a second stop"); context(t, r) != "" {
 		t.Errorf("an item is asked about once:\n%s", r.stdout)
 	}
-	a.write("big.go", "package m\n"+branchy("Big", 40))
+	a.write("big.go", "package m\n"+branchy("Big", 46))
 	r = a.stop(false)
 	a.want(r, 2, "over the budget")
 	if !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 || len(r.stderr) > 9000 {
@@ -512,7 +515,7 @@ func TestLegatoStopAsksAboutEveryItem(t *testing.T) {
 		t.Errorf("passes asked about %d of %d", got, n)
 	}
 	for i := range 4 {
-		a.write(fmt.Sprintf("big%d.go", i), "package m\n"+branchy(fmt.Sprintf("Big%d", i), 20+i))
+		a.write(fmt.Sprintf("big%d.go", i), "package m\n"+branchy(fmt.Sprintf("Big%d", i), 26+i))
 		r := a.stop(false, "CODEEVAL_HOOK_MAX_BLOCKS=9")
 		a.want(r, 2, "a block")
 		blocked = append(blocked, r.stderr)

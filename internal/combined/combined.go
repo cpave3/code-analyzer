@@ -1,4 +1,4 @@
-// Package combined joins the scoring/v2 debt view (complexity, nesting,
+// Package combined joins the scoring/v2 debt view (complexity,
 // duplication, architecture) and the rules/v1 defect findings into one
 // report, with a per-file view that ranks files by both. It adds no score
 // of its own: debt and defects measure different things and are not summed.
@@ -31,7 +31,7 @@ type FileRow struct {
 	Advisory int      `json:"advisoryDefects"`      // snapshot: all; change: introduced
 	Clones   int      `json:"nearOrFragmentClones"` // near-miss and fragment pairs touching the file (change: introduced)
 	Kinds    []string `json:"kinds"`                // factor kinds and defect categories present
-	MaxCyclo int      `json:"maxCyclomatic,omitempty"`
+	MaxCog   int      `json:"maxCognitive,omitempty"`
 }
 
 // Report is the output of `codeeval analyze`.
@@ -72,7 +72,7 @@ type Report struct {
 
 func notes() []string {
 	return []string{
-		"two separate measurements, not one score: v2 debt is an uncalibrated structural proxy (where complexity, nesting, duplication and rule violations sit); defects are concrete syntax-level findings",
+		"two separate measurements, not one score: v2 debt is an uncalibrated structural proxy (where complexity, duplication and rule violations sit); defects are concrete syntax-level findings",
 		"the per-file table ranks by gate defects, then debt, then advisory defects; it says where to look, not how good a file is",
 		"neither measures correctness, behaviour or test quality beyond the listed test-oracle rules",
 	}
@@ -107,8 +107,8 @@ func rows(factors []scorev2.Factor, findings []rules.Finding, change bool) []Fil
 		}
 		row.Factors++
 		addKind(row, f.Kind)
-		if c := f.Metrics["cyclomatic"]; c > row.MaxCyclo {
-			row.MaxCyclo = c
+		if c := f.Metrics["cognitive"]; c > row.MaxCog {
+			row.MaxCog = c
 		}
 	}
 	for _, f := range findings {
@@ -318,11 +318,11 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if ex := r.explain; ex != nil {
 		t := ex.Totals
 		fmt.Fprintf(w, "| Size | %d source files, %d lines, %d callables |\n", t.SourceFiles, t.SourceLines, t.Callables)
-		fmt.Fprintf(w, "| Debt (v2) | %.2f total: complexity %.2f, nesting %.2f, duplication %.2f, architecture %.2f |\n", t.Debt.Total, t.Debt.Complexity, t.Debt.Nesting, t.Debt.Duplication, t.Debt.Architecture)
+		fmt.Fprintf(w, "| Debt (v2) | %.2f total: %s |\n", t.Debt.Total, t.Debt.PartsText(false))
 		if t.DebtPerKLOC != nil && t.Score != nil {
 			fmt.Fprintf(w, "| Debt per kLOC / score | %.2f / %.1f (comparison only) |\n", *t.DebtPerKLOC, *t.Score)
 		}
-		fmt.Fprintf(w, "| Hotspots | %d callables at or above the thresholds |\n", t.Hotspots)
+		fmt.Fprintf(w, "| Hotspots | %d callables above the cognitive complexity threshold |\n", t.Hotspots)
 		fmt.Fprintf(w, "| Concentration | %d factors; %d make up 50%% of debt, %d make up 80%% |\n", ex.Concentration.Factors, ex.Concentration.For50Pct, ex.Concentration.For80Pct)
 		fmt.Fprintf(w, "| Defects | %d gate, %d advisory |\n", d.Totals.Gate, d.Totals.Advisory)
 		if r.Clones != nil {
@@ -332,11 +332,11 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if ck := r.check; ck != nil {
 		l := ck.Ledger.Debt
 		fmt.Fprintf(w, "| Change size | %d changed supported source lines in %d files |\n", ck.Size.ChangedSupportedLines, ck.Size.ChangedSupportedFiles)
-		fmt.Fprintf(w, "| Debt Δ (codebase) | %+.2f: complexity %+.2f, nesting %+.2f, duplication %+.2f, architecture %+.2f |\n", l.Total, l.Complexity, l.Nesting, l.Duplication, l.Architecture)
+		fmt.Fprintf(w, "| Debt Δ (codebase) | %+.2f: %s |\n", l.Total, l.PartsText(true))
 		fmt.Fprintf(w, "| Debt in scope | %.2f → %.2f |\n", ck.ScopeDebtBefore, ck.ScopeDebtAfter)
 		writeJudgementRows(w, ck)
 		fmt.Fprintf(w, "| Debt factors | %d introduced or worsened, %d reduced or removed |\n", r.FactorsWorse, r.FactorsBetter)
-		fmt.Fprintf(w, "| Decision points (changed scope) | %+d |\n", ck.Changed.NetDecisionPoints)
+		fmt.Fprintf(w, "| Cognitive complexity (changed scope) | %+d |\n", ck.Changed.NetCognitive)
 		fmt.Fprintf(w, "| Defects | introduced %d gate, %d advisory · resolved %d · unchanged %d |\n", d.Totals.Gate, d.Totals.Advisory, len(d.Resolved), d.Persisting)
 		if r.Clones != nil {
 			fmt.Fprintf(w, "| Near duplication introduced (unscored) | %d near-miss pairs, %d fragment pairs |\n", len(r.Clones.NearMisses), len(r.Clones.Fragments))
@@ -351,15 +351,15 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if len(r.Files) == 0 {
 		fmt.Fprintln(w, "None.")
 	} else {
-		fmt.Fprintf(w, "| File | %s | Debt factors | Max cc | Gate defects | Advisory | Near-dup pairs | Kinds |\n|---|---|---|---|---|---|---|---|\n", debtCol)
+		fmt.Fprintf(w, "| File | %s | Debt factors | Max cognitive | Gate defects | Advisory | Near-dup pairs | Kinds |\n|---|---|---|---|---|---|---|---|\n", debtCol)
 		for i, f := range r.Files {
 			if files > 0 && i == files {
 				fmt.Fprintf(w, "\n%d more files in the JSON report.\n", len(r.Files)-files)
 				break
 			}
 			cc := "–"
-			if f.MaxCyclo > 0 {
-				cc = fmt.Sprint(f.MaxCyclo)
+			if f.MaxCog > 0 {
+				cc = fmt.Sprint(f.MaxCog)
 			}
 			fmt.Fprintf(w, "| `%s` | %.2f | %d | %s | %d | %d | %d | %s |\n", f.File, f.Debt, f.Factors, cc, f.Gate, f.Advisory, f.Clones, strings.Join(f.Kinds, ", "))
 		}

@@ -62,20 +62,20 @@ type Commit struct {
 // Metrics are one commit's absolute measurements, plus step changes
 // against the previous commit in the history.
 type Metrics struct {
-	Done         bool         `json:"done"`
-	Error        string       `json:"error,omitempty"`
-	Debt         scorev2.Debt `json:"debt"`
-	DebtPerKLOC  *float64     `json:"debtPerKLOC"`
-	Score        *float64     `json:"score"`
-	Lines        int          `json:"lines"`
-	Files        int          `json:"files"`
-	Callables    int          `json:"callables"`
-	Hotspots     int          `json:"hotspots"`
-	Decisions    int          `json:"decisionPoints"`
-	Cloned       int          `json:"clonedCallables"`
-	Violations   int          `json:"ruleViolations"`
-	CycleUnits   int          `json:"cycleUnits"`
-	ChangedLines int          `json:"changedLines"` // vs previous commit
+	Done         bool       `json:"done"`
+	Error        string     `json:"error,omitempty"`
+	Debt         legacyDebt `json:"debt"`
+	DebtPerKLOC  *float64   `json:"debtPerKLOC"`
+	Score        *float64   `json:"score"`
+	Lines        int        `json:"lines"`
+	Files        int        `json:"files"`
+	Callables    int        `json:"callables"`
+	Hotspots     int        `json:"hotspots"`
+	Decisions    int        `json:"decisionPoints"`
+	Cloned       int        `json:"clonedCallables"`
+	Violations   int        `json:"ruleViolations"`
+	CycleUnits   int        `json:"cycleUnits"`
+	ChangedLines int        `json:"changedLines"` // vs previous commit
 	// StepDone is set once the changes against the previous commit
 	// (changed lines, defects introduced/resolved) are known.
 	StepDone bool `json:"stepDone"`
@@ -299,8 +299,8 @@ func (s *Server) describe() map[string]any {
 	return map[string]any{
 		"repository": s.ev.RepoName(), "tool": report.ToolVersion, "scoring": scorev2.Version, "rules": rules.Version, "clones": clones.Version,
 		"defects": s.opts.Defects, "nearDuplication": s.opts.Clones, "groupFields": append(fields, extra...), "notes": notes,
-		"thresholds": map[string]int{"cyclomatic": s.cfg.Complexity.HotspotCyclomatic, "nesting": s.cfg.Complexity.HotspotNesting, "minCloneTokens": s.cfg.Duplication.MinTokens},
-		"weights":    scorev2.DefaultWeights(),
+		"thresholds": legacyThresholds(s.cfg),
+		"weights":    legacyWeights(),
 		"commits":    s.commits,
 	}
 }

@@ -1,6 +1,7 @@
-// Package complexity measures per-callable cyclomatic complexity, decisions,
-// nesting and length before and after the change, and separates complexity
-// moved into new helpers from complexity actually removed.
+// Package complexity measures per-callable cognitive complexity (with
+// cyclomatic complexity, decisions, nesting and length as measurements)
+// before and after the change, and separates complexity moved into new
+// helpers from complexity actually removed.
 package complexity
 
 import (
@@ -22,20 +23,20 @@ func (Analyzer) Descriptor() analyzer.Descriptor {
 	return analyzer.Descriptor{
 		ID: "complexity", Dimension: analyzer.DimComplexity, Title: "Callable complexity deltas", Version: "1",
 		Requires:    []lang.Capability{lang.CapSymbols, lang.CapComplexity},
-		Description: "Cyclomatic complexity, decisions, max nesting and length for modified, added and deleted callables in production source.",
+		Description: "Cognitive complexity (judged), and cyclomatic complexity, decisions, max nesting and length (measured) for modified, added and deleted callables in production source.",
 		Classes:     []model.FileClass{model.ClassSource},
 	}
 }
 
-type agg struct{ cc, dec, lines, n, maxCC, maxNest, hot int }
+type agg struct{ cog, dec, lines, n, maxCog, maxNest, hot int }
 
 func (a *agg) add(m *model.Metrics, hot bool) {
-	a.cc += m.Cyclomatic
+	a.cog += m.Cognitive
 	a.dec += m.Decisions
 	a.lines += m.Lines
 	a.n++
-	if m.Cyclomatic > a.maxCC {
-		a.maxCC = m.Cyclomatic
+	if m.Cognitive > a.maxCog {
+		a.maxCog = m.Cognitive
 	}
 	if m.MaxNesting > a.maxNest {
 		a.maxNest = m.MaxNesting
@@ -49,7 +50,7 @@ func (an Analyzer) Analyze(ctx *analyzer.Context) (*analyzer.Result, error) {
 	d := an.Descriptor()
 	cfg := ctx.Config.Complexity
 	hot := func(m *model.Metrics) bool {
-		return m.Cyclomatic >= cfg.HotspotCyclomatic || m.MaxNesting >= cfg.HotspotNesting
+		return m.Cognitive > cfg.HotspotCognitive
 	}
 	res := &analyzer.Result{}
 	var modBefore, modAfter, added, deleted agg
@@ -79,16 +80,16 @@ func (an Analyzer) Analyze(ctx *analyzer.Context) (*analyzer.Result, error) {
 			}
 			dir := analyzer.DirNeutral
 			switch {
-			case t.Cyclomatic > b.Cyclomatic || (t.Cyclomatic == b.Cyclomatic && t.MaxNesting > b.MaxNesting):
+			case t.Cognitive > b.Cognitive:
 				dir = analyzer.DirDegradation
 				increased++
-			case t.Cyclomatic < b.Cyclomatic || (t.Cyclomatic == b.Cyclomatic && t.MaxNesting < b.MaxNesting):
+			case t.Cognitive < b.Cognitive:
 				dir = analyzer.DirImprovement
 				decreased++
 			}
 			res.Findings = append(res.Findings, analyzer.Finding{
 				Kind: "complexity.modified", Basis: analyzer.BasisMeasured, Direction: dir,
-				Message:      fmt.Sprintf("%s: cyclomatic %d→%d, nesting %d→%d, lines %d→%d", sc.Target.DisplayName(), b.Cyclomatic, t.Cyclomatic, b.MaxNesting, t.MaxNesting, b.Lines, t.Lines),
+				Message:      fmt.Sprintf("%s: cognitive %d→%d, nesting %d→%d, lines %d→%d", sc.Target.DisplayName(), b.Cognitive, t.Cognitive, b.MaxNesting, t.MaxNesting, b.Lines, t.Lines),
 				Measurements: metricRows(b, t),
 				Evidence:     []analyzer.Evidence{ctx.Ev("base", sc.Base, "before"), ctx.Ev("target", sc.Target, "after")},
 			})
@@ -102,7 +103,7 @@ func (an Analyzer) Analyze(ctx *analyzer.Context) (*analyzer.Result, error) {
 			if hot(t) {
 				res.Findings = append(res.Findings, analyzer.Finding{
 					Kind: "complexity.added_hotspot", Basis: analyzer.BasisMeasured, Direction: analyzer.DirDegradation,
-					Message:  fmt.Sprintf("new callable %s has cyclomatic %d, nesting %d (hotspot thresholds %d/%d)", sc.Target.DisplayName(), t.Cyclomatic, t.MaxNesting, cfg.HotspotCyclomatic, cfg.HotspotNesting),
+					Message:  fmt.Sprintf("new callable %s has cognitive complexity %d (hotspot above %d)", sc.Target.DisplayName(), t.Cognitive, cfg.HotspotCognitive),
 					Evidence: []analyzer.Evidence{ctx.Ev("target", sc.Target, "added")},
 				})
 			}
@@ -116,7 +117,7 @@ func (an Analyzer) Analyze(ctx *analyzer.Context) (*analyzer.Result, error) {
 			if hot(b) {
 				res.Findings = append(res.Findings, analyzer.Finding{
 					Kind: "complexity.deleted_hotspot", Basis: analyzer.BasisMeasured, Direction: analyzer.DirImprovement,
-					Message:  fmt.Sprintf("deleted callable %s had cyclomatic %d, nesting %d", sc.Base.DisplayName(), b.Cyclomatic, b.MaxNesting),
+					Message:  fmt.Sprintf("deleted callable %s had cognitive complexity %d", sc.Base.DisplayName(), b.Cognitive),
 					Evidence: []analyzer.Evidence{ctx.Ev("base", sc.Base, "deleted")},
 				})
 			}
@@ -125,31 +126,31 @@ func (an Analyzer) Analyze(ctx *analyzer.Context) (*analyzer.Result, error) {
 	m := func(metric, scope string, b, a int) {
 		res.Measurements = append(res.Measurements, analyzer.Measure(metric, scope, b, a, ""))
 	}
-	m("cyclomatic_sum", "modified_callables", modBefore.cc, modAfter.cc)
+	m("cognitive_sum", "modified_callables", modBefore.cog, modAfter.cog)
 	m("decision_points_sum", "modified_callables", modBefore.dec, modAfter.dec)
 	m("lines_sum", "modified_callables", modBefore.lines, modAfter.lines)
 	m("max_nesting", "modified_callables", modBefore.maxNest, modAfter.maxNest)
-	m("cyclomatic_sum", "changed_scope", scopeBefore.cc, scopeAfter.cc)
-	m("max_cyclomatic", "changed_scope", scopeBefore.maxCC, scopeAfter.maxCC)
+	m("cognitive_sum", "changed_scope", scopeBefore.cog, scopeAfter.cog)
+	m("max_cognitive", "changed_scope", scopeBefore.maxCog, scopeAfter.maxCog)
 	m("hotspot_callables", "changed_scope", scopeBefore.hot, scopeAfter.hot)
 	m("callables", "changed_scope", scopeBefore.n, scopeAfter.n)
 	res.Measurements = append(res.Measurements,
 		analyzer.Count("callables_modified", "", modAfter.n, "count"),
 		analyzer.Count("callables_added", "", added.n, "count"),
 		analyzer.Count("callables_deleted", "", deleted.n, "count"),
-		analyzer.Count("cyclomatic_sum_added", "added_callables", added.cc, ""),
-		analyzer.Count("cyclomatic_sum_deleted", "deleted_callables", deleted.cc, ""),
+		analyzer.Count("cognitive_sum_added", "added_callables", added.cog, ""),
+		analyzer.Count("cognitive_sum_deleted", "deleted_callables", deleted.cog, ""),
 	)
 
-	modNet := modAfter.cc - modBefore.cc
-	totalNet := scopeAfter.cc - scopeBefore.cc
+	modNet := modAfter.cog - modBefore.cog
+	totalNet := scopeAfter.cog - scopeBefore.cog
 	res.Rationale = append(res.Rationale,
-		fmt.Sprintf("modified callables: %d increased, %d decreased; net cyclomatic Δ%+d", increased, decreased, modNet),
-		fmt.Sprintf("added callables: %d (cyclomatic %d); deleted callables: %d (cyclomatic %d)", added.n, added.cc, deleted.n, deleted.cc),
-		fmt.Sprintf("changed-scope cyclomatic %d→%d (Δ%+d), hotspots %d→%d", scopeBefore.cc, scopeAfter.cc, totalNet, scopeBefore.hot, scopeAfter.hot),
+		fmt.Sprintf("modified callables: %d increased, %d decreased; net cognitive Δ%+d", increased, decreased, modNet),
+		fmt.Sprintf("added callables: %d (cognitive %d); deleted callables: %d (cognitive %d)", added.n, added.cog, deleted.n, deleted.cog),
+		fmt.Sprintf("changed-scope cognitive %d→%d (Δ%+d), hotspots %d→%d", scopeBefore.cog, scopeAfter.cog, totalNet, scopeBefore.hot, scopeAfter.hot),
 	)
-	if modNet < 0 && added.n > 0 && added.cc >= -modNet {
-		res.Rationale = append(res.Rationale, fmt.Sprintf("complexity removed from modified callables (Δ%d) is matched by %d added callables (cyclomatic %d): this is extraction/redistribution, not net removal", modNet, added.n, added.cc))
+	if modNet < 0 && added.n > 0 && added.cog >= -modNet {
+		res.Rationale = append(res.Rationale, fmt.Sprintf("complexity removed from modified callables (Δ%d) is matched by %d added callables (cognitive %d): this is extraction/redistribution, not net removal", modNet, added.n, added.cog))
 	}
 	if errSyms > 0 {
 		res.Diagnostics = append(res.Diagnostics, model.Diagnostic{Severity: model.SevWarning, Code: "metrics_in_error_region", Message: fmt.Sprintf("%d changed callables overlap syntax errors; their metrics are unreliable", errSyms)})
@@ -169,33 +170,34 @@ func (an Analyzer) Analyze(ctx *analyzer.Context) (*analyzer.Result, error) {
 		res.ScoreRule = "mixed: degradation and improvement signals both present → 0"
 	case degrade:
 		score = -1
-		res.ScoreRule = fmt.Sprintf("pre-existing hotspotΔ>0, modified net cyclomatic ≥ %d, or new hotspot callables → -1", cfg.DegradeAt)
+		res.ScoreRule = fmt.Sprintf("pre-existing hotspotΔ>0, modified net cognitive ≥ %d, or new hotspot callables → -1", cfg.DegradeAt)
 		if existingHot >= 2 || modNet >= cfg.SignificantDegradeAt {
 			score = -2
-			res.ScoreRule = fmt.Sprintf("pre-existing hotspotΔ ≥ 2 or modified net cyclomatic ≥ %d → -2", cfg.SignificantDegradeAt)
+			res.ScoreRule = fmt.Sprintf("pre-existing hotspotΔ ≥ 2 or modified net cognitive ≥ %d → -2", cfg.SignificantDegradeAt)
 		}
 	case improve:
 		score = 1
-		res.ScoreRule = fmt.Sprintf("pre-existing hotspotΔ<0 or modified net cyclomatic ≤ -%d → +1", cfg.DegradeAt)
+		res.ScoreRule = fmt.Sprintf("pre-existing hotspotΔ<0 or modified net cognitive ≤ -%d → +1", cfg.DegradeAt)
 		if (existingHot <= -2 || modNet <= -cfg.SignificantDegradeAt) && totalNet < 0 {
 			score = 2
 			res.ScoreRule = fmt.Sprintf("(pre-existing hotspotΔ ≤ -2 or modified net ≤ -%d) and changed-scope total decreased → +2", cfg.SignificantDegradeAt)
 		}
 	default:
-		res.ScoreRule = "no hotspot change and |modified net cyclomatic| below threshold → 0"
+		res.ScoreRule = "no hotspot change and |modified net cognitive| below threshold → 0"
 	}
 	res.Measurements = append(res.Measurements,
 		analyzer.Count("hotspot_delta_preexisting", "modified_and_deleted", existingHot, "callables"),
 		analyzer.Count("hotspots_added", "added_callables", added.hot, "callables"),
 	)
 	res.Score = &score
-	res.Summary = fmt.Sprintf("modified callables net cyclomatic Δ%+d; %d added (cc %d), %d deleted (cc %d); hotspots %d→%d",
-		modNet, added.n, added.cc, deleted.n, deleted.cc, scopeBefore.hot, scopeAfter.hot)
+	res.Summary = fmt.Sprintf("modified callables net cognitive Δ%+d; %d added (cognitive %d), %d deleted (cognitive %d); hotspots %d→%d",
+		modNet, added.n, added.cog, deleted.n, deleted.cog, scopeBefore.hot, scopeAfter.hot)
 	return res, nil
 }
 
 func metricRows(b, t *model.Metrics) []analyzer.Measurement {
 	return []analyzer.Measurement{
+		analyzer.Measure("cognitive", "", b.Cognitive, t.Cognitive, ""),
 		analyzer.Measure("cyclomatic", "", b.Cyclomatic, t.Cyclomatic, ""),
 		analyzer.Measure("decision_points", "", b.Decisions, t.Decisions, ""),
 		analyzer.Measure("max_nesting", "", b.MaxNesting, t.MaxNesting, ""),

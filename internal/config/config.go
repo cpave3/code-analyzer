@@ -77,9 +77,10 @@ type Duplication struct {
 
 // Complexity thresholds.
 type Complexity struct {
-	HotspotCyclomatic int `json:"hotspotCyclomatic"` // a callable at/above this is a hotspot
-	HotspotNesting    int `json:"hotspotNesting"`
-	// Scoring on modified (pre-existing) callables' net cyclomatic delta.
+	// HotspotCognitive: a callable whose cognitive complexity is above this
+	// is a hotspot, and owes the excess as debt.
+	HotspotCognitive int `json:"hotspotCognitive"`
+	// Scoring on modified (pre-existing) callables' net cognitive delta.
 	DegradeAt            int `json:"degradeAt"`
 	SignificantDegradeAt int `json:"significantDegradeAt"`
 }
@@ -114,7 +115,7 @@ func Default() *Config {
 		ConfigVersion: Version,
 		Exclude:       []string{},
 		Duplication:   Duplication{MinTokens: 40, NearThreshold: 0.85, DegradeAt: 1, SignificantDegradeAt: 3},
-		Complexity:    Complexity{HotspotCyclomatic: 10, HotspotNesting: 4, DegradeAt: 3, SignificantDegradeAt: 10},
+		Complexity:    Complexity{HotspotCognitive: 15, DegradeAt: 3, SignificantDegradeAt: 15},
 		Architecture:  Architecture{Rules: []Rule{}},
 		Scope:         Scope{FormattingOnlyChurnAt: 3},
 	}
@@ -133,6 +134,9 @@ func Load(path string) (*Config, error) {
 	dec := json.NewDecoder(strings.NewReader(string(data)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(c); err != nil {
+		if strings.Contains(err.Error(), `"hotspotCyclomatic"`) || strings.Contains(err.Error(), `"hotspotNesting"`) {
+			err = fmt.Errorf("%w (complexity is now cognitive complexity: use complexity.hotspotCognitive)", err)
+		}
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	if c.ConfigVersion != Version {

@@ -1,19 +1,17 @@
-// Package scorev2 is the experimental second scoring model. It sits beside
-// the frozen scoring/v1 analyzers and does not change them.
+// Package scorev2 is the debt model.
 //
 // v2 measures an absolute snapshot of a codebase (and of each module in it)
-// as debt points from four transparent components, then derives deltas as
+// as debt points from transparent components, then derives deltas as
 // after − before. Because every component is a function of a single
 // snapshot, deltas telescope: the per-step deltas along a first-parent chain
 // sum exactly to the net delta. Debt is additive across modules: module debts
 // sum to the codebase debt.
 //
-//   - complexity debt: cyclomatic points at or above the hotspot threshold, Σ max(0, cc − H + 1)
-//   - nesting debt:    nesting levels at or above the nesting threshold, Σ max(0, depth − N + 1)
+//   - complexity debt: cognitive complexity above the hotspot threshold, Σ max(0, cognitive − H)
 //
-// so a callable carries complexity or nesting debt exactly when it is a
-// hotspot (cc ≥ H or depth ≥ N), and growth below the thresholds carries none
-// (it is reported separately as decision points).
+// so a callable carries complexity debt exactly when it is a hotspot
+// (cognitive > H), and growth below the threshold carries none. Cognitive
+// complexity already charges nesting, so there is no separate nesting debt.
 //   - duplication debt: redundant tokens in structural clone groups / tokens-per-point
 //   - architecture debt: configured rule-violating edges and units in cycles
 //
@@ -24,8 +22,10 @@
 package scorev2
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
@@ -42,8 +42,7 @@ const (
 
 // Weights convert raw excess into debt points. They are uncalibrated defaults.
 type Weights struct {
-	CyclomaticExcess float64 `json:"cyclomaticExcessPoint"`   // debt per cyclomatic point at or above the hotspot threshold
-	NestingExcess    float64 `json:"nestingExcessLevel"`      // debt per nesting level at or above the nesting threshold
+	CognitiveExcess  float64 `json:"cognitiveExcessPoint"`    // debt per cognitive point above the hotspot threshold
 	TokensPerPoint   float64 `json:"redundantTokensPerPoint"` // redundant clone tokens per debt point
 	RuleViolation    float64 `json:"ruleViolationEdge"`       // debt per configured-rule-violating edge
 	CycleUnit        float64 `json:"cycleUnit"`               // debt per unit inside a dependency cycle
@@ -52,42 +51,41 @@ type Weights struct {
 
 // DefaultWeights returns the v2 defaults.
 func DefaultWeights() Weights {
-	return Weights{CyclomaticExcess: 1, NestingExcess: 2, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20, HalfScoreDensity: 25}
+	return Weights{CognitiveExcess: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20, HalfScoreDensity: 25}
 }
 
 // Thresholds copied from the configuration.
 type Thresholds struct {
-	HotspotCyclomatic int `json:"hotspotCyclomatic"`
-	HotspotNesting    int `json:"hotspotNesting"`
-	MinTokens         int `json:"minCloneTokens"`
+	HotspotCognitive int `json:"hotspotCognitive"`
+	MinTokens        int `json:"minCloneTokens"`
 }
 
 // Components are raw, integer-or-token measurements of a unit.
 type Components struct {
-	SourceFiles      int     `json:"sourceFiles"`
-	SourceLines      int     `json:"sourceLines"`
-	Callables        int     `json:"callables"`
-	CyclomaticTotal  int     `json:"cyclomaticTotal"`
-	DecisionPoints   int     `json:"decisionPoints"`
-	Hotspots         int     `json:"hotspots"`
-	CyclomaticExcess int     `json:"cyclomaticExcess"`
-	NestingExcess    int     `json:"nestingExcess"`
-	ClonedCallables  int     `json:"clonedCallables"`               // members of structural clone groups (size ≥ 2)
-	ExactRedundant   int     `json:"exactRedundant,omitempty"`      // Σ(group size − 1), exact groups (codebase only)
-	StructRedundant  int     `json:"structuralRedundant,omitempty"` // Σ(group size − 1), structural groups (codebase only)
-	RedundantTokens  float64 `json:"redundantTokens"`
-	RuleViolations   int     `json:"ruleViolations"`
-	CycleUnits       int     `json:"cycleUnits"`
-	InternalEdges    int     `json:"internalEdges"` // codebase: all edges; module: fan-out
+	SourceFiles     int     `json:"sourceFiles"`
+	SourceLines     int     `json:"sourceLines"`
+	Callables       int     `json:"callables"`
+	CognitiveTotal  int     `json:"cognitiveTotal"`
+	CyclomaticTotal int     `json:"cyclomaticTotal"` // measured, not judged
+	DecisionPoints  int     `json:"decisionPoints"`  // measured, not judged
+	Hotspots        int     `json:"hotspots"`        // callables with cognitive complexity above the threshold
+	CognitiveExcess int     `json:"cognitiveExcess"`
+	ClonedCallables int     `json:"clonedCallables"`               // members of structural clone groups (size ≥ 2)
+	ExactRedundant  int     `json:"exactRedundant,omitempty"`      // Σ(group size − 1), exact groups (codebase only)
+	StructRedundant int     `json:"structuralRedundant,omitempty"` // Σ(group size − 1), structural groups (codebase only)
+	RedundantTokens float64 `json:"redundantTokens"`
+	RuleViolations  int     `json:"ruleViolations"`
+	CycleUnits      int     `json:"cycleUnits"`
+	InternalEdges   int     `json:"internalEdges"` // codebase: all edges; module: fan-out
 }
 
 // Sub returns c − o.
 func (c Components) Sub(o Components) Components {
 	return Components{
 		SourceFiles: c.SourceFiles - o.SourceFiles, SourceLines: c.SourceLines - o.SourceLines,
-		Callables: c.Callables - o.Callables, CyclomaticTotal: c.CyclomaticTotal - o.CyclomaticTotal,
+		Callables: c.Callables - o.Callables, CognitiveTotal: c.CognitiveTotal - o.CognitiveTotal, CyclomaticTotal: c.CyclomaticTotal - o.CyclomaticTotal,
 		DecisionPoints: c.DecisionPoints - o.DecisionPoints, Hotspots: c.Hotspots - o.Hotspots,
-		CyclomaticExcess: c.CyclomaticExcess - o.CyclomaticExcess, NestingExcess: c.NestingExcess - o.NestingExcess,
+		CognitiveExcess: c.CognitiveExcess - o.CognitiveExcess,
 		ClonedCallables: c.ClonedCallables - o.ClonedCallables, ExactRedundant: c.ExactRedundant - o.ExactRedundant,
 		StructRedundant: c.StructRedundant - o.StructRedundant, RedundantTokens: c.RedundantTokens - o.RedundantTokens,
 		RuleViolations: c.RuleViolations - o.RuleViolations, CycleUnits: c.CycleUnits - o.CycleUnits,
@@ -99,11 +97,11 @@ func (c *Components) add(o Components) {
 	c.SourceFiles += o.SourceFiles
 	c.SourceLines += o.SourceLines
 	c.Callables += o.Callables
+	c.CognitiveTotal += o.CognitiveTotal
 	c.CyclomaticTotal += o.CyclomaticTotal
 	c.DecisionPoints += o.DecisionPoints
 	c.Hotspots += o.Hotspots
-	c.CyclomaticExcess += o.CyclomaticExcess
-	c.NestingExcess += o.NestingExcess
+	c.CognitiveExcess += o.CognitiveExcess
 	c.ClonedCallables += o.ClonedCallables
 	c.RedundantTokens += o.RedundantTokens
 	c.RuleViolations += o.RuleViolations
@@ -113,35 +111,83 @@ func (c *Components) add(o Components) {
 // Debt is debt points by component.
 type Debt struct {
 	Complexity   float64 `json:"complexity"`
-	Nesting      float64 `json:"nesting"`
 	Duplication  float64 `json:"duplication"`
 	Architecture float64 `json:"architecture"`
 	Total        float64 `json:"total"`
 }
 
 // Sub returns d − o.
-func (d Debt) Sub(o Debt) Debt {
-	return Debt{d.Complexity - o.Complexity, d.Nesting - o.Nesting, d.Duplication - o.Duplication, d.Architecture - o.Architecture, d.Total - o.Total}
-}
+func (d Debt) Sub(o Debt) Debt { return d.each(o, func(a, b float64) float64 { return a - b }) }
 
 // Scale returns d × f.
-func (d Debt) Scale(f float64) Debt {
-	return Debt{d.Complexity * f, d.Nesting * f, d.Duplication * f, d.Architecture * f, d.Total * f}
+func (d Debt) Scale(f float64) Debt { return d.each(d, func(a, _ float64) float64 { return a * f }) }
+
+func (d Debt) rounded() Debt { return d.each(d, func(a, _ float64) float64 { return r2(a) }) }
+
+// Add returns d + o.
+func (d Debt) Add(o Debt) Debt { return d.each(o, func(a, b float64) float64 { return a + b }) }
+
+// Rounded is d with each component rounded to 2 decimals.
+func (d Debt) Rounded() Debt { return d.rounded() }
+
+// each applies op to each component of d and o.
+func (d Debt) each(o Debt, op func(a, b float64) float64) Debt {
+	return Debt{op(d.Complexity, o.Complexity), op(d.Duplication, o.Duplication), op(d.Architecture, o.Architecture), op(d.Total, o.Total)}
 }
 
-func (d Debt) rounded() Debt {
-	return Debt{r2(d.Complexity), r2(d.Nesting), r2(d.Duplication), r2(d.Architecture), r2(d.Total)}
+// debtPart is one component of debt.
+type debtPart struct {
+	name string
+	get  func(Debt) float64
+}
+
+// debtParts are the components of debt, in report order.
+var debtParts = []debtPart{
+	{"complexity", func(d Debt) float64 { return d.Complexity }},
+	{"duplication", func(d Debt) float64 { return d.Duplication }},
+	{"architecture", func(d Debt) float64 { return d.Architecture }},
+}
+
+// PartsText lists debt by component, as "complexity 1.00, duplication 2.00"
+// (signed: "+1.00").
+func (d Debt) PartsText(signed bool) string {
+	var out []string
+	for _, p := range debtParts {
+		v := fmt.Sprintf("%.2f", p.get(d))
+		if signed {
+			v = fmt.Sprintf("%+.2f", p.get(d))
+		}
+		out = append(out, p.name+" "+v)
+	}
+	return strings.Join(out, ", ")
+}
+
+// partCells are table cells, one per component, after a leading "|".
+func partCells(d Debt, format func(float64) string) string {
+	var b strings.Builder
+	for _, p := range debtParts {
+		b.WriteString(" " + format(p.get(d)) + " |")
+	}
+	return b.String()
+}
+
+// partHeads are table headings, one per component, and their alignment row.
+func partHeads(prefix string) (heads, align string) {
+	for _, p := range debtParts {
+		heads += " " + prefix + p.name + " |"
+		align += "---:|"
+	}
+	return heads, align
 }
 
 // DebtOf converts components into debt.
 func DebtOf(c Components, w Weights) Debt {
 	d := Debt{
-		Complexity:   float64(c.CyclomaticExcess) * w.CyclomaticExcess,
-		Nesting:      float64(c.NestingExcess) * w.NestingExcess,
+		Complexity:   float64(c.CognitiveExcess) * w.CognitiveExcess,
 		Duplication:  c.RedundantTokens / w.TokensPerPoint,
 		Architecture: float64(c.RuleViolations)*w.RuleViolation + float64(c.CycleUnits)*w.CycleUnit,
 	}
-	d.Total = d.Complexity + d.Nesting + d.Duplication + d.Architecture
+	d.Total = d.Complexity + d.Duplication + d.Architecture
 	return d
 }
 
@@ -164,20 +210,19 @@ func finishUnit(u *Unit, w Weights) {
 	}
 }
 
-// CallableDebt is one callable's complexity and nesting debt.
+// CallableDebt is one callable's debt and the measurements behind it.
 type CallableDebt struct {
 	Module     string  `json:"module"`
 	File       string  `json:"file"`
 	Name       string  `json:"name"`
 	StartLine  int     `json:"startLine"`
 	EndLine    int     `json:"endLine"`
-	Cyclomatic int     `json:"cyclomatic"`
-	Nesting    int     `json:"nesting"`
+	Cognitive  int     `json:"cognitive"`
+	Cyclomatic int     `json:"cyclomatic"` // measured, not judged
+	Nesting    int     `json:"nesting"`    // measured, not judged
 	Lines      int     `json:"lines"`
 	Decisions  int     `json:"decisions"`
 	Debt       float64 `json:"debt"`
-	CCDebt     float64 `json:"cyclomaticDebt"`
-	NestDebt   float64 `json:"nestingDebt"`
 	Language   string  `json:"language"`
 	Key        string  `json:"-"`
 }
@@ -243,9 +288,30 @@ type Analysis struct {
 	Cycles     [][]string
 }
 
+// callable adds one callable's measurements and debt to its module: it is a
+// hotspot when its cognitive complexity is above the threshold, and owes
+// the excess.
+func (a *Analysis) callable(u *Unit, s *model.Symbol, language string) {
+	m := s.Metrics
+	c := &u.Components
+	c.Callables++
+	c.CognitiveTotal += m.Cognitive
+	c.CyclomaticTotal += m.Cyclomatic
+	c.DecisionPoints += m.Decisions
+	excess := max0(m.Cognitive - a.Thresholds.HotspotCognitive)
+	if excess == 0 {
+		return
+	}
+	c.Hotspots++
+	c.CognitiveExcess += excess
+	a.Callables = append(a.Callables, CallableDebt{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine,
+		Cognitive: m.Cognitive, Cyclomatic: m.Cyclomatic, Nesting: m.MaxNesting, Lines: m.Lines, Decisions: m.Decisions,
+		Debt: float64(excess) * a.Weights.CognitiveExcess, Language: language, Key: s.Key})
+}
+
 // Analyze measures a snapshot.
 func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
-	a := &Analysis{Weights: w, Thresholds: Thresholds{cfg.Complexity.HotspotCyclomatic, cfg.Complexity.HotspotNesting, cfg.Duplication.MinTokens}}
+	a := &Analysis{Weights: w, Thresholds: Thresholds{cfg.Complexity.HotspotCognitive, cfg.Duplication.MinTokens}}
 	mods := map[string]*Unit{}
 	mod := func(f *index.File) *Unit {
 		id := f.Adapter.PackageOf(f.Path)
@@ -296,28 +362,11 @@ func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
 		a.Coverage.SupportedByteShare = r4(float64(supBytes) / float64(allBytes))
 	}
 
-	// Complexity and nesting.
-	H, N := cfg.Complexity.HotspotCyclomatic, cfg.Complexity.HotspotNesting
+	// Callables: complexity.
 	for _, s := range snap.Symbols {
 		f := snap.Files[s.File]
-		if !s.Callable() || f == nil || f.Class != model.ClassSource || !f.Supported() || !lang.Has(f.Adapter, lang.CapComplexity) {
-			continue
-		}
-		m := s.Metrics
-		u := mod(f)
-		u.Components.Callables++
-		u.Components.CyclomaticTotal += m.Cyclomatic
-		u.Components.DecisionPoints += m.Decisions
-		if m.Cyclomatic >= H || m.MaxNesting >= N {
-			u.Components.Hotspots++
-		}
-		ce, ne := max0(m.Cyclomatic-H+1), max0(m.MaxNesting-N+1)
-		u.Components.CyclomaticExcess += ce
-		u.Components.NestingExcess += ne
-		if d := float64(ce)*w.CyclomaticExcess + float64(ne)*w.NestingExcess; d > 0 {
-			a.Callables = append(a.Callables, CallableDebt{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine,
-				Cyclomatic: m.Cyclomatic, Nesting: m.MaxNesting, Lines: m.Lines, Decisions: m.Decisions, Debt: d,
-				CCDebt: float64(ce) * w.CyclomaticExcess, NestDebt: float64(ne) * w.NestingExcess, Language: f.Language, Key: s.Key})
+		if s.Callable() && f != nil && f.Class == model.ClassSource && f.Supported() && lang.Has(f.Adapter, lang.CapComplexity) {
+			a.callable(mod(f), s, f.Language)
 		}
 	}
 	sort.SliceStable(a.Callables, func(i, j int) bool {

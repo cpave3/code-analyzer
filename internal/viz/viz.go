@@ -46,10 +46,11 @@ type Callable struct {
 	Name       string  `json:"name"`
 	File       string  `json:"file"`
 	Line       int     `json:"line"`
-	Cyclomatic int     `json:"cc"`
-	Nesting    int     `json:"nest"`
+	Cognitive  int     `json:"cog"`
+	Cyclomatic int     `json:"cc"`   // measured, not judged
+	Nesting    int     `json:"nest"` // measured, not judged
 	Lines      int     `json:"lines"`
-	Debt       float64 `json:"debt"` // complexity + nesting debt
+	Debt       float64 `json:"debt"` // the callable's own debt (complexity)
 	CloneDebt  float64 `json:"cloneDebt"`
 }
 
@@ -114,7 +115,7 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 		Weights: a.Weights, Coverage: a.Coverage, Codebase: a.Codebase, Languages: a.Languages, Cycles: a.Cycles,
 		Notes: []string{
 			"POC view of scoring/v2-experimental debt: node size and colour are uncalibrated structural proxies, not quality verdicts",
-			"callables shown carry complexity/nesting debt (hotspots) or belong to a structural clone group; other callables are omitted",
+			"callables shown carry complexity debt (hotspots: cognitive complexity above the threshold) or belong to a structural clone group; other callables are omitted",
 			"TypeScript complexity includes inline callbacks and JSX conditionals; cross-language sizes are not directly comparable",
 			"import edges are module (directory/package) level; architecture rules are only those configured",
 		}}
@@ -127,7 +128,7 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 		langOf[m.ID] = m.Language
 		mm := Module{ID: k, Language: m.Language, Group: group(m.ID), Lines: m.Components.SourceLines, Callables: m.Components.Callables,
 			Hotspots: m.Components.Hotspots, Debt: m.Debt, Score: m.Score}
-		mm.Debt = scorev2.Debt{Complexity: r2(m.Debt.Complexity), Nesting: r2(m.Debt.Nesting), Duplication: r2(m.Debt.Duplication), Architecture: r2(m.Debt.Architecture), Total: r2(m.Debt.Total)}
+		mm.Debt = m.Debt.Rounded()
 		if m.DebtPerKLOC != nil {
 			mm.DebtPerKLOC = *m.DebtPerKLOC
 		}
@@ -144,13 +145,13 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 	for _, c := range a.Callables {
 		id := cid(c.File, c.StartLine, c.Name)
 		calls[id] = &Callable{ID: id, Module: modKey(fileLang(c.File), c.Module), Name: c.Name, File: c.File, Line: c.StartLine,
-			Cyclomatic: c.Cyclomatic, Nesting: c.Nesting, Lines: c.Lines, Debt: c.Debt}
+			Cognitive: c.Cognitive, Cyclomatic: c.Cyclomatic, Nesting: c.Nesting, Lines: c.Lines, Debt: c.Debt}
 	}
 	// metrics for clone members that are not hotspots
 	metrics := map[string]*Callable{}
 	for _, s := range snap.Symbols {
 		if s.Callable() {
-			metrics[cid(s.File, s.StartLine, s.DisplayName())] = &Callable{Cyclomatic: s.Metrics.Cyclomatic, Nesting: s.Metrics.MaxNesting, Lines: s.Metrics.Lines}
+			metrics[cid(s.File, s.StartLine, s.DisplayName())] = &Callable{Cognitive: s.Metrics.Cognitive, Cyclomatic: s.Metrics.Cyclomatic, Nesting: s.Metrics.MaxNesting, Lines: s.Metrics.Lines}
 		}
 	}
 	for _, g := range a.Clones {
@@ -162,7 +163,7 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 			if c == nil {
 				c = &Callable{ID: id, Module: modKey(fileLang(m.File), m.Module), Name: m.Name, File: m.File, Line: m.StartLine}
 				if mt := metrics[id]; mt != nil {
-					c.Cyclomatic, c.Nesting, c.Lines = mt.Cyclomatic, mt.Nesting, mt.Lines
+					c.Cognitive, c.Cyclomatic, c.Nesting, c.Lines = mt.Cognitive, mt.Cyclomatic, mt.Nesting, mt.Lines
 				}
 				calls[id] = c
 			}
@@ -254,7 +255,7 @@ func sameCycle(cycles [][]string, a, b string) bool {
 	return false
 }
 
-// Trim keeps the n callables with the largest total debt (complexity, nesting
+// Trim keeps the n callables with the largest total debt (their own debt
 // and clone share) and drops clone groups left with fewer than two members.
 // Modules and import edges are kept. n <= 0 keeps everything.
 func (d *Data) Trim(n int) {

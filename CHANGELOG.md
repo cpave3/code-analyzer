@@ -4,6 +4,20 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Cognitive complexity judges complexity everywhere.** The Go,
+  TypeScript and C# adapters measure cognitive complexity (SonarSource's
+  definition: breaks in linear flow, weighted by nesting; a flat switch is 1,
+  a function has no base cost). v2 debt, hotspots, gates, explain and check
+  factors and remediation, the graph, v1's complexity analyzer and the Claude
+  Code skill use it. A hotspot is a callable above
+  `complexity.hotspotCognitive` (default 15), and owes the excess as debt.
+  The separate nesting debt is gone (cognitive complexity charges nesting);
+  `hotspotCyclomatic` and `hotspotNesting` are no longer accepted.
+  Cyclomatic complexity, decision points and max nesting are still
+  measured and reported, and judge nothing. The changed-callables ledger and
+  the existing-callable gate (`no_complexity_growth_in_existing_callables`)
+  count cognitive complexity; v1's `significantDegradeAt` default is 15
+  (cognitive points). Debt numbers are not comparable with earlier reports.
 - **The Legato hook declares its binary in `requires.paths`** (CE-8) instead
   of naming a Legato resource, so it is on without one. It needs a Legato
   with `requires.paths` (LEG-730): **upgrade Legato first**, since an older

@@ -83,7 +83,7 @@ func TestV2SnapshotSeparatesFixturePairs(t *testing.T) {
 	}{
 		{"reuse", "duplication", func(s *scorev2.SnapshotReport) float64 { return s.Codebase.Debt.Duplication }},
 		{"consolidate", "duplication", func(s *scorev2.SnapshotReport) float64 { return s.Codebase.Debt.Duplication }},
-		{"complexity", "complexity+nesting", func(s *scorev2.SnapshotReport) float64 { return s.Codebase.Debt.Complexity + s.Codebase.Debt.Nesting }},
+		{"complexity", "complexity", func(s *scorev2.SnapshotReport) float64 { return s.Codebase.Debt.Complexity }},
 		{"layering", "architecture", func(s *scorev2.SnapshotReport) float64 { return s.Codebase.Debt.Architecture }},
 	}
 	for _, c := range cases {
@@ -148,15 +148,15 @@ func TestV2DeltaTelescopesAcrossSteps(t *testing.T) {
 	}
 }
 
-// The decision-point versus base-point split and the advisory gates.
+// The cognitive ledger of the changed callables and the advisory gates.
 func TestV2DeltaDecomposesChangedCallables(t *testing.T) {
 	good := deltaV2(t, repos["complexity"], "", "base", "good")
 	bad := deltaV2(t, repos["complexity"], "", "base", "bad")
-	if good.Changed.NetBasePoints <= 0 {
-		t.Errorf("extraction adds functions, so base points should rise: %+v", good.Changed)
+	if good.Changed.Added != 3 || good.Changed.ModifiedCognitive[1] >= good.Changed.ModifiedCognitive[0] {
+		t.Errorf("extraction moves complexity into 3 new helpers: %+v", good.Changed)
 	}
-	if bad.Changed.ModifiedDecisions[1] <= bad.Changed.ModifiedDecisions[0] {
-		t.Errorf("nesting variant should add decision points to the existing callable: %+v", bad.Changed)
+	if bad.Changed.ModifiedCognitive[1] <= bad.Changed.ModifiedCognitive[0] {
+		t.Errorf("nesting variant should add cognitive complexity to the existing callable: %+v", bad.Changed)
 	}
 	gate := func(d *scorev2.DeltaReport, name string) bool {
 		for _, g := range d.Gates {
@@ -167,7 +167,7 @@ func TestV2DeltaDecomposesChangedCallables(t *testing.T) {
 		t.Fatalf("gate %s missing", name)
 		return false
 	}
-	if gate(bad, "no_branch_growth_in_existing_callables") {
+	if gate(bad, "no_complexity_growth_in_existing_callables") {
 		t.Error("bad variant should fail the existing-callable branch gate")
 	}
 	dup := deltaV2(t, repos["reuse"], "", "base", "bad")

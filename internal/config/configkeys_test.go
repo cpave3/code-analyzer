@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,9 +16,14 @@ func TestConfigKeys(t *testing.T) {
 		}
 		return Load(p)
 	}
-	// Without the section the hash is what it was before configKeys existed.
-	if h := Default().Hash(); h != "d5b3653d4ad9faa0" {
-		t.Errorf("default hash changed: %s", h)
+	// Without the section the hashed config does not mention it, so the hash
+	// is what it would be without configKeys.
+	if data, _ := json.Marshal(Default()); strings.Contains(string(data), "configKeys") {
+		t.Errorf("an empty configKeys is hashed: %s", data)
+	}
+	// An old complexity threshold gets a pointer to the new one.
+	if _, err := load(`{"configVersion": 1, "complexity": {"hotspotCyclomatic": 12}}`); err == nil || !strings.Contains(err.Error(), "hotspotCognitive") {
+		t.Errorf("hotspotCyclomatic: %v", err)
 	}
 	c, err := load(`{"configVersion": 1, "configKeys": {"declarations": [".env.example", "deploy/app.env"]}}`)
 	if err != nil || len(c.ConfigKeys.Declarations) != 2 || c.Hash() == Default().Hash() {

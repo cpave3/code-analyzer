@@ -1,6 +1,6 @@
 ---
 name: codeeval-complexity
-description: Check a change or a module for complexity, nesting, duplication and dependency-rule debt with codeeval, and fix the reported factors without gaming the metrics. Use when asked to check a PR or branch for added complexity, to reduce complexity/duplication in a module or path, or when a codeeval hook reports new debt.
+description: Check a change or a module for complexity, duplication and dependency-rule debt with codeeval, and fix the reported factors without gaming the metrics. Use when asked to check a PR or branch for added complexity, to reduce complexity/duplication in a module or path, or when a codeeval hook reports new debt.
 ---
 
 # Checking and fixing complexity with codeeval
@@ -46,8 +46,8 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
      characterisation tests first if they do not.
    - Apply the factor's remediation (see "How to fix" below).
 3. Re-run `codeeval check`. The factor should be gone or reduced, no new
-   factors should appear, and `decision points` for changed callables should
-   not rise. Run the project's tests.
+   factors should appear, and the cognitive complexity of the changed
+   callables should not rise. Run the project's tests.
 4. Stop when the check passes, or when the remaining factors are justified. In
    that case, write a short won't-fix note (factor, reason) in the PR
    description instead of forcing a change.
@@ -63,12 +63,13 @@ exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
 
 ## How to fix each kind
 
-- **complexity** (cyclomatic ≥ threshold): separate independent
-  responsibilities into cohesive, well-named functions. Use guard clauses and
-  early returns. Merge conditions with the same outcome. Remove dead branches.
-  Keep every new helper below the threshold.
-- **nesting**: invert conditions into guard clauses, and extract the
-  innermost loop or branch body into a named function.
+- **complexity** (cognitive complexity above the threshold): remove
+  branches first: merge conditions with the same outcome, drop dead cases,
+  call existing code that already does a step. Flatten nesting with guard
+  clauses and early returns; each level of nesting raises the cost of every
+  branch inside it. Extract a self-contained step into a function with a
+  narrow interface and one purpose; keep every new helper at or below the
+  threshold.
 - **duplication**: confirm the copies really mean the same thing, then move
   one implementation to a module all callers may import (respecting
   architecture rules) and delete the copies. Structural matches may differ in
@@ -94,8 +95,8 @@ whatever the score.
 ## Do not
 
 - Do not split functions mechanically just to get under the threshold. If the
-  branching only moves into helpers, `decision points` stay the same; the
-  report shows this.
+  branching only moves into helpers, the changed callables' cognitive total
+  stays the same; the report shows this.
 - Do not delete features, move logic into opaque data tables, or reshape
   syntax only to lower the number.
 - Do not weaken or delete tests, or change behaviour, to make a refactor pass.

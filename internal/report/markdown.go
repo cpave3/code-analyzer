@@ -289,14 +289,14 @@ func WriteHistoryMarkdown(w io.Writer, h *History) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "## Key measurements per step")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "| # | Commit | dup Δ (struct redundancy) | modified cc Δ | added callables (cc) | deleted callables (cc) | hotspots before→after | edges +/- | cycles Δ | obsolete kept | API +/-/~ |")
+	fmt.Fprintln(w, "| # | Commit | dup Δ (struct redundancy) | modified cognitive Δ | added callables (cognitive) | deleted callables (cognitive) | hotspots before→after | edges +/- | cycles Δ | obsolete kept | API +/-/~ |")
 	fmt.Fprintln(w, "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
 	key := func(label, commit string, r *Report) {
 		fmt.Fprintf(w, "| %s | `%s` | %s | %s | %s (%s) | %s (%s) | %s→%s | +%s/-%s | %s | %s | +%s/-%s/~%s |\n", label, short(commit),
 			delta(r, "duplication", "structural_redundant_callables", ""),
-			delta(r, "complexity", "cyclomatic_sum", "modified_callables"),
-			val(r, "complexity", "callables_added"), val(r, "complexity", "cyclomatic_sum_added"),
-			val(r, "complexity", "callables_deleted"), val(r, "complexity", "cyclomatic_sum_deleted"),
+			delta(r, "complexity", "cognitive_sum", "modified_callables"),
+			val(r, "complexity", "callables_added"), val(r, "complexity", "cognitive_sum_added"),
+			val(r, "complexity", "callables_deleted"), val(r, "complexity", "cognitive_sum_deleted"),
 			before(r, "complexity", "hotspot_callables"), after(r, "complexity", "hotspot_callables"),
 			val(r, "dependencies", "edges_added"), val(r, "dependencies", "edges_removed"),
 			delta(r, "dependencies", "cycles", ""),

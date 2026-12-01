@@ -36,17 +36,16 @@ type SnapshotReport struct {
 	Cycles     [][]string      `json:"cycles"`
 }
 
-// ChangedCallables decomposes complexity in the callables a change touched.
+// ChangedCallables decomposes cognitive complexity in the callables a change
+// touched, so a split shows whether complexity left or only moved.
 type ChangedCallables struct {
-	Modified           int    `json:"modified"`
-	ModifiedDecisions  [2]int `json:"modifiedDecisionsBeforeAfter"`
-	ModifiedCyclomatic [2]int `json:"modifiedCyclomaticBeforeAfter"`
-	Added              int    `json:"added"`
-	AddedDecisions     int    `json:"addedDecisions"`
-	Deleted            int    `json:"deleted"`
-	DeletedDecisions   int    `json:"deletedDecisions"`
-	NetDecisionPoints  int    `json:"netDecisionPoints"` // changed scope, after − before
-	NetBasePoints      int    `json:"netFunctionBasePoints"`
+	Modified          int    `json:"modified"`
+	ModifiedCognitive [2]int `json:"modifiedCognitiveBeforeAfter"`
+	Added             int    `json:"added"`
+	AddedCognitive    int    `json:"addedCognitive"`
+	Deleted           int    `json:"deleted"`
+	DeletedCognitive  int    `json:"deletedCognitive"`
+	NetCognitive      int    `json:"netCognitive"` // changed scope, after − before
 }
 
 // ModuleDelta is one module's change.
@@ -156,15 +155,16 @@ type DeltaReport struct {
 
 func notes() []string {
 	return []string{
-		"experimental scoring/v2: separate from and not comparable to scoring/v1 −2..+2 scores; v1 reports are unchanged",
-		"debt points = complexity (Σ max(0, cyclomatic − H + 1): debt exactly when a callable is a hotspot) + nesting (Σ max(0, depth − N + 1) × weight) + duplication (structural-clone redundant tokens ÷ tokens-per-point) + architecture (configured-rule-violating edges and units in cycles × weights)",
+		"experimental scoring/v2: separate from and not comparable to scoring/v1 −2..+2 scores",
+		"debt points = complexity (Σ max(0, cognitive − H): debt exactly when a callable is a hotspot; cognitive complexity charges nesting, so there is no separate nesting debt) + duplication (structural-clone redundant tokens ÷ tokens-per-point) + architecture (configured-rule-violating edges and units in cycles × weights)",
 		"debt is additive across modules and telescopes across commits (Δ = after − before of one snapshot function); telescoping is mathematical consistency under a fixed model and config, not empirical calibration",
 		"debt is an uncalibrated, size-sensitive structural proxy: deleting features or code, or reshaping syntax (e.g. splitting functions below the thresholds), can lower it without improving engineering; do not optimise it alone — keep the component and raw evidence, behaviour/test, coverage and scope checks",
 		"score = 100 × h ÷ (h + debt per 1,000 supported source lines), h = halfScoreDensity: a size-normalised view for comparing modules or codebases; it can be diluted by adding simple code and is never a target on its own",
 		"weights are uncalibrated defaults; the score is a structural index, not a measure of correctness, design quality or behaviour",
 		"only languages with adapters are measured; see coverage — unsupported source is not scored and not neutral",
 		"architecture debt reflects only the configured import-level rules; rules the configuration cannot express are not measured",
-		"complexity growth below the hotspot thresholds carries no debt; it is reported as decision points and checked by the existing-callable branch gate",
+		"complexity growth below the hotspot threshold carries no debt; it is reported in the cognitive ledger of the changed callables and checked by the existing-callable complexity gate",
+		"cyclomatic complexity, decision points and max nesting are reported as measurements; they feed no debt, gate or hotspot",
 		"gates are advisory checks, not merge decisions",
 	}
 }
@@ -256,38 +256,23 @@ func isSource(snap *index.Snapshot, s *model.Symbol) bool {
 
 func changed(base, target *index.Snapshot, cs *change.Set) ChangedCallables {
 	var c ChangedCallables
-	before, after, nb, na := 0, 0, 0, 0
 	for _, sc := range cs.Symbols {
 		b := sc.Base != nil && isSource(base, sc.Base)
 		t := sc.Target != nil && isSource(target, sc.Target)
 		switch {
-		case b && t:
-			if sc.Status == change.SymFormatting {
-				continue
-			}
+		case b && t && sc.Status != change.SymFormatting:
 			c.Modified++
-			c.ModifiedDecisions[0] += sc.Base.Metrics.Decisions
-			c.ModifiedDecisions[1] += sc.Target.Metrics.Decisions
-			c.ModifiedCyclomatic[0] += sc.Base.Metrics.Cyclomatic
-			c.ModifiedCyclomatic[1] += sc.Target.Metrics.Cyclomatic
-			before += sc.Base.Metrics.Decisions
-			after += sc.Target.Metrics.Decisions
-			nb++
-			na++
-		case t:
+			c.ModifiedCognitive[0] += sc.Base.Metrics.Cognitive
+			c.ModifiedCognitive[1] += sc.Target.Metrics.Cognitive
+		case t && !b:
 			c.Added++
-			c.AddedDecisions += sc.Target.Metrics.Decisions
-			after += sc.Target.Metrics.Decisions
-			na++
-		case b:
+			c.AddedCognitive += sc.Target.Metrics.Cognitive
+		case b && !t:
 			c.Deleted++
-			c.DeletedDecisions += sc.Base.Metrics.Decisions
-			before += sc.Base.Metrics.Decisions
-			nb++
+			c.DeletedCognitive += sc.Base.Metrics.Cognitive
 		}
 	}
-	c.NetDecisionPoints = after - before
-	c.NetBasePoints = na - nb
+	c.NetCognitive = c.ModifiedCognitive[1] - c.ModifiedCognitive[0] + c.AddedCognitive - c.DeletedCognitive
 	return c
 }
 
@@ -298,10 +283,9 @@ func gates(l Ledger, c ChangedCallables) []Gate {
 		g("no_new_structural_duplicates", l.Components.StructRedundant <= 0, itoa(l.Components.StructRedundant)+" structural redundant callables"),
 		g("no_new_rule_violations", l.Components.RuleViolations <= 0, itoa(l.Components.RuleViolations)+" rule-violating edges"),
 		g("no_new_cycles", l.Components.CycleUnits <= 0, itoa(l.Components.CycleUnits)+" units in cycles"),
-		g("no_branch_growth_in_existing_callables", c.ModifiedDecisions[1] <= c.ModifiedDecisions[0],
-			itoa(c.ModifiedDecisions[1]-c.ModifiedDecisions[0])+" decision points in modified pre-existing callables"),
-		g("no_hotspot_excess_growth", l.Components.CyclomaticExcess+l.Components.NestingExcess <= 0,
-			itoa(l.Components.CyclomaticExcess)+" cyclomatic excess, "+itoa(l.Components.NestingExcess)+" nesting excess"),
+		g("no_complexity_growth_in_existing_callables", c.ModifiedCognitive[1] <= c.ModifiedCognitive[0],
+			itoa(c.ModifiedCognitive[1]-c.ModifiedCognitive[0])+" cognitive complexity in modified pre-existing callables"),
+		g("no_hotspot_excess_growth", l.Components.CognitiveExcess <= 0, itoa(l.Components.CognitiveExcess)+" cognitive excess"),
 	}
 }
 
@@ -350,7 +334,7 @@ func moduleDeltas(before, after *Analysis) []ModuleDelta {
 		seen[k] = true
 		b, a := bm[k], am[k]
 		d := a.Debt.Sub(b.Debt).rounded()
-		if d.Total == 0 && d.Complexity == 0 && d.Duplication == 0 && d.Architecture == 0 && d.Nesting == 0 {
+		if d == (Debt{}) {
 			return
 		}
 		out = append(out, ModuleDelta{ID: k.id, Language: k.lang, DebtBefore: r2(b.Debt.Total), DebtAfter: r2(a.Debt.Total), DebtDelta: d, ScoreBefore: b.Score, ScoreAfter: a.Score})

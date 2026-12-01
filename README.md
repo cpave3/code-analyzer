@@ -1,7 +1,7 @@
 # CodeEval (POC)
 
 A local, read-only Go CLI that measures code quality **in the context of the
-repository**: duplication against existing code, complexity, nesting,
+repository**: duplication against existing code, cognitive complexity,
 dependency structure and rules, scope, and code left obsolete. It judges a
 change (or a snapshot) itself, not what an agent or workflow says about it.
 See [PRD.md](PRD.md) for the product brief, [TECH.md](TECH.md) for design and
@@ -168,7 +168,7 @@ The e2e tests fingerprint refs, status, stash, worktrees and every file
 | Dimension | Analyzer | Measures | Scored on |
 |---|---|---|---|
 | duplication | `duplication` | Exact clones (same token text) and structural clones (identifiers and literals abstracted) of callables with ≥40 tokens, compared across the whole repository before and after. Near-structural reuse candidates come from MinHash. | Net change in structural redundancy. Pre-existing duplication is not counted, and neither are renames or moves. Near-structural candidates are never scored. |
-| complexity | `complexity` | Per-callable cyclomatic complexity, decision points, max nesting, lines and statements for modified, added and deleted callables. Hotspot is cc ≥ 10 or nesting ≥ 4. | Net cyclomatic delta of modified (pre-existing) callables, plus hotspot transitions in existing code. New hotspot callables cap at -1. Moving complexity into new helpers is labelled as redistribution, not removal. |
+| complexity | `complexity` | Per-callable cognitive complexity for modified, added and deleted callables; cyclomatic complexity, decision points, max nesting, lines and statements as measurements. Hotspot is cognitive > 15. | Net cognitive delta of modified (pre-existing) callables, plus hotspot transitions in existing code. New hotspot callables cap at -1. Moving complexity into new helpers is labelled as redistribution, not removal. |
 | architecture_coupling | `dependencies` | Internal package edges added or removed, fan-in and fan-out of touched units, cycles (Tarjan SCC), and violations of configured forbidden-dependency rules, both new and pre-existing. | Cycles and new rule violations. New edges alone are reported but not judged. |
 | maintainability_scope | `scope` | Files, lines and symbols by class and status. Exported API changes. Callers affected (matched by name). Locality of the changed units in the dependency graph. | Only formatting- or rename-only churn in units unrelated to the main change is scored. A focused change scores 0. This analyzer never scores positive. |
 | maintainability_scope | `obsolete` | Non-exported functions that were referenced before the change, have no production references after it, and were left in place. Also credits deleting functions that were already unreferenced. | Heuristic and name-based. Methods are low confidence and not scored. |
@@ -204,8 +204,7 @@ each module (Go package):
 
 | Component | Raw | Default weight |
 |---|---|---|
-| complexity | Σ max(0, cyclomatic − H + 1): debt exactly when a callable is a hotspot (H = 10) | 1 per point |
-| nesting | Σ max(0, depth − N + 1), N = 4 | 2 per level |
+| complexity | Σ max(0, cognitive − H): debt exactly when a callable is a hotspot (cognitive above H = 15) | 1 per point |
 | duplication | redundant tokens in structural clone groups (each member carries (n−1)/n of its tokens) | 1 per 20 tokens |
 | architecture | configured-rule-violating edges, units inside dependency cycles | 10 per edge, 20 per unit |
 
@@ -223,15 +222,26 @@ improving engineering. Use debt together with its components, the raw
 measurements and evidence, and behaviour/test, coverage and scope checks.
 Telescoping is mathematical consistency under a fixed model and config, not
 empirical calibration.
-Deltas also report the changed-callable split into decision points versus
-function base points, debt per changed kLOC, per-module deltas, and advisory
-gates (no new exact/structural duplicates, rule violations or cycles; no
-branch growth in existing callables; no hotspot-excess growth).
+Deltas also report the cognitive complexity of the changed callables
+(modified, added, deleted, and net), debt per changed kLOC, per-module deltas,
+and advisory gates (no new exact/structural duplicates, rule violations or
+cycles; no complexity growth in existing callables; no hotspot-excess growth).
+
+**Cognitive complexity** (SonarSource's definition) is what judges
+complexity: +1 for each break in linear flow (if, else if, else, a switch or
+select as a whole, each loop, catch, the ternary, goto and labelled
+break/continue, each run of like boolean operators, direct recursion), plus
+the nesting level for the structures that nest; closures raise the nesting
+level, and early returns are free. It charges nesting, so there is no
+separate nesting debt, and a function has no base cost, so extracting a real
+subroutine moves only the complexity it takes and drops the nesting it was
+under. Cyclomatic complexity, decision points and max nesting are still
+measured and reported, and feed no debt, gate or hotspot.
 
 Limits: weights are uncalibrated defaults recorded in every report; only
 languages with adapters are measured (coverage is reported, unsupported is
-not neutral); complexity growth below the hotspot thresholds carries no debt
-(it shows as decision points); architecture debt reflects only configured
+not neutral); complexity growth below the hotspot threshold carries no debt
+(it shows in the changed callables' cognitive ledger); architecture debt reflects only configured
 import-level rules; correctness is not measured.
 
 ## Debt factor reports and PR checks (for fixing, by people or agents)
@@ -245,7 +255,7 @@ codeeval check --repo PATH --base REV (--target REV | --working-tree) [--path P]
 ```
 
 Every **factor** is one item of v2 debt in scope. It has a `kind`
-(`complexity`, `nesting`, `duplication`, `rule_violation` or `cycle`), a
+(`complexity`, `duplication`, `rule_violation` or `cycle`), a
 location (file, lines, symbol), metrics, debt points, its share and
 cumulative share of the scope's debt, an explanation, related locations
 (clone members, cycle edges), and deterministic **remediation**: strategy,
@@ -443,7 +453,7 @@ codeeval graph --repo PATH --rev REV --output debt-graph.html [--json data.json]
 
 This writes a self-contained, offline HTML page: a force-directed graph in the
 style of Obsidian's graph view, showing v2 debt.
-- **Nodes:** modules, plus the callables that carry complexity or nesting
+- **Nodes:** modules, plus the callables that carry complexity
   debt or belong to a structural clone group.
 - **Links:** cyan links join clone-group members. Optional import edges
   are shown in red where they violate a configured rule or form a cycle.
@@ -728,7 +738,7 @@ enclosing callable (as Go func literals are), so React components with many
 inline handlers and JSX conditionals score high. Its graph units are
 directories, where cycles are legal. It does not follow node_modules, package
 `exports` maps or re-export chains. These limits are also written into every
-report. Cyclomatic counts are not directly comparable across languages.
+report. Cognitive counts are not directly comparable across languages.
 
 Adding TypeScript changes what a report covers. Reports from 0.2.0 on
 repositories with TypeScript are not comparable to 0.1.0 Go-only reports;
@@ -816,7 +826,7 @@ findings deterministically and adds the result to the report schema.
   "configVersion": 1,
   "exclude": ["gen/**"],
   "duplication": {"minTokens": 40, "nearThreshold": 0.85, "includeTests": false, "degradeAt": 1, "significantDegradeAt": 3},
-  "complexity": {"hotspotCyclomatic": 10, "hotspotNesting": 4, "degradeAt": 3, "significantDegradeAt": 10},
+  "complexity": {"hotspotCognitive": 15, "degradeAt": 3, "significantDegradeAt": 15},
   "architecture": {"rules": [
     {"name": "store must not depend on presentation", "from": "internal/store/**", "to": "internal/cli/**"},
     {"name": "lib allow-list", "from": "web/src/lib/**", "to": "", "only": ["web/src/shared/**"]}
@@ -847,7 +857,7 @@ report for every pair.
 |---|---|---|
 | reuse | reuses `text.Slugify` → duplication 0 | private structural copy → duplication **-1**, evidence cites both |
 | consolidate | deletes both copies → duplication **+1** | leaves both copies → duplication **-1**, obsolete **-1** |
-| complexity | extracts helpers → complexity **+1**, labelled redistribution (changed-scope total rises) | nested conditionals → complexity **-1** (Discount cc 4→10, new hotspot) |
+| complexity | extracts helpers → complexity **+1**, labelled redistribution (changed-scope total rises) | nested conditionals → complexity **-1** (Discount cognitive 3→17, new hotspot) |
 | layering (with config) | local formatting → architecture 0 | imports the presentation package → **-1**, cites the import line |
 | cycle / cycle-removal | decouple **+1**, remove cycle **+2** | introduce cycle **-2** (does not compile in Go, so it only exercises the detector) |
 | scope | focused fix → 0 | the same fix plus formatting churn in unrelated packages → **-1** |

@@ -135,7 +135,7 @@ func (s *Server) graph(sha string, maxCallables int) ([]byte, error) {
 	d := viz.Build(s.ev.RepoName(), report.Revision{Ref: sha, Commit: sha, Tree: snap.Tree, CommitTime: s.ev.CommitTime(sha)}, snap, s.cfg, scorev2.Analyze(snap, s.cfg, scorev2.DefaultWeights()))
 	s.evMu.Unlock()
 	d.Trim(maxCallables)
-	b, err := json.Marshal(d)
+	b, err := json.Marshal(legacyGraph(d))
 	if err != nil {
 		return nil, err
 	}

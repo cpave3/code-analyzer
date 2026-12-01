@@ -21,8 +21,7 @@ const (
 
 // Factor kinds.
 const (
-	KindComplexity = "complexity" // cyclomatic at/above the hotspot threshold
-	KindNesting    = "nesting"    // nesting at/above the nesting threshold
+	KindComplexity = "complexity" // cognitive complexity above the hotspot threshold
 	KindDuplicate  = "duplication"
 	KindViolation  = "rule_violation"
 	KindCycle      = "cycle"
@@ -123,8 +122,8 @@ type ExplainReport struct {
 func guidance() []string {
 	return []string{
 		"preserve behaviour: add or confirm characterisation tests for a factor's code before changing it; the evaluator does not run code",
-		"reduce decision points, do not only move them: a split that leaves the same branching in helpers removes hotspot debt but not logic (check the decision-point ledger with `codeeval check`)",
-		"keep helpers cohesive and named for one purpose; avoid creating new hotspot helpers (cc ≥ threshold) while removing a root's debt",
+		"remove complexity, do not only move it: removing branches or reusing existing code is the real fix; check the cognitive ledger of the changed callables with `codeeval check`",
+		"extract a subroutine only with a narrow interface and one purpose; avoid creating new hotspot helpers (cognitive above the threshold) while removing a root's debt",
 		"do not delete features, inline configuration into data tables, or reshape syntax solely to lower the number; debt is an uncalibrated structural proxy",
 		"verify each fix by re-running `codeeval explain` on the same scope (the factor should disappear or shrink) and `codeeval check` on the change (gates pass, no new factors)",
 	}
@@ -133,34 +132,23 @@ func guidance() []string {
 func remediation(f *Factor, t Thresholds) Remediation {
 	switch f.Kind {
 	case KindComplexity:
-		cc := f.Metrics["cyclomatic"]
+		cog := f.Metrics["cognitive"]
 		return Remediation{
-			Strategy: "reduce branching in this callable",
-			Target:   fmt.Sprintf("cyclomatic ≤ %d (now %d) removes this factor; each point below %d removes 1 debt point", t.HotspotCyclomatic-1, cc, cc),
+			Strategy: "lower this callable's cognitive complexity",
+			Target:   fmt.Sprintf("cognitive ≤ %d (now %d) removes this factor; each point less removes 1 debt point", t.HotspotCognitive, cog),
 			Steps: []string{
-				"identify independent responsibilities (validation, mapping, side effects) and extract each into a cohesive, well-named function",
-				"replace repeated condition chains with early returns / guard clauses, or a lookup only where the mapping is genuinely data",
-				"remove duplicated or dead branches; merge conditions that lead to the same outcome",
-				"keep each extracted helper below the hotspot threshold",
+				"remove branches that are not needed: merge conditions that lead to the same outcome, drop dead cases, and call existing code that already does a step",
+				"flatten nesting with guard clauses that return or continue early; each level of nesting raises the cost of every branch inside it",
+				"extract a self-contained step into a subroutine with a narrow interface (few parameters, one purpose); a helper that needs many of this callable's locals adds parameter debt instead of removing debt",
+				"keep each extracted helper at or below the hotspot threshold",
 			},
 			Acceptance: []string{
-				fmt.Sprintf("`%s` cyclomatic ≤ %d, or a justified won't-fix", f.Location.Symbol, t.HotspotCyclomatic-1),
+				fmt.Sprintf("`%s` cognitive ≤ %d, or a justified won't-fix", f.Location.Symbol, t.HotspotCognitive),
 				"no new hotspot callables introduced in the same change",
-				"decision points across the changed callables do not increase",
+				"cognitive complexity across the changed callables does not increase",
 				"existing and characterisation tests pass",
 			},
 			Caution: "large roots usually need several focused changes; split work per responsibility and verify between steps",
-		}
-	case KindNesting:
-		return Remediation{
-			Strategy: "flatten nesting",
-			Target:   fmt.Sprintf("max nesting ≤ %d (now %d)", t.HotspotNesting-1, f.Metrics["nesting"]),
-			Steps: []string{
-				"invert conditions into guard clauses that return or continue early",
-				"extract the innermost loop or branch body into a named function",
-				"replace nested callbacks with named functions where the language allows",
-			},
-			Acceptance: []string{fmt.Sprintf("`%s` max nesting ≤ %d", f.Location.Symbol, t.HotspotNesting-1), "tests pass; behaviour unchanged"},
 		}
 	case KindDuplicate:
 		exact := f.Metrics["exact"] == 1
@@ -216,16 +204,11 @@ func factors(snap *index.Snapshot, a *Analysis, scope Scope) []Factor {
 		if !scope.Match(c.File) {
 			continue
 		}
-		m := map[string]int{"cyclomatic": c.Cyclomatic, "decisions": c.Decisions, "nesting": c.Nesting, "lines": c.Lines}
+		m := map[string]int{"cognitive": c.Cognitive, "cyclomatic": c.Cyclomatic, "decisions": c.Decisions, "nesting": c.Nesting, "lines": c.Lines}
 		loc := Location{File: c.File, StartLine: c.StartLine, EndLine: c.EndLine, Symbol: c.Name}
-		if c.CCDebt > 0 {
-			out = append(out, Factor{ID: "cc:" + c.File + ":" + c.Name, Kind: KindComplexity, Module: c.Module, Language: c.Language, Location: loc, Metrics: m, Debt: c.CCDebt,
-				Explanation: fmt.Sprintf("cyclomatic %d is %d point(s) at or above the hotspot threshold %d (%d decision points, %d lines)", c.Cyclomatic, c.Cyclomatic-a.Thresholds.HotspotCyclomatic+1, a.Thresholds.HotspotCyclomatic, c.Decisions, c.Lines)})
-		}
-		if c.NestDebt > 0 {
-			out = append(out, Factor{ID: "nest:" + c.File + ":" + c.Name, Kind: KindNesting, Module: c.Module, Language: c.Language, Location: loc, Metrics: m, Debt: c.NestDebt,
-				Explanation: fmt.Sprintf("nesting depth %d is %d level(s) at or above the threshold %d (×%g)", c.Nesting, c.Nesting-a.Thresholds.HotspotNesting+1, a.Thresholds.HotspotNesting, w.NestingExcess)})
-		}
+		out = append(out, Factor{ID: "cog:" + c.File + ":" + c.Name, Kind: KindComplexity, Module: c.Module, Language: c.Language, Location: loc, Metrics: m, Debt: c.Debt,
+			Explanation: fmt.Sprintf("cognitive complexity %d is %d point(s) above the hotspot threshold %d (max nesting %d, %d lines)",
+				c.Cognitive, c.Cognitive-a.Thresholds.HotspotCognitive, a.Thresholds.HotspotCognitive, c.Nesting, c.Lines)})
 	}
 	for _, g := range a.Clones {
 		n := float64(len(g.Members))
@@ -362,7 +345,7 @@ func NewExplainReport(repo, cfgHash string, rev report.Revision, snap *index.Sna
 		f := snap.Files[s.File]
 		if s.Callable() && f != nil && f.Class == model.ClassSource && f.Supported() && scope.Match(s.File) {
 			t.Callables++
-			if s.Metrics.Cyclomatic >= a.Thresholds.HotspotCyclomatic || s.Metrics.MaxNesting >= a.Thresholds.HotspotNesting {
+			if s.Metrics.Cognitive > a.Thresholds.HotspotCognitive {
 				t.Hotspots++
 			}
 		}
@@ -372,15 +355,13 @@ func NewExplainReport(repo, cfgHash string, rev report.Revision, snap *index.Sna
 		switch f.Kind {
 		case KindComplexity:
 			d.Complexity += f.Debt
-		case KindNesting:
-			d.Nesting += f.Debt
 		case KindDuplicate:
 			d.Duplication += f.Debt
 		default:
 			d.Architecture += f.Debt
 		}
 	}
-	d.Total = d.Complexity + d.Nesting + d.Duplication + d.Architecture
+	d.Total = d.Complexity + d.Duplication + d.Architecture
 	r.Totals = ScopeTotals{SourceFiles: t.SourceFiles, SourceLines: t.SourceLines, Callables: t.Callables, Hotspots: t.Hotspots, Debt: d.rounded(), Modules: sortedKeys(mods)}
 	if t.SourceLines > 0 {
 		dens := d.Total / (float64(t.SourceLines) / 1000)
@@ -451,16 +432,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	for t, b := range pred {
 		heir[b.Key] = t
 	}
-	changedTarget := map[string]bool{}
-	for _, sc := range cs.Symbols {
-		if sc.Target != nil {
-			changedTarget[sc.Target.Key] = true
-		}
-	}
-	bf := map[string]CallableDebt{}
-	for _, c := range before.Callables {
-		bf[c.Key] = c
-	}
+	hist := newCallableHistory(before, after, cs, pred)
 	tf := factors(target, after, scope)
 	bfs := factors(base, before, scope)
 	for _, f := range tf {
@@ -479,10 +451,6 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	for _, f := range tf {
 		targetByID[f.ID] = f
 	}
-	afterCall := map[string]CallableDebt{}
-	for _, c := range after.Callables {
-		afterCall[c.File+":"+c.Name] = c
-	}
 	baseClone := map[string]int{}
 	for _, g := range before.Clones {
 		baseClone[g.Key] = len(g.Members)
@@ -495,47 +463,9 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	}
 	for _, f := range tf {
 		switch f.Kind {
-		case KindComplexity, KindNesting:
-			c := afterCall[f.Location.File+":"+f.Location.Symbol]
-			if !changedTarget[c.Key] {
-				continue
-			}
-			prev := 0.0
-			var bc *CallableDebt
-			if p := pred[c.Key]; p != nil {
-				if b, ok := bf[p.Key]; ok {
-					bc = &b
-					if f.Kind == KindComplexity {
-						prev = b.CCDebt
-					} else {
-						prev = b.NestDebt
-					}
-				}
-			}
-			if f.Debt > prev {
-				f.DebtDelta = r2(f.Debt - prev)
-				f.Change = "worsened"
-				if prev == 0 {
-					f.Change = "introduced"
-				}
-				if bc != nil && prev > 0 {
-					m := map[string]int{}
-					for k, v := range f.Metrics {
-						m[k] = v
-					}
-					m["baseCyclomatic"], m["baseNesting"] = bc.Cyclomatic, bc.Nesting
-					f.Metrics = m
-					acc := append([]string{}, f.Remediation.Acceptance...)
-					if f.Kind == KindComplexity {
-						f.Remediation.Target = fmt.Sprintf("at minimum, back to the pre-change cyclomatic %d (now %d); ideally ≤ %d, which removes the factor", bc.Cyclomatic, c.Cyclomatic, after.Thresholds.HotspotCyclomatic-1)
-						acc[0] = fmt.Sprintf("`%s` cyclomatic ≤ %d (its pre-change value), or a justified won't-fix", c.Name, bc.Cyclomatic)
-					} else {
-						f.Remediation.Target = fmt.Sprintf("at minimum, back to the pre-change nesting %d (now %d); ideally ≤ %d", bc.Nesting, c.Nesting, after.Thresholds.HotspotNesting-1)
-						acc[0] = fmt.Sprintf("`%s` max nesting ≤ %d (its pre-change value)", c.Name, bc.Nesting)
-					}
-					f.Remediation.Acceptance = acc
-				}
-				r.Factors = append(r.Factors, f)
+		case KindComplexity:
+			if g, ok := hist.worse(f, after.Thresholds); ok {
+				r.Factors = append(r.Factors, g)
 			}
 		case KindDuplicate:
 			k := cloneKeyOf[f.ID]
@@ -565,7 +495,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	}
 	for _, f := range bfs {
 		id := f.ID
-		if f.Kind == KindComplexity || f.Kind == KindNesting {
+		if callableKind(f.Kind) {
 			if h, ok := heir[beforeCall[f.Location.File+":"+f.Location.Symbol].Key]; ok {
 				id = strings.SplitN(f.ID, ":", 2)[0] + ":" + afterByKey[h].File + ":" + afterByKey[h].Name
 			}
@@ -580,7 +510,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 			if !ok {
 				f.Change = "removed"
 			}
-			if f.Kind == KindComplexity || f.Kind == KindNesting || f.Kind == KindDuplicate || !ok {
+			if callableKind(f.Kind) || f.Kind == KindDuplicate || !ok {
 				r.Improved = append(r.Improved, f)
 			}
 		}
