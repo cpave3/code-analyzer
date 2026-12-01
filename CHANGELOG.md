@@ -4,6 +4,17 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Outcome tally: `analyze --tally SESSION`.** In change mode (`--checks
+  all` or `quick`) it appends one line per run to `codeeval/raised.jsonl`
+  in the common git directory: session, time, base, what the check raised
+  (debt factors as `debt/<component>`, defect findings, judgement items, by
+  keys without line numbers, before `--top`) and what it suppressed. Both
+  hooks pass it with their session id. Per session, an item still raised by
+  the last run is *kept*, one that went away under the same base *fixed*,
+  one a later run suppressed *suppressed*; one that went away as the base
+  moved on counts as kept. Without the option nothing is written and every
+  output is unchanged. No check reads the file.
+
 - **`codeeval vote <check> up|down --reason "..." [--finding REF]`.** Agents
   and people record whether a check was useful. One JSON line per vote
   (check, vote, reason, finding, HEAD, UTC time, session, model, harness)

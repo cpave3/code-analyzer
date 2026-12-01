@@ -205,6 +205,16 @@ the grammar what a node is, so a language is supported once it has a grammar.
   edit `.codeeval.json`. Separate clones do not share votes; git notes on a
   dedicated ref would carry them, as they carry provenance, and are left
   for when that is needed.
+- **Outcomes are recorded as what was raised, and derived when read.** The
+  hook records each run's raised and suppressed items, keyed without line
+  numbers (`analyze --tally`), and `votes` works out *fixed*, *kept* and
+  *suppressed* per session from the run after an item's last raise. Writing
+  outcomes at the time would need the hook to know the future; deriving
+  them keeps the file append-only and lets the rule change without
+  rewriting it. The Claude Code hook's base moves at a stop that passes,
+  which drops committed items from later runs; that is read as *kept*, not
+  *fixed*, which is the more conservative reading for a tally whose purpose
+  is to find checks nobody acts on.
 - **Levels are applied after checking, not inside rules.** A defect rule
   set to another level gives that level to every finding of the rule once
   the run is done, so findings cached per file content stay valid under any

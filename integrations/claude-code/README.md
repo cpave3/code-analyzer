@@ -169,6 +169,10 @@ checked too:
     `codeeval-ignore <rule>: <reason>` comment, which reports list.
 - **Untracked files:** they are checked by default (`--untracked`), except
   those Git ignores.
+- **Tally:** the foreground check passes `--tally <session_id>`, which
+  appends what it raised to `codeeval/raised.jsonl` in the common git
+  directory, for `codeeval votes` ([Votes](../../README.md#votes-was-a-check-useful)).
+  No check reads it.
 
 This repository uses both hooks on itself: see `.claude/settings.json` and
 `.claude/hooks/dogfood-stop.sh`. The dogfood script uses the existing

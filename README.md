@@ -170,12 +170,14 @@ scripts or hooks. It also:
 The e2e tests fingerprint refs, status, stash, worktrees and every file
 (content and mtime) before and after each run.
 
-These guarantees are about evaluating. Two commands write, and say where:
-`hook install` (the hooks, in `.claude/` or Legato's folder) and `vote`,
-which appends to `codeeval/votes.jsonl` in the repository's common git
-directory (`git rev-parse --git-common-dir`, inside `.git`, never tracked).
-Nothing `vote` writes is read by any check: votes feed a tally a person
-reads ([Votes](#votes-was-a-check-useful)).
+These guarantees are about evaluating. Writing is explicit, and says where:
+`hook install` writes the hooks (in `.claude/` or Legato's folder); `vote`
+appends to `codeeval/votes.jsonl`, and `analyze --tally SESSION` (which
+the hooks pass) to `codeeval/raised.jsonl`, both in the repository's common
+git directory (`git rev-parse --git-common-dir`, inside `.git`, never
+tracked). Without `--tally`, `analyze` writes nothing there. Nothing in
+either file is read by any check: they feed a tally a person reads
+([Votes](#votes-was-a-check-useful)).
 
 ## What it measures
 
@@ -497,6 +499,7 @@ How it differs from the Claude Code hook
 | Where | one project's `.claude/` | every agent Legato starts |
 | Base | `SessionStart` script, moved at each passing stop, or the merge-base if later | Legato's seed, fixed for the execution, or the merge-base if later |
 | State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR` only; nothing in the repository |
+| Tally (`codeeval/raised.jsonl` in the common git dir) | under the session id | under `LEGATO_EXECUTION_ID`; a sandbox that cannot write there loses the line, never the check |
 | A stop after a block (`stop_hook_active`) | passes | is checked again; Legato caps blocks at 3 per turn and 20 per session |
 | Checks | quick, and broad in the background | quick only: Legato kills a hook's processes |
 | Off switch | `CODEEVAL_HOOK=off` | Legato's Settings > Agents > Managed hooks |
@@ -841,6 +844,40 @@ reads, who may then change a level in `.codeeval.json`.
   content is stored, only what the voter typed.
 - **Separate clones** keep separate tallies: syncing them is out of scope.
   Git notes on a dedicated ref, as provenance uses, would be the way.
+
+**What was done, not only said.** Votes are opinions. Each time a hook runs
+its check it also records what the check raised: `analyze --tally SESSION`
+(change mode, `--checks all` or `quick`) appends one line per run to
+`codeeval/raised.jsonl` beside the votes, and nothing without the option:
+
+```json
+{"v":1,"session":"<id>","time":"2026-12-01T10:00:00Z","base":"<commit>",
+ "raised":[{"check":"debt/complexity","key":"cog:svc/a.go:Handle"},{"check":"lost-errors/empty-handler","key":"svc/a.go|Handle|empty-if:err"},{"check":"judgement/thin-wrapper","key":"svc/a.go|newX","id":"j-1a2b3c4d"}],
+ "suppressed":[{"check":"lost-errors/empty-handler","key":"svc/b.go|Close|empty-if:err"}]}
+```
+
+`raised` is every introduced or worsened debt factor (named
+`debt/<component>`, keyed by its identity), introduced defect finding (its
+rule, keyed by file and finding key) and judgement item (one per detector,
+keyed by file and symbol, with its id), before any `--top` cut;
+`suppressed` is the findings silenced by `codeeval-ignore` and the accepted
+judgement items. No key holds a line number, so an item that moves is the
+same item. The Claude Code hook records under its session id, the Legato
+hook under `LEGATO_EXECUTION_ID` (else the session id Legato passes).
+
+What became of each item is worked out when reading, per session, from the
+run after the last one that raised it:
+- **kept:** the session's last run still raises it, or it went away when
+  the base moved on (the Claude Code hook moves its base at a stop that
+  passes, so the item was in a commit a check passed with);
+- **suppressed:** a later run lists it as suppressed or accepted;
+- **fixed:** it went away while the base stayed where it was.
+
+Limits: *fixed* means gone, not repaired; deleting the code, or moving it
+out of the checked scope, fixes it too. A session that ends abruptly, or is
+still running, counts what its last run raised as *kept*. An item fixed in
+the same stop as the base moved on counts as *kept*. Items are matched by
+key, so a rename is a new item.
 
 ## Near-miss and fragment duplication (`clones/v1`, unscored)
 

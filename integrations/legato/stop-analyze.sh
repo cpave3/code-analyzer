@@ -128,7 +128,9 @@ else
   cfgrev=$base cfgwhy="base"
 fi
 
-args=(analyze --repo "$work" --base "$base" --config-rev "$cfgrev" --working-tree --checks quick
+# --tally records what this run raised, for codeeval votes (no check reads it).
+session=${LEGATO_EXECUTION_ID:-$(printf '%s' "$input" | json_str session_id)}
+args=(analyze --repo "$work" --base "$base" --config-rev "$cfgrev" --working-tree --checks quick --tally "${session:-legato}"
   --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
   --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --actions 8 --format md)
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")

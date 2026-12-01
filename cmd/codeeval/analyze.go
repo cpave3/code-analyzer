@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/cameron/code-evaluator/internal/clones"
 	"github.com/cameron/code-evaluator/internal/combined"
@@ -17,6 +18,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/all"
 	"github.com/cameron/code-evaluator/internal/scorev2"
+	"github.com/cameron/code-evaluator/internal/tally"
 )
 
 // analyzeCmd runs v2 debt, defect rules and near-duplication together.
@@ -37,6 +39,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	top := fs.Int("top", 50, "debt factors and defect findings listed per section (0 = all)")
 	actions := fs.Int("actions", scorev2.DefaultActions, "change mode: "+actionsUsage)
 	detailed := fs.Int("detailed", 5, "debt factors with full remediation text (snapshot mode)")
+	session := fs.String("tally", "", "change mode, all or quick: record what this run raised, for SESSION, in <git common dir>/codeeval/raised.jsonl (the hooks pass their session id; read by `codeeval votes`, never by a check)")
 	checks := fs.String("checks", "all", "change mode: all; quick (v2 debt and single-file defect rules on the changed files; for agent hooks); broad (cross-file defect rules and near-duplication; never fails on debt)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -61,6 +64,10 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "--checks quick|broad applies to change mode only")
 		return 2
 	}
+	if *session != "" && (!change || *checks == "broad") {
+		fmt.Fprintln(stderr, "--tally applies to change mode with --checks all or quick")
+		return 2
+	}
 	if *checks == "broad" {
 		*debtFail = "none" // debt is the quick check's job
 	}
@@ -71,6 +78,9 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	defer ev.Close()
 	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
 	a.reg = all.Default(a.langs)
+	if *session != "" {
+		a.raised = &tally.Run{Session: *session, Time: time.Now().UTC().Format(time.RFC3339)}
+	}
 	var out *combined.Report
 	var err error
 	if change {
@@ -80,6 +90,9 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if a.raised != nil {
+		recordRun(c.repo, *a.raised, stderr)
 	}
 	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), c.scopeList()
 	var md bytes.Buffer
@@ -117,6 +130,8 @@ type analysis struct {
 	top     int
 	checks  string // all | quick | broad (change mode)
 	budget  float64
+	// raised, with --tally, receives what the change raised.
+	raised *tally.Run
 }
 
 func (a analysis) opt() rules.Options { return rules.Options{InScope: a.scope.Match} }
@@ -186,6 +201,10 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	d := rules.NewReport(a.reg, rules.Run(a.reg, b.snap, a.cfg, a.langs, opt), rules.Run(a.reg, t.snap, a.cfg, a.langs, opt), a.defFail)
 	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, b.snap, t.snap)
 	ck.Config = d.Config
+	if a.raised != nil {
+		a.raised.Base = b.rev.Commit
+		a.raised.Raised, a.raised.Suppressed = tally.Items(ck, d)
+	}
 	out := combined.Change(ck, d)
 	out.Checks = a.checks
 	if a.checks == "broad" {
@@ -199,4 +218,16 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	ck.Limit(a.top)
 	d.Limit(a.top)
 	return out, nil
+}
+
+// recordRun appends a run to the repository's tally. A failure to record is
+// reported and does not change the outcome of the check.
+func recordRun(repo string, r tally.Run, stderr io.Writer) {
+	dir, err := tally.Dir(repo)
+	if err == nil {
+		err = tally.AppendRun(dir, r)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "codeeval: --tally: not recorded:", err)
+	}
 }

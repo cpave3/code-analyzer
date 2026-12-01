@@ -194,10 +194,11 @@ offer() {
 pending() { if [ -n "$1" ]; then echo "$jbase" > "$dir/judged-base"; else rm -f "$dir/judged-base"; fi; }
 
 # 1. The foreground check.
+# --tally records what this run raised (codeeval votes reads it; no check does).
 if [ "$mode" = "all" ]; then
-  out=$("$bin" "${args[@]}" --base "$base" 2>"$dir/analyze.err"); code=$?
+  out=$("$bin" "${args[@]}" --base "$base" --tally "${sid:-default}" 2>"$dir/analyze.err"); code=$?
 else
-  out=$("$bin" "${args[@]}" --base "$base" --checks quick 2>"$dir/analyze.err"); code=$?
+  out=$("$bin" "${args[@]}" --base "$base" --checks quick --tally "${sid:-default}" 2>"$dir/analyze.err"); code=$?
 fi
 # An invalid .codeeval.json where the configuration is read from: block,
 # always (no fingerprint or block budget), or committing one would turn the

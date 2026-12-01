@@ -1,0 +1,134 @@
+package e2e
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cameron/code-evaluator/internal/tally"
+)
+
+// runsIn reads a clone's raised file.
+func runsIn(t *testing.T, common string) []tally.Run {
+	t.Helper()
+	var out []tally.Run
+	data, _ := os.ReadFile(filepath.Join(common, "codeeval", "raised.jsonl"))
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		var r tally.Run
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("%v: %s", err, line)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// tallyRepo is a repository whose working tree adds a complexity factor, a
+// gate finding and a suppressed one.
+func tallyRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	commit(t, dir, "go.mod", "module example.com/m\n\ngo 1.22\n", "init")
+	body := "package m\n" + branchy("Big", 26) + `
+func A(err error) {
+	if err != nil {
+	}
+}
+
+func B(err error) {
+	// codeeval-ignore lost-errors/empty-handler: tested elsewhere
+	if err != nil {
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// analyze --tally appends one line per run with what it raised and
+// suppressed, keyed without lines; without it nothing is written, and the
+// report is the same either way.
+func TestAnalyzeTally(t *testing.T) {
+	dir := tallyRepo(t)
+	args := []string{"analyze", "--repo", dir, "--no-cache", "--base", "HEAD", "--working-tree", "--checks", "quick", "--format", "json", "--top", "1"}
+	plain := cli(t, args...)
+	if _, err := os.Stat(filepath.Join(dir, ".git", "codeeval")); !os.IsNotExist(err) {
+		t.Fatalf("analyze without --tally wrote: %v", err)
+	}
+	tallied := cli(t, append(args, "--tally", "s1")...)
+	if tallied.code != plain.code || tallied.stdout != plain.stdout || tallied.stderr != "" {
+		t.Errorf("--tally changed the report: exit %d/%d\n%s", tallied.code, plain.code, tallied.stderr)
+	}
+	runs := runsIn(t, filepath.Join(dir, ".git"))
+	if len(runs) != 1 {
+		t.Fatalf("runs %+v", runs)
+	}
+	r := runs[0]
+	var raised, suppressed []string
+	for _, it := range r.Raised {
+		raised = append(raised, it.Check+" "+it.Key)
+	}
+	for _, it := range r.Suppressed {
+		suppressed = append(suppressed, it.Check+" "+it.Key)
+	}
+	// --top 1 cuts the report, not the record.
+	if r.V != 1 || r.Session != "s1" || r.Base != git(t, dir, "rev-parse", "HEAD") || !strings.HasSuffix(r.Time, "Z") ||
+		strings.Join(raised, ", ") != "debt/complexity cog:b.go:Big, debt/length len:b.go:Big, lost-errors/empty-handler b.go|"+keyOf(t, args, "lost-errors/empty-handler") ||
+		len(suppressed) != 1 || !strings.HasPrefix(suppressed[0], "lost-errors/empty-handler b.go|") {
+		t.Errorf("run %+v\nraised %v\nsuppressed %v", r, raised, suppressed)
+	}
+	for _, bad := range [][]string{{"analyze", "--repo", dir, "--rev", "HEAD", "--tally", "s"}, {"analyze", "--repo", dir, "--base", "HEAD", "--working-tree", "--checks", "broad", "--tally", "s"}} {
+		if r := cli(t, bad...); r.code != 2 || !strings.Contains(r.stderr, "--tally applies to change mode") {
+			t.Errorf("%v: exit %d %s", bad, r.code, r.stderr)
+		}
+	}
+}
+
+// keyOf is the key of the first introduced finding of a rule.
+func keyOf(t *testing.T, args []string, rule string) string {
+	t.Helper()
+	var out struct {
+		Defects struct {
+			Findings []struct{ Rule, Key string }
+		}
+	}
+	r := cli(t, append(append([]string{}, args...), "--top", "0")...)
+	if err := json.Unmarshal([]byte(r.stdout), &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range out.Defects.Findings {
+		if f.Rule == rule {
+			return f.Key
+		}
+	}
+	t.Fatalf("no %s finding", rule)
+	return ""
+}
+
+// Both hooks record their foreground check under their session.
+func TestHooksTallyTheirSession(t *testing.T) {
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h.start("sess-a", "startup")
+	h.addOnePoint(false)
+	h.stop("sess-a")
+	runs := runsIn(t, filepath.Join(h.dir, ".git"))
+	if len(runs) != 1 || runs[0].Session != "sess-a" || len(runs[0].Raised) == 0 || !strings.HasPrefix(runs[0].Raised[0].Check, "debt/") {
+		t.Errorf("Claude Code hook runs %+v", runs)
+	}
+
+	a := newLegatoAgent(t)
+	a.write("b.go", "package m\n"+branchy("Big", 26))
+	a.stop(false, "LEGATO_EXECUTION_ID=ex-1")
+	runs = runsIn(t, filepath.Join(a.work, ".git"))
+	if len(runs) != 1 || runs[0].Session != "ex-1" || len(runs[0].Raised) != 2 || runs[0].Raised[0] != (tally.Item{Check: "debt/complexity", Key: "cog:b.go:Big"}) {
+		t.Errorf("Legato hook runs %+v", runs)
+	}
+}
