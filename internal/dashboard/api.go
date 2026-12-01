@@ -235,7 +235,7 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 		}
 		rev := report.Revision{Ref: sha, Commit: sha, Tree: snap.Tree, CommitTime: s.ev.CommitTime(sha)}
 		a := scorev2.Analyze(snap, s.cfg, scorev2.DefaultWeights())
-		return scorev2.NewExplainReport(s.ev.RepoName(), s.cfg.Hash(), rev, snap, a, pathScope(path), 0), nil
+		return legacyExplain(scorev2.NewExplainReport(s.ev.RepoName(), s.cfg.Hash(), rev, snap, a, pathScope(path), 0)), nil
 	})
 	s.serveJSON(w, b, err)
 }

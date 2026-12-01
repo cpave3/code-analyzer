@@ -37,8 +37,8 @@ func esc(s string) string { return strings.ReplaceAll(s, "|", `\|`) }
 
 func writeHeader(w io.Writer, h Header) {
 	fmt.Fprintf(w, "- **Scoring:** `%s` (experimental) · config `%s` · tool %s\n", h.Scoring, h.ConfigHash, h.Tool.Version)
-	fmt.Fprintf(w, "- **Weights (uncalibrated):** cognitive excess ×%g, parameter excess ×%g, %g per 10 lines of excess length, %g redundant tokens = 1 point, rule-violating edge ×%g, unit in cycle ×%g; score half-point at %g debt/kLOC\n",
-		h.Weights.CognitiveExcess, h.Weights.ParameterExcess, h.Weights.LengthPer10Lines, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit, h.Weights.HalfScoreDensity)
+	fmt.Fprintf(w, "- **Weights (uncalibrated):** cognitive excess ×%g, parameter excess ×%g, %g per 10 lines of excess length, %g redundant tokens = 1 point, rule-violating edge ×%g, unit in cycle ×%g\n",
+		h.Weights.CognitiveExcess, h.Weights.ParameterExcess, h.Weights.LengthPer10Lines, h.Weights.TokensPerPoint, h.Weights.RuleViolation, h.Weights.CycleUnit)
 	fmt.Fprintf(w, "- **Thresholds:** hotspot above cognitive %d, at most %d parameters and %d lines per callable, clone min tokens %d\n\n",
 		h.Thresholds.HotspotCognitive, h.Thresholds.MaxParameters, h.Thresholds.MaxLines, h.Thresholds.MinTokens)
 }
@@ -76,8 +76,8 @@ func WriteSnapshotMarkdown(w io.Writer, r *SnapshotReport, modules int) {
 	writeCoverage(w, r.Coverage)
 	c, d := r.Codebase.Components, r.Codebase.Debt
 	fmt.Fprint(w, "## Codebase\n\n")
-	fmt.Fprintf(w, "| Score (0–100) | Debt | Debt / kLOC | Source lines | Callables |\n|---:|---:|---:|---:|---:|\n| **%s** | **%s** | %s | %d | %d |\n\n",
-		opt(r.Codebase.Score), f2(d.Total), opt(r.Codebase.DebtPerKLOC), c.SourceLines, c.Callables)
+	fmt.Fprintf(w, "| Debt | Debt / kLOC | Source lines | Callables |\n|---:|---:|---:|---:|\n| **%s** | %s | %d | %d |\n\n",
+		f2(d.Total), opt(r.Codebase.DebtPerKLOC), c.SourceLines, c.Callables)
 	fmt.Fprint(w, "| Component | Raw | Debt |\n|---|---|---:|\n")
 	fmt.Fprintf(w, "| complexity | cognitive excess %d (hotspots %d; cognitive total %d; measured: cyclomatic total %d, decision points %d) | %s |\n", c.CognitiveExcess, c.Hotspots, c.CognitiveTotal, c.CyclomaticTotal, c.DecisionPoints, f2(d.Complexity))
 	fmt.Fprintf(w, "| parameters | parameters above %d: %d | %s |\n", r.Thresholds.MaxParameters, c.ParameterExcess, f2(d.Parameters))
@@ -87,9 +87,9 @@ func WriteSnapshotMarkdown(w io.Writer, r *SnapshotReport, modules int) {
 
 	if len(r.Languages) > 1 {
 		heads, align := partHeads("")
-		fmt.Fprintf(w, "## By language\n\n| Language | Score | Debt | Debt/kLOC | Lines | Callables | Hotspots |%s\n|---|---:|---:|---:|---:|---:|---:|%s\n", heads, align)
+		fmt.Fprintf(w, "## By language\n\n| Language | Debt | Debt/kLOC | Lines | Callables | Hotspots |%s\n|---|---:|---:|---:|---:|---:|%s\n", heads, align)
 		for _, l := range r.Languages {
-			fmt.Fprintf(w, "| %s | %s | %s | %s | %d | %d | %d |%s\n", l.ID, opt(l.Score), f2(l.Debt.Total), opt(l.DebtPerKLOC), l.Components.SourceLines, l.Components.Callables, l.Components.Hotspots,
+			fmt.Fprintf(w, "| %s | %s | %s | %d | %d | %d |%s\n", l.ID, f2(l.Debt.Total), opt(l.DebtPerKLOC), l.Components.SourceLines, l.Components.Callables, l.Components.Hotspots,
 				partCells(l.Debt, f2))
 		}
 		fmt.Fprint(w, "\nComplexity is measured per language adapter; cognitive counts are not directly comparable across languages (see adapter capability notes).\n\n")
@@ -100,9 +100,9 @@ func WriteSnapshotMarkdown(w io.Writer, r *SnapshotReport, modules int) {
 	}
 	fmt.Fprintf(w, "## Modules (top %d of %d by debt)\n\n", n, len(r.Modules))
 	heads, align := partHeads("")
-	fmt.Fprintf(w, "| Module | Score | Debt | Debt/kLOC | Lines |%s\n|---|---:|---:|---:|---:|%s\n", heads, align)
+	fmt.Fprintf(w, "| Module | Debt | Debt/kLOC | Lines |%s\n|---|---:|---:|---:|%s\n", heads, align)
 	for _, m := range r.Modules[:n] {
-		fmt.Fprintf(w, "| `%s` | %s | %s | %s | %d |%s\n", esc(m.ID), opt(m.Score), f2(m.Debt.Total), opt(m.DebtPerKLOC), m.Components.SourceLines, partCells(m.Debt, f2))
+		fmt.Fprintf(w, "| `%s` | %s | %s | %d |%s\n", esc(m.ID), f2(m.Debt.Total), opt(m.DebtPerKLOC), m.Components.SourceLines, partCells(m.Debt, f2))
 	}
 	fmt.Fprint(w, "\n## Largest callable debts\n\n| Callable | Location | cognitive | lines | debt |\n|---|---|---:|---:|---:|\n")
 	for _, c := range r.Callables {
@@ -166,15 +166,14 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 		}
 		fmt.Fprintf(w, "| %s | %s | %s | %s | %s |\n", row.label, f2(row.get(b.Debt)), f2(row.get(a.Debt)), delta, rate)
 	}
-	fmt.Fprintf(w, "| score (0–100) | %s | %s | %s | |\n", opt(b.Score), opt(a.Score), optSigned(l.Score))
 	fmt.Fprintf(w, "| debt / kLOC | %s | %s | %s | |\n\n", opt(b.DebtPerKLOC), opt(a.DebtPerKLOC), optSigned(l.DebtPerKLOC))
 
 	if len(r.Languages) > 1 {
 		heads, align := partHeads("Δ ")
-		fmt.Fprintf(w, "| Language | Debt before → after | Δ total |%s Score before → after |\n|---|---|---:|%s---|\n", heads, align)
+		fmt.Fprintf(w, "| Language | Debt before → after | Δ total |%s\n|---|---|---:|%s\n", heads, align)
 		for _, x := range r.Languages {
-			fmt.Fprintf(w, "| %s | %s → %s | %s |%s %s → %s |\n", x.Language, f2(x.Before.Debt.Total), f2(x.After.Debt.Total), sf(x.Ledger.Debt.Total),
-				partCells(x.Ledger.Debt, sf), opt(x.Before.Score), opt(x.After.Score))
+			fmt.Fprintf(w, "| %s | %s → %s | %s |%s\n", x.Language, f2(x.Before.Debt.Total), f2(x.After.Debt.Total), sf(x.Ledger.Debt.Total),
+				partCells(x.Ledger.Debt, sf))
 		}
 		fmt.Fprintln(w)
 	}
@@ -222,7 +221,7 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 	}
 	fmt.Fprintf(w, "\n## Module changes (%d changed; %s)\n\n", len(r.Modules), label)
 	heads, align := partHeads("Δ ")
-	fmt.Fprintf(w, "| Module | Debt before → after | Δ total |%s Score before → after |\n|---|---|---:|%s---|\n", heads, align)
+	fmt.Fprintf(w, "| Module | Debt before → after | Δ total |%s\n|---|---|---:|%s\n", heads, align)
 	show := r.Modules[:n]
 	if modules > 0 && len(r.Modules) > modules {
 		// worst and best halves
@@ -230,15 +229,15 @@ func WriteDeltaMarkdown(w io.Writer, r *DeltaReport, modules int) {
 		show = append(append([]ModuleDelta{}, r.Modules[:modules-h]...), r.Modules[len(r.Modules)-h:]...)
 	}
 	for _, m := range show {
-		fmt.Fprintf(w, "| `%s` | %s → %s | %s |%s %s → %s |\n", esc(m.ID), f2(m.DebtBefore), f2(m.DebtAfter), sf(m.DebtDelta.Total),
-			partCells(m.DebtDelta, sf), opt(m.ScoreBefore), opt(m.ScoreAfter))
+		fmt.Fprintf(w, "| `%s` | %s → %s | %s |%s\n", esc(m.ID), f2(m.DebtBefore), f2(m.DebtAfter), sf(m.DebtDelta.Total),
+			partCells(m.DebtDelta, sf))
 	}
 	if len(r.Steps) > 0 {
 		heads, align := partHeads("Δ ")
-		fmt.Fprintf(w, "\n## First-parent steps\n\n| # | Commit | Subject (untrusted) | Changed lines | Δ debt |%s Δ score | Gates failed |\n|---|---|---|---:|---:|%s---:|---|\n", heads, align)
+		fmt.Fprintf(w, "\n## First-parent steps\n\n| # | Commit | Subject (untrusted) | Changed lines | Δ debt |%s Gates failed |\n|---|---|---|---:|---:|%s---|\n", heads, align)
 		for _, s := range r.Steps {
-			fmt.Fprintf(w, "| %d | `%s` | %s | %d | %s |%s %s | %s |\n", s.Index, short(s.Commit), esc(trunc(s.Subject, 70)), s.Size.ChangedSupportedLines,
-				sf(s.Ledger.Debt.Total), partCells(s.Ledger.Debt, sf), optSigned(s.Ledger.Score), strings.Join(s.Failed, ", "))
+			fmt.Fprintf(w, "| %d | `%s` | %s | %d | %s |%s %s |\n", s.Index, short(s.Commit), esc(trunc(s.Subject, 70)), s.Size.ChangedSupportedLines,
+				sf(s.Ledger.Debt.Total), partCells(s.Ledger.Debt, sf), strings.Join(s.Failed, ", "))
 		}
 		if sc := r.StepCheck; sc != nil {
 			fmt.Fprintf(w, "\n**Telescoping check:** Σ step Δdebt %s vs net %s → %v (chain starts at base: %v)\n", sf(sc.SumOfStepDebt), sf(sc.NetDebt), sc.Telescopes, sc.ChainStartsAtBase)

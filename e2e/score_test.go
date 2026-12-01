@@ -67,8 +67,8 @@ func TestV2ModuleDebtSumsToCodebase(t *testing.T) {
 			if !near(sum, s.Codebase.Debt.Total) {
 				t.Errorf("%s/%s: modules sum %.2f, codebase %.2f", sc, v, sum, s.Codebase.Debt.Total)
 			}
-			if s.Codebase.Score == nil || *s.Codebase.Score <= 0 || *s.Codebase.Score > 100 {
-				t.Errorf("%s/%s: score %v out of range", sc, v, s.Codebase.Score)
+			if d := s.Codebase.DebtPerKLOC; d == nil || *d < 0 {
+				t.Errorf("%s/%s: debt per kLOC %v", sc, v, d)
 			}
 		}
 	}

@@ -36,7 +36,6 @@ type Module struct {
 	Hotspots    int          `json:"hotspots"`
 	Debt        scorev2.Debt `json:"debt"`
 	DebtPerKLOC float64      `json:"density"`
-	Score       *float64     `json:"score"`
 }
 
 // Callable is a callable node (it carries complexity debt or is a clone member).
@@ -127,7 +126,7 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 		k := modKey(m.Language, m.ID)
 		langOf[m.ID] = m.Language
 		mm := Module{ID: k, Language: m.Language, Group: group(m.ID), Lines: m.Components.SourceLines, Callables: m.Components.Callables,
-			Hotspots: m.Components.Hotspots, Debt: m.Debt, Score: m.Score}
+			Hotspots: m.Components.Hotspots, Debt: m.Debt}
 		mm.Debt = m.Debt.Rounded()
 		if m.DebtPerKLOC != nil {
 			mm.DebtPerKLOC = *m.DebtPerKLOC

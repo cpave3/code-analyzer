@@ -16,7 +16,7 @@ evaluated code and makes no claim about correctness or design quality.
 |---|---|---|
 | `codeeval evaluate --base A --target B` | Did this change improve or degrade each dimension? Gives a −2…+2 score per analyzer with evidence; there is no overall score | `scoring/v1` (frozen) |
 | `codeeval history --base A --target B` | The same, for the net change and for each first-parent merge | `scoring/v1` |
-| `codeeval score --rev R` | Absolute debt and 0–100 score for a codebase, each module and each language | `scoring/v2-experimental` |
+| `codeeval score --rev R` | Absolute debt (and debt per kLOC) for a codebase, each module and each language | `scoring/v2-experimental` |
 | `codeeval score --base A --target B [--steps]` | Debt ledger for a change, where per-commit steps sum exactly to the net | v2 |
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
 | `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened. Exit 3 on failure | v2 |
@@ -39,7 +39,8 @@ examples on a real repository are in [examples/legato/](examples/legato/).
 **scoring/v1 vs v2:** v1 is the original change-attributed −2…+2 model. Its
 code and outputs are unchanged, and the Legato v1 reports were made with a
 frozen build of it. v2 is an experimental, uncalibrated debt model added
-later. Neither v2's debt nor its score should be optimised on its own.
+later. v2's debt should not be optimised on its own. The earlier 0–100 v2
+score is gone: it could be raised by adding simple code.
 
 ## Build and run
 
@@ -187,7 +188,7 @@ caveat. File classes (source, test, testdata, generated, vendor, build, docs,
 excluded, other) are reported. The duplication, complexity and obsolete
 analyzers measure production source only.
 
-## Experimental scoring/v2: debt, absolute score and telescoping deltas
+## Experimental scoring/v2: debt and telescoping deltas
 
 `codeeval score` runs a second, separately versioned scoring model
 (`scoring/v2-experimental`). It does not change `evaluate`/`history` or any
@@ -212,10 +213,11 @@ each module (Go package):
 
 Properties: module debts **sum** to codebase debt; deltas are after − before
 of one snapshot function, so per-step deltas **telescope** to the net delta
-(`--steps` checks this). The **score** is `100 × h ÷ (h + debt per 1,000
-supported source lines)` with `h = 25`: a size-normalised view for comparing
-modules or codebases. **Neither scalar should be optimised on its own.**
-The score can be diluted by adding simple code (shown on Legato in
+(`--steps` checks this). **Debt per kLOC** is reported for comparing
+modules or codebases of different sizes; it can be diluted by adding simple
+code, so it is never a target. There is no 0–100 score any more: the one
+earlier versions reported was a function of debt per kLOC and could be raised
+the same way (shown on Legato in
 [examples/legato/v2/V2-EVIDENCE.md](examples/legato/v2/V2-EVIDENCE.md)).
 Debt is not diluted that way, but it is an uncalibrated, size-sensitive
 structural proxy: deleting features or code, or reshaping syntax (for
@@ -608,7 +610,17 @@ codeeval serve --base v1.0 --target main --addr 127.0.0.1:8765
 ```
 
 It serves a page built into the binary (no external scripts, fonts or
-Node at run time) on a loopback address; other addresses are refused. The **history strip** at the top
+Node at run time) on a loopback address; other addresses are refused.
+
+**The page predates cognitive complexity.** Its build (`web/dist`) could not
+be regenerated offline here (the pnpm store lacks a test dependency), so it
+still speaks of cyclomatic complexity, nesting and a 0–100 score. Its API
+keeps the fields the page reads, filled from the current model
+(`internal/dashboard/legacy.go`): "complexity" debt is all callable debt
+(complexity, parameters, length), nesting debt is 0, a callable's "cc" is its
+cognitive complexity and the "cyclomatic" threshold is the hotspot threshold
++ 1, so the page's arithmetic gives the cognitive excess; the score is
+computed for the page only. Rebuild the page to bring its labels in line. The **history strip** at the top
 lists every commit, which is cheap even for thousands. Only a **window** is
 measured: the newest 50 by default (`--last`, `--since`/`--until`). You can
 move it from the page by dragging across the strip, or with the "last N" and

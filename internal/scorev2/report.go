@@ -50,13 +50,11 @@ type ChangedCallables struct {
 
 // ModuleDelta is one module's change.
 type ModuleDelta struct {
-	ID          string   `json:"id"`
-	Language    string   `json:"language"`
-	DebtBefore  float64  `json:"debtBefore"`
-	DebtAfter   float64  `json:"debtAfter"`
-	DebtDelta   Debt     `json:"debtDelta"`
-	ScoreBefore *float64 `json:"scoreBefore"`
-	ScoreAfter  *float64 `json:"scoreAfter"`
+	ID         string  `json:"id"`
+	Language   string  `json:"language"`
+	DebtBefore float64 `json:"debtBefore"`
+	DebtAfter  float64 `json:"debtAfter"`
+	DebtDelta  Debt    `json:"debtDelta"`
 }
 
 // LanguageLedger is one language's before/after totals.
@@ -102,7 +100,6 @@ type Ledger struct {
 	Components  Components `json:"components"`
 	Debt        Debt       `json:"debt"`
 	DebtPerKLOC *float64   `json:"debtPerKLOC"`
-	Score       *float64   `json:"score"`
 }
 
 // ChangeSize is the size of the change in measured production source.
@@ -159,8 +156,8 @@ func notes() []string {
 		"debt points = complexity (Σ max(0, cognitive − H): debt exactly when a callable is a hotspot; cognitive complexity charges nesting, so there is no separate nesting debt) + parameters (Σ max(0, parameters − P) × weight, the receiver not counted) + length (Σ max(0, lines − L) ÷ 10 × weight) + duplication (structural-clone redundant tokens ÷ tokens-per-point) + architecture (configured-rule-violating edges and units in cycles × weights)",
 		"debt is additive across modules and telescopes across commits (Δ = after − before of one snapshot function); telescoping is mathematical consistency under a fixed model and config, not empirical calibration",
 		"debt is an uncalibrated, size-sensitive structural proxy: deleting features or code, or reshaping syntax (e.g. splitting functions below the thresholds), can lower it without improving engineering; do not optimise it alone — keep the component and raw evidence, behaviour/test, coverage and scope checks",
-		"score = 100 × h ÷ (h + debt per 1,000 supported source lines), h = halfScoreDensity: a size-normalised view for comparing modules or codebases; it can be diluted by adding simple code and is never a target on its own",
-		"weights are uncalibrated defaults; the score is a structural index, not a measure of correctness, design quality or behaviour",
+		"debt per kLOC is a size-normalised view for comparing modules or codebases; it can be diluted by adding simple code and is never a target on its own",
+		"weights are uncalibrated defaults; debt is a structural index, not a measure of correctness, design quality or behaviour",
 		"only languages with adapters are measured; see coverage — unsupported source is not scored and not neutral",
 		"architecture debt reflects only the configured import-level rules; rules the configuration cannot express are not measured",
 		"complexity growth below the hotspot threshold carries no debt; it is reported in the cognitive ledger of the changed callables and checked by the existing-callable complexity gate",
@@ -218,9 +215,6 @@ func ledger(before, after Unit) Ledger {
 	l.Components.RedundantTokens = r2(l.Components.RedundantTokens)
 	if before.DebtPerKLOC != nil && after.DebtPerKLOC != nil {
 		l.DebtPerKLOC = fp(r2(*after.DebtPerKLOC - *before.DebtPerKLOC))
-	}
-	if before.Score != nil && after.Score != nil {
-		l.Score = fp(r2(*after.Score - *before.Score))
 	}
 	return l
 }
@@ -338,7 +332,7 @@ func moduleDeltas(before, after *Analysis) []ModuleDelta {
 		if d == (Debt{}) {
 			return
 		}
-		out = append(out, ModuleDelta{ID: k.id, Language: k.lang, DebtBefore: r2(b.Debt.Total), DebtAfter: r2(a.Debt.Total), DebtDelta: d, ScoreBefore: b.Score, ScoreAfter: a.Score})
+		out = append(out, ModuleDelta{ID: k.id, Language: k.lang, DebtBefore: r2(b.Debt.Total), DebtAfter: r2(a.Debt.Total), DebtDelta: d})
 	}
 	for k := range bm {
 		add(k)

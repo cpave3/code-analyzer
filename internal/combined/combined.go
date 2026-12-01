@@ -319,8 +319,8 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 		t := ex.Totals
 		fmt.Fprintf(w, "| Size | %d source files, %d lines, %d callables |\n", t.SourceFiles, t.SourceLines, t.Callables)
 		fmt.Fprintf(w, "| Debt (v2) | %.2f total: %s |\n", t.Debt.Total, t.Debt.PartsText(false))
-		if t.DebtPerKLOC != nil && t.Score != nil {
-			fmt.Fprintf(w, "| Debt per kLOC / score | %.2f / %.1f (comparison only) |\n", *t.DebtPerKLOC, *t.Score)
+		if t.DebtPerKLOC != nil {
+			fmt.Fprintf(w, "| Debt per kLOC | %.2f (comparison only) |\n", *t.DebtPerKLOC)
 		}
 		fmt.Fprintf(w, "| Hotspots | %d callables above the cognitive complexity threshold |\n", t.Hotspots)
 		fmt.Fprintf(w, "| Concentration | %d factors; %d make up 50%% of debt, %d make up 80%% |\n", ex.Concentration.Factors, ex.Concentration.For50Pct, ex.Concentration.For80Pct)

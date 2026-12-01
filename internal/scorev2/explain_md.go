@@ -74,8 +74,8 @@ func WriteExplainMarkdown(w io.Writer, r *ExplainReport, detailed int) {
 	t := r.Totals
 	fmt.Fprintf(w, "**Scope:** %d source files, %d lines, %d callables (%d hotspots) in %d module(s).\n\n", t.SourceFiles, t.SourceLines, t.Callables, t.Hotspots, len(t.Modules))
 	heads, align := partHeads("")
-	fmt.Fprintf(w, "| Debt |%s Debt/kLOC | Score |\n|---:|%s---:|---:|\n", heads, align)
-	fmt.Fprintf(w, "| **%s** |%s %s | %s |\n\n", f2(t.Debt.Total), partCells(t.Debt, f2), opt(t.DebtPerKLOC), opt(t.Score))
+	fmt.Fprintf(w, "| Debt |%s Debt/kLOC |\n|---:|%s---:|\n", heads, align)
+	fmt.Fprintf(w, "| **%s** |%s %s |\n\n", f2(t.Debt.Total), partCells(t.Debt, f2), opt(t.DebtPerKLOC))
 	n := len(r.Factors)
 	if c := r.Concentration; c.Factors > 0 {
 		fmt.Fprintf(w, "**Concentration:** %d factor(s) in scope; the largest %d carry 50%% of the debt and the largest %d carry 80%%.\n\n", c.Factors, c.For50Pct, c.For80Pct)

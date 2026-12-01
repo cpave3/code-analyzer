@@ -181,12 +181,12 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
   cognitive-60 function to 40 removes 20 points, and a new helper at 16 adds
   1. It rewards splitting large functions; the cognitive ledger of the
   changed callables shows whether complexity was removed or only moved.
-- **Debt as the primary scalar, density score for comparison, neither as a
-  sole target.** Normalised scores can be diluted by adding low-complexity
-  code. Debt cannot be diluted that way but is size-sensitive and gameable
-  (deleting code or features, reshaping syntax), so it is reported with its
-  components, raw measurements and evidence, alongside behaviour, coverage
-  and scope guardrails.
+- **Debt as the one scalar, no score.** A normalised score can be raised by
+  adding low-complexity code, so the 0–100 score was removed; debt per kLOC
+  stays as a measurement for comparing sizes. Debt cannot be diluted that way
+  but is size-sensitive and gameable (deleting code or features, reshaping
+  syntax), so it is reported with its components, raw measurements and
+  evidence, alongside behaviour, coverage and scope guardrails.
 - **Advisory gates** replace thresholds for "should never get worse" checks.
 - Deferred: calibrated bands (percentiles of a repository's own historical
   step rates), configurable weights, non-import rule types.

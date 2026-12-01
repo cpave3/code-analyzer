@@ -18,6 +18,11 @@ All versions are local proof-of-concept builds; there is no remote or release.
   the existing-callable gate (`no_complexity_growth_in_existing_callables`)
   count cognitive complexity; v1's `significantDegradeAt` default is 15
   (cognitive points). Debt numbers are not comparable with earlier reports.
+- **The 0–100 score is gone** from `score`, `explain`, `check`, `analyze`,
+  `graph` and `attribution` (JSON and Markdown), with its half-point weight:
+  it could be raised by adding simple code. Debt, its components and debt per
+  kLOC remain. The dashboard page, which could not be rebuilt offline, still
+  shows a score computed for it alone (see README, "Dashboard").
 - **Parameter and length debt**, companions to complexity: a callable owes 2
   points per parameter above `complexity.maxParameters` (default 5, the
   receiver not counted) and 1 point per 10 lines above `complexity.maxLines`

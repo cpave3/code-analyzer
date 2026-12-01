@@ -61,13 +61,42 @@ func legacyWeights() map[string]float64 {
 		"ruleViolationEdge": w.RuleViolation, "cycleUnit": w.CycleUnit, "halfScoreDensity": legacyHalfScore}
 }
 
-// legacyGraph is the graph data with each callable's cc set to its cognitive
+// legacyModule is a graph module with the UI's debt and score.
+type legacyModule struct {
+	viz.Module
+	Debt  legacyDebt `json:"debt"`
+	Score *float64   `json:"score"`
+}
+
+// legacyGraphData is the graph data in the UI's shape.
+type legacyGraphData struct {
+	*viz.Data
+	Modules []legacyModule `json:"modules"`
+}
+
+// legacyGraph is the graph data with each module's debt in the UI's
+// components and its score, and each callable's cc set to its cognitive
 // complexity.
-func legacyGraph(d *viz.Data) *viz.Data {
+func legacyGraph(d *viz.Data) legacyGraphData {
 	for i := range d.Callables {
 		d.Callables[i].Cyclomatic = d.Callables[i].Cognitive
 	}
-	return d
+	out := legacyGraphData{Data: d}
+	for _, m := range d.Modules {
+		out.Modules = append(out.Modules, legacyModule{Module: m, Debt: toLegacy(m.Debt), Score: legacyScore(m.Debt.Total, m.Lines)})
+	}
+	return out
+}
+
+// legacyExplain gives callable factors the kind the UI files under
+// complexity: parameter and length debt are callable debt too.
+func legacyExplain(r *scorev2.ExplainReport) *scorev2.ExplainReport {
+	for i, f := range r.Factors {
+		if f.Kind == scorev2.KindParameters || f.Kind == scorev2.KindLength {
+			r.Factors[i].Kind = scorev2.KindComplexity
+		}
+	}
+	return r
 }
 
 func r2(v float64) float64 { return math.Round(v*100) / 100 }

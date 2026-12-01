@@ -99,7 +99,6 @@ type ScopeTotals struct {
 	Hotspots    int      `json:"hotspots"`
 	Debt        Debt     `json:"debt"`
 	DebtPerKLOC *float64 `json:"debtPerKLOC"`
-	Score       *float64 `json:"score"`
 	Modules     []string `json:"modules"`
 }
 
@@ -390,7 +389,6 @@ func NewExplainReport(repo, cfgHash string, rev report.Revision, snap *index.Sna
 	if t.SourceLines > 0 {
 		dens := d.Total / (float64(t.SourceLines) / 1000)
 		r.Totals.DebtPerKLOC = fp(r2(dens))
-		r.Totals.Score = fp(r2(100 * a.Weights.HalfScoreDensity / (a.Weights.HalfScoreDensity + dens)))
 	}
 	shares(fs, d.Total)
 	r.Concentration.Factors = len(fs)

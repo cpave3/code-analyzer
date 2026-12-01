@@ -22,10 +22,10 @@
 //   - duplication debt: redundant tokens in structural clone groups / tokens-per-point
 //   - architecture debt: configured rule-violating edges and units in cycles
 //
-// The 0–100 score is a size-normalised view of total debt for comparing
-// modules or codebases of different sizes; debt itself is the quantity to
-// optimise within one codebase, because adding code cannot dilute it.
-// Weights are uncalibrated defaults and are recorded in every report.
+// Debt is the quantity to work on: adding simple code cannot dilute it, as
+// it could a size-normalised score. Debt per kLOC is reported for comparing
+// modules of different sizes. Weights are uncalibrated defaults and are
+// recorded in every report.
 package scorev2
 
 import (
@@ -55,12 +55,11 @@ type Weights struct {
 	TokensPerPoint   float64 `json:"redundantTokensPerPoint"` // redundant clone tokens per debt point
 	RuleViolation    float64 `json:"ruleViolationEdge"`       // debt per configured-rule-violating edge
 	CycleUnit        float64 `json:"cycleUnit"`               // debt per unit inside a dependency cycle
-	HalfScoreDensity float64 `json:"halfScoreDensity"`        // debt per 1,000 source lines at which the score is 50
 }
 
 // DefaultWeights returns the v2 defaults.
 func DefaultWeights() Weights {
-	return Weights{CognitiveExcess: 1, ParameterExcess: 2, LengthPer10Lines: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20, HalfScoreDensity: 25}
+	return Weights{CognitiveExcess: 1, ParameterExcess: 2, LengthPer10Lines: 1, TokensPerPoint: 20, RuleViolation: 10, CycleUnit: 20}
 }
 
 // Thresholds copied from the configuration.
@@ -220,15 +219,13 @@ type Unit struct {
 	Components  Components `json:"components"`
 	Debt        Debt       `json:"debt"`
 	DebtPerKLOC *float64   `json:"debtPerKLOC"`
-	Score       *float64   `json:"score"` // 0–100, null when there is no supported source
 }
 
 func finishUnit(u *Unit, w Weights) {
 	u.Debt = DebtOf(u.Components, w)
 	if u.Components.SourceLines > 0 {
 		dens := u.Debt.Total / (float64(u.Components.SourceLines) / 1000)
-		s := 100 * w.HalfScoreDensity / (w.HalfScoreDensity + dens)
-		u.DebtPerKLOC, u.Score = fp(r2(dens)), fp(r2(s))
+		u.DebtPerKLOC = fp(r2(dens))
 	}
 }
 
