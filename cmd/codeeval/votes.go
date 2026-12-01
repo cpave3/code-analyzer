@@ -34,7 +34,7 @@ func votesCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	s, err := tally.Load(dir, from, checks())
+	s, err := tally.Load(dir, tally.Since{At: from, Text: *since}, checks())
 	if err != nil {
 		return fail(stderr, err)
 	}

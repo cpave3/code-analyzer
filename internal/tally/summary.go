@@ -78,9 +78,26 @@ type Skipped struct {
 	Raised int `json:"raised"`
 }
 
-// Load reads the tally in dir and summarises the records from since on
-// (zero: all), with the checks' default levels (see config.Checks).
-func Load(dir string, since time.Time, checks []config.Check) (*Summary, error) {
+// Since is a --since cutoff: the time, compared at full precision, and the
+// text as given, which the report repeats. The zero value keeps everything.
+type Since struct {
+	At   time.Time
+	Text string
+}
+
+// keeps reports whether a record made at t (RFC 3339) is from the cutoff on;
+// with a cutoff, a time that does not parse is left out.
+func (c Since) keeps(t string) bool {
+	if c.At.IsZero() {
+		return true
+	}
+	at, err := time.Parse(time.RFC3339, t)
+	return err == nil && !at.Before(c.At)
+}
+
+// Load reads the tally in dir and summarises the records from since on,
+// with the checks' default levels (see config.Checks).
+func Load(dir string, since Since, checks []config.Check) (*Summary, error) {
 	votes, sv, err := ReadVotes(dir)
 	if err != nil {
 		return nil, err
@@ -97,13 +114,11 @@ func Load(dir string, since time.Time, checks []config.Check) (*Summary, error) 
 // Summarize tallies votes and outcomes per check, sorted by raised (most
 // first) then name, and suggests levels. The result depends only on its
 // input.
-func Summarize(votes []Vote, runs []Run, since time.Time, checks []config.Check) *Summary {
+func Summarize(votes []Vote, runs []Run, since Since, checks []config.Check) *Summary {
 	s := &Summary{Schema: Schema, Tool: report.Tool{Name: "codeeval", Version: report.ToolVersion}, Checks: []Row{}, Suggestions: []Suggestion{},
 		Thresholds: Thresholds{OffRaised, OffDownSessions, PromoteRaised}}
-	if !since.IsZero() {
-		s.Since = since.UTC().Format(time.RFC3339)
-	}
-	after := func(t string) bool { return s.Since == "" || t >= s.Since } // RFC 3339 UTC sorts as text
+	s.Since = since.Text
+	after := since.keeps
 	rows := map[string]*Row{}
 	row := func(check string) *Row {
 		if rows[check] == nil {

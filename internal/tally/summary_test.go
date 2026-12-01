@@ -39,7 +39,7 @@ func summaryInput() ([]Vote, []Run) {
 
 func TestSummarize(t *testing.T) {
 	votes, runs := summaryInput()
-	s := Summarize(votes, runs, time.Time{}, summaryChecks)
+	s := Summarize(votes, runs, Since{}, summaryChecks)
 	var rows []string
 	for _, r := range s.Checks {
 		rows = append(rows, fmt.Sprintf("%s %d/%d/%d/%d up%d down%d sessions%d %q", r.Check, r.Raised, r.Fixed, r.Kept, r.Suppressed, r.Up, r.Down, r.Sessions, r.Reasons))
@@ -71,8 +71,19 @@ func TestSummarize(t *testing.T) {
 		t.Errorf("markdown:\n%s", md.String())
 	}
 	// Since: only what was recorded from then on.
-	late := Summarize(votes, runs, time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), summaryChecks)
-	if late.Since != "2026-11-03T00:00:00Z" || late.Checks[0].Raised != 8 || len(late.Suggestions) != 0 {
+	late := Summarize(votes, runs, Since{time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC), "2026-11-03"}, summaryChecks)
+	if late.Since != "2026-11-03" || late.Checks[0].Raised != 8 || len(late.Suggestions) != 0 {
 		t.Errorf("since: %+v", late)
+	}
+}
+
+// A cutoff keeps its precision: a vote at 10:00:00 is before 10:00:00.5,
+// and the cutoff is reported as it was given.
+func TestSinceKeepsPrecision(t *testing.T) {
+	cut, _ := time.Parse(time.RFC3339, "2026-12-01T10:00:00.500Z")
+	votes := []Vote{{Check: "c/a", Vote: Up, Reason: "before", Time: "2026-12-01T10:00:00Z"}, {Check: "c/b", Vote: Up, Reason: "after", Time: "2026-12-01T10:00:01Z"}}
+	s := Summarize(votes, nil, Since{cut, "2026-12-01T10:00:00.500Z"}, nil)
+	if len(s.Checks) != 1 || s.Checks[0].Check != "c/b" || s.Since != "2026-12-01T10:00:00.500Z" {
+		t.Errorf("%+v", s)
 	}
 }

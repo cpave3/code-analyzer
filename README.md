@@ -900,7 +900,8 @@ One row per check that was raised or voted on, sorted by items raised
 votes, distinct sessions that voted (votes without a session are not
 counted) and the two most recent reasons. *Raised* counts items once per
 session, however many stops raised them. `--since` (a date, midnight UTC,
-or an RFC 3339 time) keeps the votes and runs from then on. The output
+or an RFC 3339 time, compared at the precision given and repeated as given)
+keeps the votes and runs from then on. The output
 depends only on the two files; JSON is `codeeval.votes/v1`, with the
 thresholds and the number of lines skipped as not valid.
 

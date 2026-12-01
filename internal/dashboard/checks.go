@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"time"
 
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/scorev2"
@@ -19,7 +18,7 @@ func (s *Server) handleChecks(w http.ResponseWriter, r *http.Request) {
 	dir, err := tally.Dir(s.ev.RepoPath())
 	var sum *tally.Summary
 	if err == nil {
-		sum, err = tally.Load(dir, time.Time{}, config.Checks(s.reg.Checks()))
+		sum, err = tally.Load(dir, tally.Since{}, config.Checks(s.reg.Checks()))
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

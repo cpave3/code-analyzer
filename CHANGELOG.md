@@ -33,6 +33,8 @@ All versions are local proof-of-concept builds; there is no remote or release.
   5+ times and fixed every time (thresholds are named constants, shown in
   the output). Deterministic for a given pair of files; JSON
   `codeeval.votes/v1`.
+  - Fix: `--since` is compared at full precision (a vote at 10:00:00 is
+    before `10:00:00.500Z`) and reported as given.
 
 - **Outcome tally: `analyze --tally SESSION`.** In change mode (`--checks
   all` or `quick`) it appends one line per run to `codeeval/raised.jsonl`
