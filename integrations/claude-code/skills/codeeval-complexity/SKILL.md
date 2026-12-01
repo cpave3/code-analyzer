@@ -114,7 +114,9 @@ whatever the score.
 - Do not weaken or delete tests, or change behaviour, to make a refactor pass.
 - Do not edit the codeeval config (`.codeeval.json`: levels, thresholds,
   exclusions, rules) to make a check pass unless the user asks for that. It
-  would not help anyway: a change is checked with its base's
-  `.codeeval.json`, the edit applies only once merged, and each relaxation
-  is reported (`guardrails/relaxed-analysis-config`).
+  would not help anyway: the hooks read `.codeeval.json` from the
+  merge-base with the default branch, so the edit applies only once it is
+  there, and each relaxation is reported
+  (`guardrails/relaxed-analysis-config`). Exit 4 means the file the check
+  reads is not valid.
 - Do not claim correctness from a passing check. It measures structure only.

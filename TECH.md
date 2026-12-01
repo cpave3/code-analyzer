@@ -187,10 +187,16 @@ the grammar what a node is, so a language is supported once it has a grammar.
   defaults; for levels a name beats its category in any file, and the
   upper file wins for the same name). Relaxations in the file are findings
   of `guardrails/relaxed-analysis-config`, keyed by setting and value, so a
-  change that relaxes one shows it as introduced. What this cannot stop is
-  stated in the README: once merged into the base, a relaxation applies, and
-  a hook whose base follows the agent's commits applies it from the next
-  turn.
+  change that relaxes one shows it as introduced. A hook's base follows the
+  agent's commits, so the hooks name the configuration's revision apart
+  (`--config-rev`, the merge-base with the default branch): the file that
+  judges an agent is one the agent cannot have committed, and an edit
+  applies once it is on the default branch. An invalid file at that
+  revision is its own exit code (4), distinct from "could not check" (1),
+  so the hooks block on it instead of letting the stop through; the cost
+  is that a broken file on the default branch blocks every agent until a
+  person fixes it, which is the point. What this cannot stop is stated in
+  the README: once on the default branch, a relaxation applies.
 - **Levels are applied after checking, not inside rules.** A defect rule
   set to another level gives that level to every finding of the rule once
   the run is done, so findings cached per file content stay valid under any

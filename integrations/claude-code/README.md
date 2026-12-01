@@ -137,10 +137,13 @@ checked too:
   commits a `.codeeval.json` at its root with only the keys it changes:
   `{"configVersion": 1, "complexity": {"hotspotCognitive": 20}, "rules":
   {"comments": "off"}}` ([Configuring rules](../../README.md#configuring-rules)).
-  The hook reads it from its base, so it applies once the base contains it
-  (the base moves forward at each stop that passes, so a committed edit
-  applies from the next turn); the stop that sees the edit is still checked
-  with the base's file, and the report says so. A config outside the repository still works
+  The hook reads it from the merge-base with the default branch (without
+  one, from the session's start), never from its base, which moves forward
+  at each stop that passes: an edit applies only once it is on the default
+  branch, and the report says which revision it used. A file that is not
+  valid there blocks every stop with one line naming it, its commit and the
+  error (outside the block budget), so committing a broken file cannot turn
+  the hook off. A config outside the repository still works
   with `--config` at install (or `CODEEVAL_CONFIG`), laid over the
   repository's.
 - **Code that requires judgement:** a stop that passes hands each new item

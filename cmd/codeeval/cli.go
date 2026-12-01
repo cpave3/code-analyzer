@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -43,6 +45,12 @@ type conn struct {
 	noCache, timing         bool
 	untracked               bool
 	noRepoConfig            bool
+	// configRev names the revision .codeeval.json is read from instead of
+	// the evaluated one (--config-rev).
+	configRev string
+	// read is where loadConfig looked for .codeeval.json (Commit set) and
+	// the file it found (Blob, "" when the revision has none).
+	read config.Origin
 }
 
 // worktreeFlags registers --working-tree and --untracked.
@@ -61,18 +69,32 @@ func (k *conn) register(fs *flag.FlagSet) {
 func (k *conn) configFlags(fs *flag.FlagSet) {
 	fs.StringVar(&k.cfgPath, "config", "", "config file, laid over the repository's "+config.RepoFile)
 	fs.BoolVar(&k.noRepoConfig, "no-repo-config", false, "do not read "+config.RepoFile+" from the evaluated revision (a change's base)")
+	fs.StringVar(&k.configRev, "config-rev", "", "read "+config.RepoFile+" from this revision instead of the evaluated one (the hooks pass the merge-base with the default branch)")
 }
 
+// exitRepoConfig is the exit code when the repository's .codeeval.json at
+// the configuration revision is not valid: distinct from 1 (could not
+// check), so the hooks block on it rather than let the stop through.
+const exitRepoConfig = 4
+
+// repoConfigError is an invalid .codeeval.json at the configuration
+// revision.
+type repoConfigError struct{ error }
+
+func (e repoConfigError) Unwrap() error { return e.error }
+
 // loadConfig lays the repository's .codeeval.json, read through Git from
-// rev (a snapshot's revision, a change's base), then the --config file over
-// the defaults, and checks every name they set a level for.
+// rev (a snapshot's revision, a change's base) or --config-rev, then the
+// --config file over the defaults, and checks every name they set a level
+// for.
 func (k *conn) loadConfig(rev string) (*config.Config, error) {
 	var layers []config.Layer
 	if !k.noRepoConfig && rev != "" {
-		l, ok, err := repoConfig(k.repo, rev)
+		l, ok, err := repoConfig(k.repo, cmp.Or(k.configRev, rev))
 		if err != nil {
 			return nil, err
 		}
+		k.read = l.Origin
 		if ok {
 			layers = append(layers, l)
 		}
@@ -92,7 +114,8 @@ func (k *conn) loadConfig(rev string) (*config.Config, error) {
 }
 
 // repoConfig reads .codeeval.json from a revision of the repository at
-// path; ok is false when the revision has none.
+// path; ok is false when the revision has none. A file that is there but
+// not valid on its own is a repoConfigError.
 func repoConfig(path, rev string) (config.Layer, bool, error) {
 	repo, err := gitsrc.Open(path)
 	if err != nil {
@@ -104,11 +127,29 @@ func repoConfig(path, rev string) (config.Layer, bool, error) {
 		return config.Layer{}, false, err
 	}
 	data, blob, found, err := repo.RootFile(sha, config.RepoFile, config.MaxRepoFileBytes)
+	if err != nil && found {
+		err = repoConfigError{err}
+	}
 	if err != nil {
 		return config.Layer{}, false, fmt.Errorf("repository config: %w", err)
 	}
-	o := config.Origin{Source: config.SourceRepository, Path: config.RepoFile, Commit: sha, Blob: blob}
-	return config.Layer{Origin: o, Data: data}, found, nil
+	l := config.Layer{Origin: config.Origin{Source: config.SourceRepository, Path: config.RepoFile, Commit: sha, Blob: blob}, Data: data}
+	if found {
+		if err := validLayer(l); err != nil {
+			return config.Layer{}, false, repoConfigError{err}
+		}
+	}
+	return l, found, nil
+}
+
+// validLayer checks one configuration file on its own, as loadConfig
+// would.
+func validLayer(l config.Layer) error {
+	cfg, err := config.Build(l)
+	if err != nil {
+		return err
+	}
+	return cfg.Validate(checks())
 }
 
 // checks is every named check: the defect rules, judgement detectors and
@@ -210,14 +251,22 @@ func (c *common) open(stderr io.Writer, rev string) (*engine.Evaluator, *config.
 }
 
 // used says which configuration a report used: the files cfg was built
-// from and, in a change (t set), a note when the target's .codeeval.json
-// differs from the base's. Nil with the defaults and no such edit.
+// from, the --config-rev it was read at, and, in a change (t set), a note
+// when the target's .codeeval.json differs from the one read. Nil with the
+// defaults, no --config-rev and no such edit.
 func (k *conn) used(cfg *config.Config, b, t *index.Snapshot) *config.Used {
 	note := ""
 	if t != nil && !k.noRepoConfig {
-		note = configEdit(b, t)
+		note = k.configEdit(b, t)
 	}
-	return config.NewUsed(cfg, note)
+	u := config.NewUsed(cfg, note)
+	if k.configRev != "" && !k.noRepoConfig {
+		if u == nil {
+			u = &config.Used{Files: []config.Origin{}}
+		}
+		u.Revision = &config.ReadAt{Ref: k.configRev, Commit: k.read.Commit, Found: k.read.Blob != ""}
+	}
+	return u
 }
 
 // usedBy is used for a change between two evaluated revisions, whose
@@ -239,20 +288,24 @@ func (k *conn) usedBy(ev *engine.Evaluator, cfg *config.Config, base, target rep
 	return k.used(cfg, b, t), nil
 }
 
-// configEdit says when a change edits .codeeval.json, which takes effect
-// only once the change is merged, and whether the edited file is valid.
-func configEdit(b, t *index.Snapshot) string {
-	before, after := b.Files[config.RepoFile], t.Files[config.RepoFile]
-	if before == nil && after == nil || before != nil && after != nil && before.Blob == after.Blob {
+// configEdit says when the target's .codeeval.json differs from the one
+// the configuration was read from (the base's, or --config-rev's), which
+// takes effect only once it is there, and whether the edited file is valid.
+func (k *conn) configEdit(b, t *index.Snapshot) string {
+	before, after := k.read.Blob, t.Files[config.RepoFile]
+	if before == "" && after == nil || after != nil && before == after.Blob {
 		return ""
 	}
 	what := "changes"
-	if before == nil {
+	if before == "" {
 		what = "adds"
 	} else if after == nil {
 		what = "removes"
 	}
 	note := fmt.Sprintf("the change %s `%s`; that takes effect only after it is merged. This check used the base's configuration.", what, config.RepoFile)
+	if k.read.Commit != b.Commit {
+		note = fmt.Sprintf("the target %s `%s` against `%.12s`, the revision the configuration is read from (`--config-rev`); that takes effect only once that revision has it. This check used the configuration at `%.12s`.", what, config.RepoFile, k.read.Commit, k.read.Commit)
+	}
 	if after == nil {
 		return note
 	}
@@ -271,11 +324,7 @@ func validRepoConfig(t *index.Snapshot) error {
 	if len(data) > config.MaxRepoFileBytes {
 		return fmt.Errorf("%d bytes; the limit is %d", len(data), config.MaxRepoFileBytes)
 	}
-	cfg, err := config.Build(config.Layer{Origin: config.Origin{Source: config.SourceRepository, Path: config.RepoFile, Commit: t.Commit}, Data: data})
-	if err != nil {
-		return err
-	}
-	return cfg.Validate(checks())
+	return validLayer(config.Layer{Origin: config.Origin{Source: config.SourceRepository, Path: config.RepoFile, Commit: t.Commit}, Data: data})
 }
 
 func (c *common) scopeList() []string {
@@ -285,9 +334,13 @@ func (c *common) scopeList() []string {
 	return c.paths
 }
 
-// fail reports an error and returns exit code 1.
+// fail reports an error and returns exit code 1, or exitRepoConfig for an
+// invalid .codeeval.json at the configuration revision.
 func fail(stderr io.Writer, err error) int {
 	fmt.Fprintln(stderr, "error:", err)
+	if errors.As(err, new(repoConfigError)) {
+		return exitRepoConfig
+	}
 	return 1
 }
 

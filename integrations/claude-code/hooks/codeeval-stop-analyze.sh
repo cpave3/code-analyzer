@@ -25,6 +25,15 @@
 # local; without one, the session's base as it is, else HEAD. The report says
 # which was used.
 #
+# Configuration: the repository's .codeeval.json is read (--config-rev) from
+# the merge-base with the default branch, else from the session's
+# session-base, else from HEAD at the session's first stop (config-base):
+# never from the base, which moves with the agent's own commits. An edit of
+# the file takes effect only once it is on the default branch. When the file
+# there is not valid (analyze exits 4), every stop blocks with one line that
+# names it, its commit and the error: a broken file must not switch the hook
+# off.
+#
 # Debt may rise by up to CODEEVAL_DEBT_BUDGET points (default 10) before the
 # hook blocks: scoring/v2 is uncalibrated, and a safety check always adds
 # branches. Once the branch's pull request is approved (gh pr view), a
@@ -52,8 +61,8 @@
 #   - a false positive can be suppressed in code with a reasoned comment
 #     `codeeval-ignore <rule-id>: <reason>` (listed in reports, not hidden).
 # State is per Claude session, in <git-dir>/codeeval/<session_id>/:
-# session-base, checked-base, broad-base, hook-state{,.blocks}, judged{,-base} and broad/ (reset by
-# codeeval-session-base.sh when that session starts).
+# session-base, checked-base, broad-base, config-base, hook-state{,.blocks}, judged{,-base},
+# analyze.err and broad/ (reset by codeeval-session-base.sh when that session starts).
 #
 # Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
 # CODEEVAL_DEBT_FAIL_ON (new-debt|net-debt|gates|none, default net-debt),
@@ -115,9 +124,19 @@ since() {
 since broad-base; bbase=$since
 since checked-base; base=$since basewhy=$why
 head=$(git rev-parse -q --verify HEAD 2>/dev/null)
+# The configuration's revision: never a base that moves with the session.
+cfgrev=$fork cfgwhy="merge-base with $from"
+if [ -z "$cfgrev" ]; then
+  cfgrev=$(cat "$dir/session-base" 2>/dev/null) cfgwhy="session start"
+  if ! valid "$cfgrev"; then
+    cfgrev=$(cat "$dir/config-base" 2>/dev/null) cfgwhy="first stop"
+    valid "$cfgrev" || { cfgrev=$head; [ -n "$head" ] && echo "$head" > "$dir/config-base"; }
+  fi
+fi
 mode=${CODEEVAL_STOP_CHECKS:-tiered}
 args=(analyze --repo "$repo" --working-tree --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}"
   --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}" --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --files 15 --top 10 --actions 8 --format md)
+[ -n "$cfgrev" ] && args+=(--config-rev "$cfgrev")
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 state="$dir/hook-state"
@@ -176,9 +195,17 @@ pending() { if [ -n "$1" ]; then echo "$jbase" > "$dir/judged-base"; else rm -f 
 
 # 1. The foreground check.
 if [ "$mode" = "all" ]; then
-  out=$("$bin" "${args[@]}" --base "$base" 2>/dev/null); code=$?
+  out=$("$bin" "${args[@]}" --base "$base" 2>"$dir/analyze.err"); code=$?
 else
-  out=$("$bin" "${args[@]}" --base "$base" --checks quick 2>/dev/null); code=$?
+  out=$("$bin" "${args[@]}" --base "$base" --checks quick 2>"$dir/analyze.err"); code=$?
+fi
+# An invalid .codeeval.json where the configuration is read from: block,
+# always (no fingerprint or block budget), or committing one would turn the
+# hook off.
+if [ "$code" -eq 4 ]; then
+  err=$(sed -n 's/^error: //p' "$dir/analyze.err" | head -1)
+  echo "CodeEval cannot check this stop: the repository's .codeeval.json at ${cfgrev:0:12} ($cfgwhy), where the hook reads its configuration, is not valid: ${err:-see codeeval analyze}. Fix the file there; until then every stop is blocked." >&2
+  exit 2
 fi
 judge=$(items "$out") jbase=$base
 if valid "$(cat "$dir/judged-base" 2>/dev/null)"; then

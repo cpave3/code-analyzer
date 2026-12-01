@@ -205,12 +205,13 @@ func TestRepoConfigLayering(t *testing.T) {
 }
 
 // A repository file that is not valid fails every command that reads it,
-// rather than falling back to the defaults; a change that commits one is
-// told so, and is judged by its base.
+// rather than falling back to the defaults, with exit 4 (a --config file
+// that is not valid is exit 1); a change that commits one is told so, and
+// is judged by its base.
 func TestRepoConfigInvalid(t *testing.T) {
 	sha := refs["repo-config"]["broken"][:12]
 	for _, args := range [][]string{{"defects", "--rev", "broken"}, {"check", "--base", "broken", "--target", "base"}, {"score", "--rev", "broken"}} {
-		r := rc(t, 1, nil, args...)
+		r := rc(t, 4, nil, args...)
 		if !strings.Contains(r.stderr, "error: repository config .codeeval.json at "+sha+`: rules: "lost-errors/log-and-continue" cannot be "of" (use "off", "advisory", "gate")`) {
 			t.Errorf("%v: %s", args, r.stderr)
 		}
@@ -246,13 +247,13 @@ func TestRepoConfigRefusesSymlinksAndLargeFiles(t *testing.T) {
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "link")
 	r := cli(t, "defects", "--repo", dir, "--no-cache", "--rev", "HEAD")
-	if r.code != 1 || !strings.Contains(r.stderr, "error: repository config: .codeeval.json is not a regular file in ") {
+	if r.code != 4 || !strings.Contains(r.stderr, "error: repository config: .codeeval.json is not a regular file in ") {
 		t.Errorf("symlink: exit %d %s", r.code, r.stderr)
 	}
 	git(t, dir, "rm", "-q", ".codeeval.json")
 	commit(t, dir, ".codeeval.json", `{"configVersion": 1, "exclude": ["`+strings.Repeat("x", 70<<10)+`"]}`, "large")
 	r = cli(t, "defects", "--repo", dir, "--no-cache", "--rev", "HEAD")
-	if r.code != 1 || !strings.Contains(r.stderr, "bytes; the limit is 65536") {
+	if r.code != 4 || !strings.Contains(r.stderr, "bytes; the limit is 65536") {
 		t.Errorf("large: exit %d %s", r.code, r.stderr)
 	}
 }
@@ -338,5 +339,37 @@ func TestRepoConfigRelaxationsAreReported(t *testing.T) {
 	rc(t, 0, &d, "defects", "--base", "base", "--target", "broken", "--rule", "guardrails")
 	if got := messages(d.Findings); !strings.HasPrefix(got, "codeeval .codeeval.json: CodeEval config is not valid, so every check that reads it fails: ") {
 		t.Errorf("broken: %s", got)
+	}
+}
+
+// --config-rev reads .codeeval.json from another revision than the one
+// evaluated, and the report says so: the base's broken file is not read,
+// the relax branch's file applies to the change that makes it, a change is
+// told when its file differs from the one read, and a broken file at the
+// configuration revision is exit 4.
+func TestRepoConfigRev(t *testing.T) {
+	base := refs["repo-config"]["base"]
+	var d rules.Report
+	rc(t, 0, &d, "defects", "--base", "broken", "--target", "base", "--config-rev", "base", "--rule", "lost-errors")
+	if u := d.Config; u == nil || len(u.Files) != 1 || u.Files[0].Commit != base || u.Revision == nil ||
+		*u.Revision != (config.ReadAt{Ref: "base", Commit: base, Found: true}) || u.Note != "" {
+		t.Errorf("config used: %+v", u)
+	}
+	rc(t, 3, nil, "defects", "--base", "base", "--target", "relax", "--rule", "lost-errors")
+	rc(t, 0, nil, "defects", "--base", "base", "--target", "relax", "--rule", "lost-errors", "--config-rev", "relax")
+
+	md := rc(t, 0, nil, "analyze", "--base", "relax", "--target", "relax", "--config-rev", "base", "--format", "md")
+	for _, want := range []string{
+		"**Configuration:** built-in defaults, then `.codeeval.json` from `" + base[:12] + "`",
+		"**Configuration revision:** `.codeeval.json` is read at `base` (`" + base[:12] + "`) (`--config-rev`)",
+		"**Configuration edited:** the target changes `.codeeval.json` against `" + base[:12] + "`, the revision the configuration is read from (`--config-rev`); that takes effect only once that revision has it.",
+	} {
+		if !strings.Contains(md.stdout, want) {
+			t.Errorf("analyze lacks %q:\n%s", want, md.stdout)
+		}
+	}
+	r := rc(t, 4, nil, "defects", "--rev", "base", "--config-rev", "broken")
+	if !strings.Contains(r.stderr, "error: repository config .codeeval.json at "+refs["repo-config"]["broken"][:12]+": ") {
+		t.Errorf("broken config revision: %s", r.stderr)
 	}
 }

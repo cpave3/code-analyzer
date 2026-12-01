@@ -44,6 +44,8 @@ Flags for evaluate/history:
                      repository's .codeeval.json; defaults otherwise
   --no-repo-config   do not read .codeeval.json, which is read through Git from
                      the evaluated revision: a change's base, never its target
+  --config-rev REV   read .codeeval.json from REV instead (the hooks pass the
+                     merge-base with the default branch)
   --output FILE      write the JSON report
   --summary FILE     write the Markdown summary
   --format FMT       stdout format: md (default), json, none
@@ -55,6 +57,9 @@ Additional flags for score:
   --modules N        modules shown in the Markdown summary (default 25; JSON has all)
   --top N            callables and clone groups listed (default 25; 0 = all)
   --steps            with --base/--target: add a ledger for each first-parent step
+
+Exit codes: 0 pass, 1 error, 2 usage, 3 the check failed, 4 the repository's
+.codeeval.json at the configuration revision is not valid.
 
 The evaluated repository is never modified: no checkout, reset, stash, fetch,
 hooks or external diff drivers; outputs and cache may not be placed inside it.

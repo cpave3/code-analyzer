@@ -11,7 +11,18 @@ import (
 // leaves it out.
 type Used struct {
 	Files []Origin `json:"files"`
-	Note  string   `json:"note,omitempty"`
+	// Revision is where the repository's file was read from when a
+	// revision other than the evaluated one was named (--config-rev).
+	Revision *ReadAt `json:"revision,omitempty"`
+	Note     string  `json:"note,omitempty"`
+}
+
+// ReadAt is the revision the repository's file was read from: as given,
+// resolved, and whether it has the file.
+type ReadAt struct {
+	Ref    string `json:"ref"`
+	Commit string `json:"commit"`
+	Found  bool   `json:"found"`
 }
 
 // NewUsed is the configuration c was built from, with a note; nil when
@@ -40,6 +51,17 @@ func (u *Used) Markdown(prefix, end string) string {
 			}
 		}
 		b.WriteString(prefix + "**Configuration:** built-in defaults, then " + strings.Join(fs, ", then ") + end)
+	}
+	if r := u.Revision; r != nil {
+		at := fmt.Sprintf("`%s` (`%.12s`)", r.Ref, r.Commit)
+		if strings.HasPrefix(r.Commit, r.Ref) {
+			at = fmt.Sprintf("`%.12s`", r.Commit)
+		}
+		b.WriteString(prefix + "**Configuration revision:** `" + RepoFile + "` is read at " + at + " (`--config-rev`)")
+		if !r.Found {
+			b.WriteString(", which has none")
+		}
+		b.WriteString(end)
 	}
 	if u.Note != "" {
 		b.WriteString(prefix + "**Configuration edited:** " + u.Note + end)

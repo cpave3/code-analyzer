@@ -4,6 +4,19 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **The hooks read `.codeeval.json` from the default branch, and block on
+  an invalid one.** `--config-rev REV` (every command that reads the
+  repository's file) reads it from `REV` instead of the evaluated revision;
+  reports say so (`config.revision`; "**Configuration revision:**") and
+  compare the target's file with that revision's. Both hooks pass the
+  merge-base with the default branch (without one: the Claude Code
+  session's start, Legato's seed), never a base that moves with the
+  agent's commits, so a relaxation an agent commits no longer applies from
+  its next turn. An invalid repository file is now exit 4 (an invalid
+  `--config` file stays exit 1), and both hooks block every stop on it,
+  outside the block budget, with one line naming the file, its commit and
+  the error: committing a broken file no longer switches the hooks off.
+
 - **Named checks with levels, and a configuration file in the repository.**
   Every check that produces a finding, a question or debt has a name:
   defect rules (and their categories), `judgement/<detector>` and

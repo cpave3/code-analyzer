@@ -156,8 +156,9 @@ scripts or hooks. It also:
   repository;
 - reads the repository's own configuration, `.codeeval.json`, only through
   `ls-tree` and `cat-file` from the revision under evaluation (a change's
-  base, never its target or the working tree), as a regular file of at most
-  64 KiB, and treats it as data ([Configuring rules](#configuring-rules));
+  base, never its target or the working tree, or from `--config-rev`), as a
+  regular file of at most 64 KiB, and treats it as data
+  ([Configuring rules](#configuring-rules));
 - treats repository content, including commit subjects, as data;
 - in `--working-tree` mode, reads tracked files and untracked files that Git
   does not ignore (`.gitignore`, `.git/info/exclude`, `core.excludesFile`),
@@ -475,7 +476,10 @@ codeeval hook uninstall --tool legato [--dir DIR]
   passes and blocks each work through them all.
 - **Exit codes:** 2 blocks, with the report (at most 9,000 characters) on
   stderr; 0 passes; 1 means it could not check, which Legato records as
-  failed and lets through.
+  failed and lets through. An invalid `.codeeval.json` where the
+  configuration is read from (`analyze` exit 4) is not "could not check":
+  it blocks every stop, with one line naming the file, its commit and the
+  error.
 
 How it differs from the Claude Code hook
 ([integrations/claude-code/](integrations/claude-code/README.md)):
@@ -493,9 +497,14 @@ How it differs from the Claude Code hook
 Both keep the fingerprint rule (the same failure never blocks twice) and
 `CODEEVAL_HOOK_MAX_BLOCKS` (default 3), and read `CODEEVAL_CONFIG`,
 `CODEEVAL_PATHS`, `CODEEVAL_DEBT_FAIL_ON` and `CODEEVAL_DEFECTS_FAIL_ON`.
-Both check against a base, so the repository's `.codeeval.json` comes from
-that base (`CODEEVAL_CONFIG` is laid over it): an agent's edit of the file
-does not apply to its own check ([Configuring rules](#configuring-rules)).
+Both read the repository's `.codeeval.json` (`--config-rev`) from the
+merge-base with the default branch; without a default branch, from the
+session's start (Claude Code: `session-base`, else `HEAD` at the session's
+first stop) or the seed (Legato). Never from a base that moves with the
+agent's own commits, so an edit of the file takes effect only once it is on
+the default branch. `CODEEVAL_CONFIG` is laid over it. When the file there
+is not valid, both block every stop, outside the block budget, until it is
+fixed ([Configuring rules](#configuring-rules)).
 
 **Releases:** `scripts/release.sh [DIR]` (`task release`) builds a release
 folder: the binary, its README and skill, and `legato-hook/`, whose `HOOK.yaml`
@@ -712,6 +721,7 @@ never from the working tree, at the revision under evaluation:
 | `--base A --target B` or `--base A --working-tree` (check, analyze, defects, score, evaluate, history, attribution) | the base `A`, never the target or the working tree |
 | `serve` | `--target` (default `HEAD`): the dashboard measures its whole history with one configuration |
 | `rules` | `--rev` (default `HEAD`) |
+| any of the above with `--config-rev REV` | `REV` (the hooks pass the merge-base with the default branch) |
 
 A change therefore cannot relax the check that judges it: an agent that
 turns a rule off in its own change is still judged by the rule, and the
@@ -723,8 +733,14 @@ base's:
 >
 > **Configuration edited:** the change changes `.codeeval.json`; that takes effect only after it is merged. This check used the base's configuration.
 
+With `--config-rev` the report also says where it was read, and the note
+compares the target's file with that revision's:
+
+> **Configuration revision:** `.codeeval.json` is read at `origin/main` (`5e0c6794f1aa`) (`--config-rev`)
+
 JSON reports carry the same as `config` (`files`, each with `source`,
-`path`, `commit`, `blob`; `note`), omitted with the defaults alone. When the
+`path`, `commit`, `blob`; `revision` with `ref`, `commit` and `found`,
+only with `--config-rev`; `note`), omitted with the defaults alone. When the
 edited file is not valid the note says so, since every check would fail
 once it is merged.
 
@@ -747,8 +763,9 @@ configuration hash covers the merged result.
 64 KiB is read (a symlink, submodule or directory there is an error), it
 is strict JSON (no comments or trailing commas), unknown keys and names
 are refused, paths in it must stay inside the repository, and nothing in it
-is run. An invalid file fails every command that reads it (exit 1, with the
-file and the commit) rather than falling back to the defaults: a broken
+is run. An invalid file fails every command that reads it (exit 4, with the
+file and the commit; an invalid `--config` file is exit 1) rather than
+falling back to the defaults: a broken
 file must neither quietly disable the checks a project set to gate nor
 quietly bring back checks it turned off, and a loud failure is what gets it
 fixed. `--no-repo-config` runs without it.
@@ -766,14 +783,22 @@ changed. It is advisory; a project that wants a relaxation decided on before
 it lands sets it to `gate`, as in the example, and then a change that
 relaxes the file fails its check (the hooks block on it once).
 
-**What this does not stop.** Once a relaxation is merged into the base it
-applies, by design. A hook whose base moves forward with the agent's own
-commits (the Claude Code hook moves it at each stop that passes) applies a
-relaxation the agent committed from its next turn, and an invalid file it
-committed makes every later check fail, which the hooks treat as "could not
-check" and do not block on. Both are reported when they are made (the
-finding above, and the edit note), and a gate on
-`guardrails/relaxed-analysis-config` blocks the stop that makes them.
+**In the hooks.** A hook's base can move with the agent's own commits (the
+Claude Code hook moves it at each stop that passes), so the hooks read the
+file from the merge-base with the default branch instead (`--config-rev`;
+see [Legato managed hook](#legato-managed-hook)): a relaxation the agent
+commits applies only once it is on the default branch. An invalid file
+there is exit 4, on which both hooks block every stop rather than treat it
+as "could not check", so committing a broken file cannot switch them off.
+A file that is invalid only in the change is a finding, as above.
+
+**What this does not stop.** Once a relaxation is on the default branch it
+applies, by design; it is reported when it is made (the finding above, and
+the edit note), and a gate on `guardrails/relaxed-analysis-config` blocks
+the stop that makes it. A repository without a default branch the hooks
+recognise reads the file from the session's start, so a relaxation
+committed during a session applies to the next session. `codeeval` run by
+hand with `--base` uses the base's file unless given `--config-rev`.
 
 ## Near-miss and fragment duplication (`clones/v1`, unscored)
 

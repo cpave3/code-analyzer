@@ -6,7 +6,8 @@
 #
 # Exit 2 blocks, with the report on stderr; 0 passes; 1 is "could not check"
 # (no binary, no state folder, a codeeval error), which Legato records as
-# failed and lets through.
+# failed and lets through. An invalid repository configuration is not a
+# codeeval error: it blocks.
 #
 # Base: the later of the seed's head (the commit checked out when Legato
 # started the agent) and the merge-base with the default branch, so commits
@@ -17,6 +18,13 @@
 # a seed head: CODEEVAL_BASE, else the merge-base, else HEAD. The report says
 # which was used. The default branch is origin/HEAD, else main or master, on
 # origin or else local; without one, the seed, or HEAD if it was dropped.
+#
+# Configuration: the repository's .codeeval.json is read (--config-rev) from
+# the merge-base with the default branch, else from the seed's head, else
+# from the base: an edit of the file takes effect only once it is on the
+# default branch. When the file there is not valid (analyze exits 4), every
+# stop blocks with one line that names it, its commit and the error, rather
+# than being let through as "could not check".
 #
 # It differs from codeeval-stop-analyze.sh (the Claude Code hook) in that:
 #   - state (fingerprints shown, block count, cache) is in
@@ -111,12 +119,26 @@ else
   base=$(git rev-parse HEAD) why="HEAD"
 fi
 
-args=(analyze --repo "$work" --base "$base" --working-tree --checks quick
+# The configuration's revision: the merge-base, else the seed, else the base.
+if [ -n "$fork" ]; then
+  cfgrev=$fork cfgwhy="merge-base with $from"
+elif [ -n "$seed" ]; then
+  cfgrev=$seed cfgwhy="seed"
+else
+  cfgrev=$base cfgwhy="base"
+fi
+
+args=(analyze --repo "$work" --base "$base" --config-rev "$cfgrev" --working-tree --checks quick
   --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-net-debt}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
   --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --actions 8 --format md)
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 out=$("$bin" "${args[@]}" 2>"$state/analyze.err"); code=$?
+if [ "$code" -eq 4 ]; then   # the configuration is not valid: block, so committing one cannot turn the hook off
+  err=$(sed -n 's/^error: //p' "$state/analyze.err" | head -1)
+  echo "CodeEval cannot check this stop: the repository's .codeeval.json at ${cfgrev:0:12} ($cfgwhy), where the hook reads its configuration, is not valid: ${err:-see codeeval analyze}. Fix the file there; until then every stop is blocked." >&2
+  exit 2
+fi
 [ "$code" -eq 0 ] || [ "$code" -eq 3 ] || failed "codeeval analyze exited $code: $(tail -c 1000 "$state/analyze.err")"
 
 shown="$state/shown" blocks="$state/blocks" judged="$state/judged" listed="$state/listed"
