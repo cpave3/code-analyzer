@@ -192,7 +192,7 @@ function SigmaCanvas({ data, deps, o, cmp, picked, setPicked, onExpand, layoutSe
   // options only restyle it through the reducers.
   const g = useMemo(
     () => (o.mode === "deps" ? depsGraph(deps, o.sizeBy, tokens) : networkGraph(data, o, tokens, cmp, layoutSeq)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the options that change the graph are listed; the rest of o restyles it through the reducers
     [data, deps, o.mode, o.sizeBy, o.functions, o.clones, o.imports, o.minDebt, tokens, cmp, layoutSeq],
   );
   useEffect(() => {

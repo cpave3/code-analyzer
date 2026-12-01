@@ -29,11 +29,6 @@ export const Alert = () => (
     <path d="M12 7v6M12 16.5v.5" />
   </svg>
 );
-export const Check = () => (
-  <svg {...base} strokeWidth={2.5}>
-    <path d="M5 12l5 5 9-10" />
-  </svg>
-);
 export const Prev = () => (
   <svg {...base}>
     <path d="M15 18l-6-6 6-6" />
