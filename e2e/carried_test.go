@@ -103,3 +103,51 @@ func TestUnrelatedChurnIsAsked(t *testing.T) {
 	got, _ = judgedIn(t, dir)
 	wantSignals(t, "c reformatted", signals(got, "unrelated-churn"), "C unrelated-churn")
 }
+
+// scoring/v1's obsolete analyzer flagged private callables production used
+// before a change and does not after, left in place. A function nothing
+// uses any more is dead-code/unused-private-function's (introduced, in
+// change mode); judgement/left-unused asks about the rest: a function only
+// tests call now, and a Go method no longer called.
+func TestLeftUnusedIsAskedWhereDeadCodeIsSilent(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	body := func(run string) string {
+		return `package p
+
+// T steps.
+type T struct{ n int }
+
+func (t T) step() int { return t.n + 1 }
+
+func helper(x int) int { return x * 2 }
+
+func gone(x int) int { return x - 1 }
+
+func kept(x int) int { return x + 3 }
+
+// Run runs.
+func Run(t T, x int) int {
+	` + run + `
+}
+`
+	}
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"p/p.go":      body("return t.step() + helper(x) + gone(x) + kept(x)"),
+		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestHelper(t *testing.T) {\n\tif helper(2) != 4 {\n\t\tt.Fatal()\n\t}\n}\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"p/p.go": body("return t.n + x + kept(x)")})
+	got, _ := judgedIn(t, dir)
+	// gone is the dead-code rule's; kept is still used.
+	wantSignals(t, "left unused", signals(got, "left-unused"), "T.step left-unused", "helper left-unused")
+	d := cli(t, "defects", "--repo", dir, "--base", "HEAD", "--working-tree", "--no-cache")
+	if !strings.Contains(d.stdout, "gone is never referenced") || strings.Contains(d.stdout, "helper is never referenced") {
+		t.Errorf("dead-code must report gone and not helper:\n%s", d.stdout)
+	}
+	for _, it := range got.Judgement.Items {
+		if it.Symbol == "helper" && !strings.Contains(it.Signals[0].Detail, "now only tests use it") {
+			t.Errorf("helper detail: %+v", it.Signals[0])
+		}
+	}
+}
