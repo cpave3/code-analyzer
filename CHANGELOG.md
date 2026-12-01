@@ -4,6 +4,49 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **scoring/v1 is being folded into v2 and removed.** Before anything is
+  deleted, this is what v1 (`evaluate`, `history`, the six analyzers and
+  their report) provides, and where each item is in v2, is carried over,
+  or is dropped and why.
+
+  | v1 item | v2 |
+  |---|---|
+  | Per-analyzer −2…+2 scores, score rules, directions | Dropped by design: debt, gates and `fail-on structure` replace the verdicts; v1 was frozen and never summed |
+  | Duplication: exact and structural redundant callables, before/after | In v2: ledger components and the clone gates (`check`, `score`) |
+  | Duplication: clone groups introduced or removed, with group size and evidence | In v2: duplication factors introduced/worsened and improved (`check`), structure case (c) |
+  | Duplication: a pre-existing clone group touched (neutral) | In v2: `judgement/divergent-clone` asks when one copy is edited and the others are not; a touch that leaves the structure as it was is not reported (v1 marked it neutral) |
+  | Duplication: near-structural MinHash candidates for changed callables | In v2: `clones/v1` near-miss pairs in `analyze` (broad tier), introduced pairs, verified exactly, plus fragments |
+  | Complexity: per-callable before/after rows (cognitive, cyclomatic, decision points, nesting, lines, statements) | In v2: changed-callable totals (`check`), and every callable above a threshold as a factor with these metrics; rows of callables below every threshold are dropped (no threshold crossed, nothing to act on; the diff shows them) |
+  | Complexity: hotspots added or deleted, hotspot transitions in existing code | In v2: complexity factors introduced/worsened and improved, structure cases (a) and (b) |
+  | Complexity: "removed from modified callables, matched by added ones: redistribution" | In v2: the relocated-debt note, `judgement/flat-split`, `judgement/moved-code` |
+  | Complexity: metrics of changed callables in a syntax-error region (diagnostic) | Carried over: `check` and `analyze` name changed files with syntax errors, whose metrics are unreliable |
+  | Dependencies: internal units and edges, before/after | In v2: ledger components (`score`, `check`) |
+  | Dependencies: internal edges added and removed | Carried over: `check` and `analyze` list dependency changes (never a failure) |
+  | Dependencies: fan-in and fan-out of touched units | Dropped: derivable from the edge changes above, reported only as information in v1; the dashboard's Dependencies view shows who uses what per commit |
+  | Dependencies: external dependency references (a count) | Dropped: a count with no judgement; external dependency problems are the defect rules `dependencies/*` |
+  | Dependencies: cycles introduced/removed; rule violations introduced/resolved/pre-existing | In v2: cycle and violation factors, improved factors, gates, structure case (d), `architecture/import-policy` |
+  | Scope: files and lines changed by class | In v2 for source and unsupported languages (`check` Change line); test files carried over (below); docs, build and generated counts dropped (counts with no judgement; `git diff --stat`) |
+  | Scope: symbols by status (added, deleted, modified, renamed, moved, formatting-only) | In v2: modified/added/deleted callables and their cognitive totals; renames and moves feed lineage; the per-status counts are dropped (a diff summary) |
+  | Scope: exported API added, removed, renamed, signature changed, with name-based referencing files | Carried over: `check` and `analyze` list exported API changes (information, never a failure) |
+  | Scope: changed units disconnected from the main change (information, low confidence) | Dropped: v1 did not score it and called it low confidence |
+  | Scope: formatting- or rename-only churn in units unrelated to the main change | Carried over: `judgement/unrelated-churn` (a question) |
+  | Obsolete: non-exported callables referenced before and unreferenced after, left in place | In v2: `dead-code/unused-private-function` introduced in change mode covers functions nothing references any more; carried over: `judgement/left-unused` for what it misses (a function only tests call now; a Go unexported method no longer called) |
+  | Obsolete: credit for deleting callables that were already unreferenced | In v2: the dead-code findings it resolves (`defects`, `analyze`: resolved) |
+  | Correctness: "not assessed" | In v2: every report's notes say nothing checks behaviour |
+  | Correctness: test-file churn as context | Carried over: `check` and `analyze` state test files and lines changed |
+  | Coverage per analyzer and status (ok, partial, unsupported, error): unsupported is not neutral | In v2: unsupported languages are "not measured" (`check`), snapshot coverage (`score`, `explain`, dashboard), defect coverage per rule; syntax errors carried over (above) |
+  | Evidence with side and commit per finding | Dropped: v2 reports name base and target once; locations are file:line, improvements are base-side |
+  | Change summary: every changed symbol with status and both locations | Dropped: a diff listing with no judgement |
+  | Language coverage (adapter versions, capabilities, limits, files by class) | In v2: `codeeval languages`, coverage in snapshot reports |
+  | Diagnostics: change-level (parse errors, unsupported files) and snapshot counts by code | Parse errors and unsupported files: see above; snapshot counts by code dropped (aggregates with no action) |
+  | Limitations | In v2: each report's notes |
+  | `--timing` | Dropped: no v2 command had it; the dashboard shows cache statistics |
+  | `history`: net report plus one per first-parent step | In v2: `score --steps` (telescoping per-step ledger), `attribution`, the dashboard |
+  | `codeeval analyzers` | Dropped with the analyzers; `codeeval rules` lists every named check |
+  | Analyzer registration contract (add an analyzer without touching others) | Dropped with the analyzers; the language-adapter half of the contract test is kept |
+  | Config keys `duplication.degradeAt`, `duplication.significantDegradeAt`, `complexity.degradeAt`, `complexity.significantDegradeAt`, `scope.formattingOnlyChurnAt` | Kept accepted and ignored: rejecting them would break existing files, and removing them from the defaults would change every configuration hash |
+  | `cmd/codeeval-fixtures`, `scripts/fixture-reports.sh`, `examples/fixtures`, `examples/legato` v1 reports | Tooling removed; the reports are kept as historical records that can no longer be regenerated |
+
 - **`comments/change-narration` is off by default.** On real code it had
   reported comments that describe behaviour ("no longer", "placeholder",
   "now uses") and nothing else. Turn it on with
