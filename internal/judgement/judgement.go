@@ -178,6 +178,9 @@ type found struct {
 	// members are the other callables of one decision (an island): a comment
 	// on, or an accepted pattern for, any of them keeps it.
 	members []*callable
+	// scope are other files that put the item in a --path scope: a flat
+	// split is asked about where its pieces are as well as its callable.
+	scope []string
 }
 
 var detectors = map[string]func(*run, config.Judgement) []found{
@@ -196,7 +199,7 @@ var detectors = map[string]func(*run, config.Judgement) []found{
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {
 	sym := f.c.sym
-	if r.in.InScope != nil && !r.in.InScope(sym.File) {
+	if r.in.InScope != nil && !r.in.InScope(sym.File) && !slices.ContainsFunc(f.scope, r.in.InScope) {
 		return
 	}
 	s.Moves = append(s.Moves, f.moves...) // accepted code is still relocated code

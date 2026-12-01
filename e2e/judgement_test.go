@@ -592,6 +592,15 @@ func TestFlatSplitCountsSmallPieces(t *testing.T) {
 	}
 }
 
+// A path scope holding only the pieces still asks about the split.
+func TestFlatSplitInScopeOfItsPieces(t *testing.T) {
+	dir := splitRepo(t)
+	c, _ := judgedIn(t, dir, "--path", "m/helper.go")
+	wantSignals(t, "scoped to the pieces", signals(c, "flat-split", "moved-code"), "Process flat-split")
+	c, _ = judgedIn(t, dir, "--path", "elsewhere")
+	wantSignals(t, "scoped away", signals(c, "flat-split", "moved-code"))
+}
+
 // judgedIn checks a repository's working tree against HEAD.
 func judgedIn(t *testing.T, dir string, extra ...string) (scorev2.CheckReport, run) {
 	t.Helper()

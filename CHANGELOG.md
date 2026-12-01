@@ -59,6 +59,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
     piece under `movedCode.minTokens` was left out, so `Process` 4 → 0 + 3
     (`large`) + 1 (`small`) read 4 → 3 and nothing was asked. The item
     lists those callables too.
+  - Fix: a `--path` scope that holds only a split's pieces still asks
+    about it: a flat-split item is in scope where its callable or any
+    piece is. With `flat-split` on, `moved-code` stays quiet, so such a
+    scope asked nothing.
   - Intended: with no moves on de-nesting, the relocated-debt note at the
     top of check and analyze reports no longer appears for a de-nesting
     extraction, under every fail mode.

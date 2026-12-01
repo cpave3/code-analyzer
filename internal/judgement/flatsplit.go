@@ -34,6 +34,7 @@ func flatSplits(r *run, cfg config.Judgement) []found {
 		for _, c := range e.callables() {
 			f.related = append(f.related, Place{File: c.sym.File, Symbol: c.sym.DisplayName(), StartLine: c.sym.StartLine, EndLine: c.sym.EndLine})
 			f.members = append(f.members, c)
+			f.scope = append(f.scope, c.sym.File)
 		}
 		out = append(out, f)
 	}
