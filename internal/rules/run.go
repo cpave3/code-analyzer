@@ -87,8 +87,9 @@ type Result struct {
 	Files       []LanguageFiles    `json:"files"`
 	Diagnostics []model.Diagnostic `json:"diagnostics,omitempty"`
 
-	// levels are the rules whose configured level is not their default
-	// severity, and that level: every finding of such a rule has it.
+	// levels are the rules the configuration sets a level for (other than
+	// off), and that level: every finding of such a rule has it, even when
+	// it is the rule's default severity and an implementation lowered it.
 	levels map[string]Severity
 	mu     sync.Mutex
 }
@@ -105,13 +106,15 @@ func selected(id string, only []string) bool {
 	return false
 }
 
-// off records a rule's configured level when it is not the rule's default,
-// and reports whether it is off.
+// off records the level the configuration sets for a rule, also when it is
+// the rule's default (an explicit gate applies to findings an
+// implementation lowered to advisory), and reports whether it is off.
 func (res *Result) off(rule Rule, cfg *config.Config) bool {
-	switch lvl := cfg.Level(rule.ID, config.Level(rule.Severity)); lvl {
-	case config.Off:
+	lvl, _, set := cfg.Setting(rule.ID)
+	switch {
+	case !set:
+	case lvl == config.Off:
 		return true
-	case config.Level(rule.Severity):
 	default:
 		if res.levels == nil {
 			res.levels = map[string]Severity{}

@@ -64,3 +64,33 @@ func TestConfiguredLevels(t *testing.T) {
 		t.Error("no configuration: default levels")
 	}
 }
+
+// A level set to the rule's own default still applies to every finding:
+// an explicit gate keeps a finding an implementation lowered to advisory
+// a gate, and the report shows no "(default gate)".
+func TestExplicitDefaultLevel(t *testing.T) {
+	reg := NewRegistry()
+	rule := Rule{ID: "lost-errors/e", Category: CatLostErrors, Severity: Gate, Summary: "x"}
+	if err := reg.Define(rule); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Build(config.Layer{Origin: config.Origin{Source: config.SourceFile, Path: "c.json"},
+		Data: []byte(`{"rules": {"lost-errors/e": "gate"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &Result{}
+	if res.off(rule, cfg) {
+		t.Fatal("not off")
+	}
+	res.Coverage = []Coverage{{Rule: rule.ID, Language: "go", Status: "checked"}}
+	res.Findings = []Finding{{Rule: rule.ID, File: "a", Key: "1", Severity: Advisory}}
+	res.relevel()
+	if res.Findings[0].Severity != Gate {
+		t.Errorf("an explicit gate must apply to a lowered finding: %s", res.Findings[0].Severity)
+	}
+	r := NewReport(reg, nil, res, FailGate)
+	if !r.Failed || r.Rules[0].DefaultSeverity != "" {
+		t.Errorf("failed %v, summary %+v", r.Failed, r.Rules[0])
+	}
+}

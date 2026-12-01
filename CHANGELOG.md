@@ -30,6 +30,9 @@ All versions are local proof-of-concept builds; there is no remote or release.
   unchanged (1,100 command outputs over the fixtures compared byte for
   byte with the previous build). `configVersion` stays 1; a config file
   with trailing content after its JSON value is now refused.
+  - Fix: a level set to the rule's own default now applies too: an
+    explicit `"lost-errors/empty-handler": "gate"` keeps a finding the
+    implementation lowers to advisory (a comment-only handler) a gate.
 
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never

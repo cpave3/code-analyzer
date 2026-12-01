@@ -157,12 +157,12 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 	return r
 }
 
-// summary describes a checked rule: its configured level (lvl, "" for the
-// default) and its implementations, including those that check a root file
+// summary describes a checked rule: its configured level (lvl, "" when
+// none is set) and its implementations, including those that check a root file
 // when the report has their coverage row (rows: rule and language).
 func summary(reg *Registry, rule Rule, lvl Severity, rows map[string]bool) *RuleSummary {
 	s := &RuleSummary{Rule: rule, Implementations: map[string]string{}}
-	if lvl != "" {
+	if lvl != "" && lvl != rule.Severity {
 		s.DefaultSeverity, s.Severity = rule.Severity, lvl
 	}
 	for _, l := range reg.Languages(rule.ID) {
