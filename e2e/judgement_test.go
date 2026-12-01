@@ -364,8 +364,12 @@ var askedOf = []string{"keep it, with a one-line reason, or undo or redo it", "`
 
 // The Claude Code hook asks about each item once, without blocking; a stop
 // that blocks lists the items beside what failed.
+//
+// LEG-727's split also makes Step.Start and Step.StartOnTask structural
+// copies, a new clone that structure blocks (c), so these stops run under
+// net-debt, which the split passes.
 func TestStopHookAsksAboutJudgementItems(t *testing.T) {
-	h := newHookRepo(t, "judgement-leg727", "base")
+	h := newHookRepo(t, "judgement-leg727", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt")
 	h.start("A", "startup")
 	h.git("checkout", "-q", "split", "--", ".")
 	r := h.stop("A")
@@ -383,7 +387,7 @@ func TestStopHookAsksAboutJudgementItems(t *testing.T) {
 	}
 
 	// Debt over the budget blocks, and the items come with it.
-	h = newHookRepo(t, "judgement-leg727", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h = newHookRepo(t, "judgement-leg727", "base", "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0")
 	h.start("B", "startup")
 	h.git("checkout", "-q", "split", "--", ".")
 	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 36)), 0o644)
@@ -399,8 +403,10 @@ func TestStopHookAsksAboutJudgementItems(t *testing.T) {
 // The Legato hook does the same in Legato's contract. Legato forwards a
 // stop's context once its runner supports it, so the items also come with
 // any block.
+// It runs under net-debt for the reason above.
 func TestLegatoStopAsksAboutJudgementItems(t *testing.T) {
 	a := newLegatoAgent(t)
+	a.env = append(a.env, "CODEEVAL_DEBT_FAIL_ON=net-debt")
 	copyVariant := func(v string) {
 		if err := scenarios["judgement-leg727"].Materialize(v, a.work); err != nil {
 			t.Fatal(err)

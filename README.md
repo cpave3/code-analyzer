@@ -344,9 +344,14 @@ target, steps, acceptance criteria and caution.
   large is guidance, not a failure; (b) added a callable whose cognitive
   complexity is above `complexity.blockNewAbove` (default twice the hotspot
   threshold, 30; raising it is a relaxation); (c) added a structural clone
-  (`no_new_structural_duplicates` failed: a duplication factor introduced
-  or worsened); (d) added a dependency rule violation or cycle
-  (`no_new_rule_violations` or `no_new_cycles` failed). Everything else (a
+  (a duplication factor the change introduced or worsened: a new clone
+  group, or a new member of one); (d) added a dependency rule violation or
+  cycle (a violation or cycle factor the change introduced). (c) and (d)
+  follow what the change added, not the repository-wide gates: removing a
+  different clone or violation in the same change does not cancel a new
+  one. A violation or cycle is identified by its units (directories), so
+  moving a package that already breaks a rule or sits in a cycle counts as
+  a new one. Everything else (a
   new callable modestly above the threshold, parameter and length debt,
   debt totals) is guidance in "Do this first", never a failure in this
   mode. A debt component that is `off` has no factors, so it cannot fail.

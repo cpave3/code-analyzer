@@ -70,6 +70,12 @@ All versions are local proof-of-concept builds; there is no remote or release.
   to it (`CODEEVAL_DEBT_FAIL_ON` still overrides; `net-debt` with
   `CODEEVAL_DEBT_BUDGET` behaves as before). The CLI's defaults, and every
   other mode's output, are unchanged.
+  - Fix: (c) and (d) follow what the change introduced (a new clone group
+    or member; a new violation or cycle) rather than the repository-wide
+    net gates, which a removal elsewhere in the same change cancelled:
+    deleting one clone while adding a 110-statement copy passed. LEG-727's
+    split now fails (c): it made `Step.Start` and `Step.StartOnTask`
+    structural copies, which the net gate hid.
 
 - **The tally is off by default.** `"tally": {"enabled": true}` in
   `.codeeval.json` or `--config` turns it on (not a relaxation; left out of

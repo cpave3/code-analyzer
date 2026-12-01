@@ -46,14 +46,13 @@ type Block struct {
 //     added to a function that was already large is guidance;
 //   - b: a complexity factor of a new callable whose cognitive complexity
 //     is above complexity.blockNewAbove (default twice the threshold);
-//   - c: a duplication factor, when no_new_structural_duplicates failed;
-//   - d: a rule violation or cycle factor, when no_new_rule_violations or
-//     no_new_cycles failed.
-func (h callableHistory) structural(factors []Factor, gates []Gate, after *Analysis) []Block {
-	failed := map[string]bool{}
-	for _, g := range gates {
-		failed[g.Name] = !g.Passed
-	}
+//   - c: a duplication factor the change introduced or worsened: a new
+//     clone group, or a new member of one;
+//   - d: a rule violation or cycle factor the change introduced.
+//
+// (c) and (d) follow what the change added, not the repository-wide gates,
+// whose net counts a removal elsewhere in the change can cancel.
+func (h callableHistory) structural(factors []Factor, after *Analysis) []Block {
 	var out []Block
 	add := func(c string, f Factor, detail string) {
 		out = append(out, Block{Case: c, What: caseWhat[c], Location: f.Location, Detail: detail, ID: f.ID})
@@ -69,9 +68,9 @@ func (h callableHistory) structural(factors []Factor, gates []Gate, after *Analy
 			} else if c.Cognitive > after.newAbove {
 				add(CaseNewFarAbove, f, fmt.Sprintf("new, cognitive complexity %d, above %d for new code", c.Cognitive, after.newAbove))
 			}
-		case f.Kind == KindDuplicate && failed["no_new_structural_duplicates"]:
+		case f.Kind == KindDuplicate:
 			add(CaseNewClone, f, f.Explanation)
-		case f.Kind == KindViolation && failed["no_new_rule_violations"], f.Kind == KindCycle && failed["no_new_cycles"]:
+		case f.Kind == KindViolation, f.Kind == KindCycle:
 			add(CaseArchitecture, f, f.Explanation)
 		}
 	}

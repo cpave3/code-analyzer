@@ -555,7 +555,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	if r.Actions = actions(r.Factors, after.Thresholds, hist.isNew); r.Actions == nil {
 		r.Actions = []Action{}
 	}
-	r.structural = hist.structural(r.Factors, r.Gates, after)
+	r.structural = hist.structural(r.Factors, after)
 	r.Decide(0)
 	return r
 }

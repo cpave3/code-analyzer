@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,5 +103,66 @@ func TestStructureNewCallables(t *testing.T) {
 	}
 	if r := cli(t, "analyze", "--repo", dir, "--base", "HEAD", "--working-tree", "--debt-fail-on", "sideways"); r.code != 2 || !strings.Contains(r.stderr, "structure") {
 		t.Errorf("bad mode: %d %s", r.code, r.stderr)
+	}
+}
+
+// gofile writes files into a repository's work tree.
+func gofile(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// straight is a function of n straight-line statements.
+func straight(name string, n int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nfunc %s(x int) int {\n", name)
+	for i := range n {
+		fmt.Fprintf(&b, "\tx = x*%d + %d\n", i+3, i+1)
+	}
+	return b.String() + "\treturn x\n}\n"
+}
+
+// (c) and (d) follow what the change added: removing one clone (or
+// violation) elsewhere in the same change does not cancel a new one, though
+// the repository-wide net count is unchanged.
+func TestStructureNewCloneOrViolationNotCancelled(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"d/small.go": "package d\n" + straight("SmallA", 20) + straight("SmallB", 20),
+		"d/large.go": "package d\n" + straight("LargeA", 110)})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"d/small.go": "package d\n" + straight("SmallA", 20),
+		"d/large.go": "package d\n" + straight("LargeA", 110) + straight("LargeB", 110)})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "swap a clone")
+	if got := strings.Join(blocking(t, dir, "HEAD~1", "HEAD", 3), ", "); got != "c LargeA" {
+		t.Errorf("a new clone, another removed: %q", got)
+	}
+
+	dir = t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	imp := func(pkg string) string {
+		return "package store\n\nimport \"example.com/m/internal/" + pkg + "\"\n\nvar _ = " + pkg + ".X\n"
+	}
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"internal/cli/cli.go": "package cli\n\nvar X = 1\n", "internal/api/api.go": "package api\n\nvar X = 2\n",
+		"internal/store/store.go": imp("cli")})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"internal/store/store.go": imp("api")})
+	git(t, dir, "commit", "-q", "-am", "swap a violation")
+	got := blocking(t, dir, "HEAD~1", "HEAD", 3, "--config", scenarios["layering"].Config)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "d ") {
+		t.Errorf("a new violation, another removed: %v", got)
 	}
 }
