@@ -40,7 +40,7 @@ func newHookRepo(t *testing.T, scenario, rev string, env ...string) *hookRepo {
 
 func (h *hookRepo) git(args ...string) string {
 	h.t.Helper()
-	c := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	c := exec.Command("git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...)...) // no background maintenance: tests snapshot .git
 	c.Dir = h.dir
 	out, err := c.CombinedOutput()
 	if err != nil {
