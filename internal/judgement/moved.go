@@ -8,39 +8,121 @@ import (
 	"github.com/cameron/code-evaluator/internal/textdiff"
 )
 
-// movedCode finds new callables whose body is, nearly token for token, code
-// that their one caller no longer has. A callable with several callers is
-// reuse, and one whose code left several callers removed copies; neither only
-// moves code. One that left a single statement behind is a rename that kept
-// the old name.
-func movedCode(r *run, cfg config.Judgement) []found {
-	var out []found
+// extraction is code a change took out of an existing callable into new
+// ones: each piece is a new callable with one caller, at least the
+// configured share of whose body (movedCode.similarity, of at least
+// movedCode.minTokens tokens) is code the change deleted from that
+// callable, called directly or through other new callables.
+type extraction struct {
+	from   ancestor
+	pieces []piece
+}
+
+type piece struct {
+	c      *callable
+	share  float64
+	tokens int
+	depth  int // nesting at the call; 0 when the call is indirect
+}
+
+// sums are the cognitive complexity of the callable before the change, and
+// of it and its pieces after.
+func (e *extraction) sums() (before, after int) {
+	after = e.from.target.sym.Metrics.Cognitive
+	for _, p := range e.pieces {
+		after += p.c.sym.Metrics.Cognitive
+	}
+	return e.from.base.sym.Metrics.Cognitive, after
+}
+
+// flat reports whether the split left the summed cognitive complexity where
+// it was or raised it: the code was divided, not simplified. Pulling out a
+// nested block lowers the sum (it no longer pays its surroundings' nesting);
+// cutting flat code does not.
+func (e *extraction) flat() bool {
+	before, after := e.sums()
+	return after >= before
+}
+
+// moves are the extraction's pieces as moves, for the relocated-debt note.
+func (e *extraction) moves() []Move {
+	var out []Move
+	for _, p := range e.pieces {
+		out = append(out, Move{Helper: p.c.sym, From: e.from.target.sym, Origin: e.from.base.sym, Depth: p.depth})
+	}
+	return out
+}
+
+// extractions groups the change's extractions by the callable they left,
+// in the order their first piece appears; computed once per run.
+func (r *run) extractions(cfg config.Judgement) []*extraction {
+	if r.extracted != nil {
+		return r.extracted
+	}
+	r.extracted = []*extraction{}
+	by := map[*callable]*extraction{}
 	for _, c := range r.fresh {
-		body := inner(tokens(c.file.g, c.body, c.file.src))
-		callers := map[*callable]bool{}
-		for _, s := range r.sites(c) {
-			callers[s.caller] = true
-		}
-		if len(callers) != 1 || len(body) < cfg.MovedCode.Smallest() {
+		p, a, ok := r.extracted1(c, cfg)
+		if !ok {
 			continue
 		}
-		var from []ancestor
-		best := 0.0
-		for _, a := range r.ancestors(c) {
-			if sim := similar(body, deleted(a.base, a.target)); sim >= cfg.MovedCode.Threshold() {
-				from = append(from, a)
-				best = max(best, sim)
-			}
+		e := by[a.target]
+		if e == nil {
+			e = &extraction{from: a}
+			by[a.target] = e
+			r.extracted = append(r.extracted, e)
 		}
-		if len(from) != 1 {
+		e.pieces = append(e.pieces, p)
+	}
+	return r.extracted
+}
+
+// extracted1 reports whether new callable c is a piece taken out of one
+// changed callable, and which.
+func (r *run) extracted1(c *callable, cfg config.Judgement) (piece, ancestor, bool) {
+	body := inner(tokens(c.file.g, c.body, c.file.src))
+	callers := map[*callable]bool{}
+	for _, s := range r.sites(c) {
+		callers[s.caller] = true
+	}
+	if len(callers) != 1 || len(body) < cfg.MovedCode.Smallest() {
+		return piece{}, ancestor{}, false
+	}
+	var from []ancestor
+	best := 0.0
+	for _, a := range r.ancestors(c) {
+		if sim := similar(body, deleted(a.base, a.target)); sim >= cfg.MovedCode.Threshold() {
+			from = append(from, a)
+			best = max(best, sim)
+		}
+	}
+	if len(from) != 1 {
+		return piece{}, ancestor{}, false
+	}
+	a := from[0]
+	if c.before == a.base.sym && c.file.g.statements(a.target.body) == 1 {
+		return piece{}, ancestor{}, false // a rename that left a one-line wrapper
+	}
+	return piece{c: c, share: best, tokens: len(body), depth: a.depth}, a, true
+}
+
+// movedCode asks about pieces of a flat split when the flat-split detector
+// is off: with it on, a flat split is its question, and an extraction that
+// lowered the summed cognitive complexity (de-nesting) is asked about by
+// neither.
+func movedCode(r *run, cfg config.Judgement) []found {
+	if !r.in.Config.JudgementOff(config.JudgeFlatSplit) {
+		return nil
+	}
+	var out []found
+	for _, e := range r.extractions(cfg) {
+		if !e.flat() {
 			continue
 		}
-		a := from[0]
-		if c.before == a.base.sym && c.file.g.statements(a.target.body) == 1 {
-			continue
+		for i, p := range e.pieces {
+			out = append(out, found{c: p.c, moves: e.moves()[i : i+1],
+				detail: fmt.Sprintf("%.0f%% of its %d tokens are code this change deleted from `%s`", 100*p.share, p.tokens, e.from.target.sym.DisplayName())})
 		}
-		out = append(out, found{c: c, move: &Move{Helper: c.sym, From: a.target.sym, Origin: a.base.sym, Depth: a.depth},
-			detail: fmt.Sprintf("%.0f%% of its %d tokens are code this change deleted from `%s`", 100*best, len(body), a.target.sym.DisplayName())})
 	}
 	return out
 }

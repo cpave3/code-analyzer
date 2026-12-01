@@ -203,6 +203,15 @@ the grammar what a node is, so a language is supported once it has a grammar.
   from the same revision as every other setting: for the hooks, the
   default branch. The hooks do not parse configuration; they ask
   `codeeval vote --enabled`, and only until they have mentioned voting.
+- **Splits are judged by the summed cognitive complexity.** Cognitive
+  complexity charges nesting, so the sum over a function and the pieces cut
+  from it falls when a nested block is pulled out and stays when flat code
+  is cut. That one number separates the extraction worth rewarding from the
+  one that only satisfies a per-function threshold, without guessing at
+  intent: de-nesting is not asked about, a flat split is one question about
+  chunking (with deterministic cues), and the relocated-debt note counts
+  only flat splits. `moved-code` keeps its question only as the fallback
+  when `flat-split` is off.
 - **Votes are kept beside the repository, and read by no check.** A vote
   is an opinion; letting it change a level would let an agent vote a check
   off. So `vote` appends to `<common git dir>/codeeval/votes.jsonl` (shared

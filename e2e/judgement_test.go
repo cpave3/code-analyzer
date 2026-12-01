@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ func signals(c scorev2.CheckReport, only ...string) []string {
 	}
 	for _, it := range c.Judgement.Items {
 		for _, s := range it.Signals {
-			if len(only) == 0 || only[0] == s.Detector {
+			if len(only) == 0 || slices.Contains(only, s.Detector) {
 				out = append(out, it.Symbol+" "+s.Detector)
 			}
 		}
@@ -100,35 +101,57 @@ func TestJudgementLiteralCheckLoop(t *testing.T) {
 	}
 }
 
-// A new callable whose body is code its caller lost.
-func TestJudgementMovedCode(t *testing.T) {
-	for sc, want := range map[string][]string{
-		"judgement-go": {"shipping moved-code", "extras moved-code"}, // extras also returns an unrelated tuple
-		"judgement-ts": {"shipping moved-code"},
+// A changed callable cut into new ones while its summed cognitive
+// complexity did not fall is one flat-split item, on the callable, naming
+// the pieces; moved-code asks about the pieces only with flat-split off.
+func TestJudgementFlatSplit(t *testing.T) {
+	flatOff := writeConfig(t, `{"configVersion": 1, "rules": {"judgement/flat-split": "off"}}`)
+	for sc, want := range map[string][2][]string{
+		"judgement-go": {{"Price flat-split", "Start flat-split"}, {"shipping moved-code", "extras moved-code"}}, // extras also returns an unrelated tuple
+		"judgement-ts": {{"price flat-split"}, {"shipping moved-code"}},
 	} {
 		c, _ := judged(t, sc, "positive")
-		wantSignals(t, sc, signals(c, "moved-code"), want...)
+		wantSignals(t, sc, signals(c, "flat-split", "moved-code"), want[0]...)
+		c, _ = judged(t, sc, "positive", "--config", flatOff)
+		wantSignals(t, sc+", flat-split off", signals(c, "flat-split", "moved-code"), want[1]...)
 		c, _ = judged(t, sc, "near-miss")
-		wantSignals(t, sc+" near miss", signals(c, "moved-code"))
+		wantSignals(t, sc+" near miss", signals(c, "flat-split", "moved-code"))
 	}
 	for _, v := range []string{"wrapper", "renamed"} {
 		c, _ := judged(t, "rename", v)
-		wantSignals(t, "a rename is not moved code: "+v, signals(c, "moved-code"))
+		wantSignals(t, "a rename is not a split: "+v, signals(c, "flat-split", "moved-code"))
 	}
 	c, _ := judged(t, "judgement-go", "relocated")
-	wantSignals(t, "relocated", signals(c, "moved-code"), "shipping moved-code", "discounted moved-code")
+	wantSignals(t, "relocated", signals(c, "flat-split", "moved-code"), "Price flat-split")
+	for _, it := range c.Judgement.Items {
+		sig := it.Signals[0]
+		var pieces []string
+		for _, p := range sig.Related {
+			pieces = append(pieces, p.Symbol)
+		}
+		if !strings.HasPrefix(sig.Detail, "split into 3 functions; total cognitive complexity 12 → 12, so nothing got simpler, the code was divided") ||
+			strings.Join(pieces, " ") != "discounted shipping" || !strings.HasPrefix(sig.Question, "Are these pieces units a reader would name?") {
+			t.Errorf("the item: %+v", sig)
+		}
+	}
+	c, _ = judged(t, "judgement-go", "relocated", "--config", flatOff)
+	wantSignals(t, "relocated, flat-split off", signals(c, "flat-split", "moved-code"), "shipping moved-code", "discounted moved-code")
 }
 
-// The agent's own splits of LEG-727.
+// The agent's own splits of LEG-727: ResumeAuthor was cut without getting
+// simpler (a flat split, its piece a two-statement wrapper); Field.Accepts
+// (10 → 4 + 4) and Schema (3 → 1 + 1) were de-nested, which is asked about
+// by neither flat-split nor moved-code.
 func TestJudgementLEG727(t *testing.T) {
 	c, _ := judged(t, "judgement-leg727", "split")
 	wantSignals(t, "leg-727", signals(c),
-		"keepSlotHookOffs thin-wrapper", "keepSlotHookOffs moved-code",
+		"keepSlotHookOffs thin-wrapper", "ResumeAuthor flat-split",
 		"Step.agentExtras unrelated-tuple",
-		"Definition.Problems literal-check-loop",
-		"taskSchema moved-code", "Field.acceptsJSON moved-code")
-	if len(c.Judgement.Items) != 5 {
-		t.Errorf("a callable with two signals is one decision: %d items", len(c.Judgement.Items))
+		"Definition.Problems literal-check-loop")
+	for _, it := range c.Judgement.Items {
+		if it.Symbol == "ResumeAuthor" && !strings.Contains(it.Signals[0].Detail, "`keepSlotHookOffs` is 2 statement(s) with one caller") {
+			t.Errorf("the small-piece cue: %+v", it.Signals[0])
+		}
 	}
 }
 
@@ -251,7 +274,7 @@ func TestJudgementDivergedDuplication(t *testing.T) {
 // Judgement items never fail a check, and add no debt: with the detectors
 // off, everything else is the same.
 func TestJudgementHasNoEffectOnTheGate(t *testing.T) {
-	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code", "divergent-clone", "change-island"]}}`)
+	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code", "divergent-clone", "change-island", "flat-split"]}}`)
 	for _, tc := range [][2]string{{"judgement-go", "positive"}, {"judgement-leg727", "split"}, {"judgement-ts", "positive"}, {"judgement-clone", "positive"}} {
 		for _, failOn := range []string{"net-debt", "new-debt", "gates"} {
 			on, r1 := judged(t, tc[0], tc[1], "--fail-on", failOn)
@@ -291,12 +314,12 @@ func TestJudgementConfig(t *testing.T) {
 		want       []string
 		accepted   int
 	}{
-		{"disable", `"disable": ["thin-wrapper", "moved-code"]`, []string{"extras unrelated-tuple", "guarded unrelated-tuple", "Problems literal-check-loop"}, 0},
+		{"disable", `"disable": ["thin-wrapper", "flat-split"]`, []string{"extras unrelated-tuple", "guarded unrelated-tuple", "Problems literal-check-loop", "shipping moved-code", "extras moved-code"}, 0},
 		{"thresholds", `"thinWrapper": {"maxStatements": 1}, "unrelatedTuple": {"minResults": 3}, "literalCheckLoop": {"minChecks": 3}, "movedCode": {"minTokens": 60}`,
-			[]string{"trimmed thin-wrapper", "shipping moved-code"}, 0},
+			[]string{"trimmed thin-wrapper", "Price flat-split"}, 0},
 		{"similarity", `"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop"], "movedCode": {"similarity": 1}`, []string{}, 0},
 		{"accept", `"accept": [{"detector": "thin-wrapper", "path": "thin/**", "reason": "named steps"}, {"symbol": "extras", "reason": "read together"}]`,
-			[]string{"Problems literal-check-loop", "shipping moved-code", "guarded unrelated-tuple"}, 3},
+			[]string{"Problems literal-check-loop", "Price flat-split", "guarded unrelated-tuple"}, 3},
 	} {
 		c, _ := judged(t, "judgement-go", "positive", "--config", writeConfig(t, `{"configVersion": 1, "judgement": {`+tc.body+`}}`))
 		wantSignals(t, tc.name, signals(c), tc.want...)
@@ -336,8 +359,8 @@ func context(t *testing.T, r run) string {
 	return out.HookSpecificOutput.AdditionalContext
 }
 
-var askedOf = []string{"keep it, with a one-line reason, or undo or redo it", "`keepSlotHookOffs`", "`Step.agentExtras`", "`Definition.Problems`", "`taskSchema`", "`Field.acceptsJSON`",
-	"Did this name add meaning, or only move a line?"}
+var askedOf = []string{"keep it, with a one-line reason, or undo or redo it", "`keepSlotHookOffs`", "`Step.agentExtras`", "`Definition.Problems`", "`ResumeAuthor`",
+	"Did this name add meaning, or only move a line?", "Are these pieces units a reader would name?"}
 
 // The Claude Code hook asks about each item once, without blocking; a stop
 // that blocks lists the items beside what failed.
@@ -365,7 +388,7 @@ func TestStopHookAsksAboutJudgementItems(t *testing.T) {
 	h.git("checkout", "-q", "split", "--", ".")
 	os.WriteFile(filepath.Join(h.dir, "workflow", "big.go"), []byte("package workflow\n"+branchy("Big", 36)), 0o644)
 	r = h.stop("B")
-	if r.code != 2 || !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 {
+	if r.code != 2 || !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs` at") != 1 {
 		t.Errorf("a blocked stop lists both: exit %d\n%s", r.code, r.stderr)
 	}
 	if got := context(t, h.stop("B")); got != "" {
@@ -402,7 +425,7 @@ func TestLegatoStopAsksAboutJudgementItems(t *testing.T) {
 	a.write("big.go", "package m\n"+branchy("Big", 46))
 	r = a.stop(false)
 	a.want(r, 2, "over the budget")
-	if !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs`") != 1 || len(r.stderr) > 9000 {
+	if !strings.Contains(r.stderr, "Big") || strings.Count(r.stderr, "`keepSlotHookOffs` at") != 1 || len(r.stderr) > 9000 {
 		t.Errorf("a blocked stop lists both (%d bytes):\n%s", len(r.stderr), r.stderr)
 	}
 }

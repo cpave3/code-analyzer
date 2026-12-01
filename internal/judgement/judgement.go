@@ -44,9 +44,10 @@ var questions = map[string]string{
 	config.JudgeUnusedOpt:   "No caller passes this option: is it needed yet?",
 	config.JudgeUnusedParam: "The body never reads this parameter: drop it?",
 	config.JudgeSingleImpl:  "Only one type implements this: is the abstraction needed yet?",
+	config.JudgeFlatSplit:   chunking,
 }
 
-var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent, config.JudgeIsland,
+var order = []string{config.JudgeMovedCode, config.JudgeFlatSplit, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent, config.JudgeIsland,
 	config.JudgeUnusedParam, config.JudgeConstArg, config.JudgeUnusedOpt, config.JudgeSingleImpl}
 
 // Signal is one detector's observation about an item.
@@ -168,7 +169,7 @@ type found struct {
 	c         *callable
 	line, end int
 	detail    string
-	move      *Move
+	moves     []Move
 	// question replaces the detector's question; related is the code it names.
 	question string
 	related  []Place
@@ -190,6 +191,7 @@ var detectors = map[string]func(*run, config.Judgement) []found{
 	config.JudgeUnusedOpt:   unusedOptions,
 	config.JudgeUnusedParam: unusedParameters,
 	config.JudgeSingleImpl:  singleImplementations,
+	config.JudgeFlatSplit:   flatSplits,
 }
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {
@@ -197,9 +199,7 @@ func (s *Section) add(r *run, detector string, f found, accept []config.Accepted
 	if r.in.InScope != nil && !r.in.InScope(sym.File) {
 		return
 	}
-	if f.move != nil {
-		s.Moves = append(s.Moves, *f.move) // accepted code is still relocated code
-	}
+	s.Moves = append(s.Moves, f.moves...) // accepted code is still relocated code
 	if f.diverged != nil {
 		s.Diverged = append(s.Diverged, *f.diverged) // and accepted copies still diverged
 	}

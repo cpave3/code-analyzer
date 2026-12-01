@@ -46,6 +46,7 @@ type run struct {
 	changed, fresh []*callable
 	base           map[*model.Symbol]*callable // base callables, loaded on demand
 	files          map[*index.Snapshot]map[string]*file
+	extracted      []*extraction // see extractions; nil until asked
 }
 
 func load(in Input) *run {

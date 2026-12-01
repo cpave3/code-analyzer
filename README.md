@@ -376,7 +376,8 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `thin-wrapper` | a new private function with one caller, at most 2 statements and 50 tokens, and no test that names it | exported, called or used elsewhere, named in a test |
 | `unrelated-tuple` | a new function returning several values (errors aside) computed with no shared input: no parameter, member of one, call or local | values from the same loop, text, call or deciding condition; plain arithmetic; one value and an error |
 | `literal-check-loop` | a loop over a literal collection of objects or closures, where at least 2 and half of them were branches (ifs, cases) the change removed | a table of new checks; a table that gained a row; a list of strings |
-| `moved-code` | a new function with one caller, at least 80% of whose body (20 tokens or more) is code the change deleted from that caller, directly or through other new functions | several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
+| `flat-split` | a changed function cut into new ones (each a piece: one caller, at least 80% of its body, 20 tokens or more, code the change deleted from that function, called directly or through other pieces) while the summed cognitive complexity of the function and its pieces did not fall: *split into 3 functions; total cognitive complexity 12 → 12, so nothing got simpler, the code was divided*. One item per function, naming the pieces, with cues when present: a piece with more than `complexity.maxParameters` parameters (*needs 6 of its caller's values*), a placeholder name (helper, part, step, stepN, inner, impl, do, handle with a number, the function's own name with a number), a piece of fewer than 3 statements | an extraction that lowered the sum (de-nesting); several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
+| `moved-code` | the pieces of a flat split, one item each, only when `flat-split` is off | everything else (see below) |
 | `divergent-clone` | a production callable whose structure the change edited while, in the base, it had structural copies (a clone group of duplication debt: `duplication.minTokens` tokens or more) that the change left as they were; the item names the copies and asks whether the edit applies there too | copies all edited the same way; an edit of names or literals only, which leaves the structure (the fingerprint clone groups are built on) unchanged; a rename, move, deletion or formatting-only touch; near-miss copies |
 | `change-island` | a group of new production functions and types (methods count with their type) that refer to each other while no code that existed before the change refers to any of them; one item per group, listing its members | a group wired in by a call added to existing code; entry points and library surface, and what they use (below); a new method of an existing type; a single new symbol nothing uses (the dead-code rules report that) |
 | `unused-parameter` | a new private function (not a method) whose body never reads a parameter, when every use of its name is a call the change made | a function used as a value or callback, called from a test, at top level or sharing its name; parameters named `_` or starting with `_` |
@@ -384,7 +385,22 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `unused-option` | a new function with a TS optional or defaulted parameter, or a Go variadic parameter, that none of its calls passes | an option some call passes; the exclusions above |
 | `single-implementation` | a new Go interface that exactly one type in the repository implements (all its methods, by name), or a new TS abstract class exactly one class extends, with none in tests | interfaces that embed others; a second implementation anywhere, a test fake included; TS interfaces (object literals implement them structurally, which is not seen) |
 
-All six work in both languages, Go and TypeScript; C# has none yet. Differences:
+**Splits: who asks what.** Cognitive complexity charges nesting, so pulling
+a nested block out of a function lowers the sum of the function and its
+pieces (the block no longer pays for its surroundings), while cutting flat
+code into pieces leaves it where it was. A split that lowered the sum is the
+de-nesting CodeEval wants: nothing asks about it. A split that did not is
+one `flat-split` question, on the function, whose answer is about chunking:
+
+> Are these pieces units a reader would name? Split at boundaries with a purpose: a phase (parse, validate, apply), a case, a loop body. Each piece should do one thing, have a name that says what it does, take few parameters, and make sense without reading its caller. If a piece needs most of the caller's locals, or you can only name it part/step/helper, keep it inline or choose a different boundary.
+
+`moved-code` asks the older question about each piece of a flat split only
+when `flat-split` is off, so the same code is never asked about twice. Every
+move `moved-code` finds is taken out of a changed function, so it has no
+cases of its own beyond that. A piece may still be a `thin-wrapper`, which
+asks about the piece rather than the split.
+
+The detectors work in both languages, Go and TypeScript; C# has none yet. Differences:
 - *Private* is unexported in its package (Go) or file (TypeScript).
 - A TypeScript tuple is a returned array or object that is typed as a tuple
   (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
@@ -410,8 +426,9 @@ Everything is compared with the base: code
 that was written and moved within the change was never in the base, so it is
 not *moved*.
 
-**Relocated debt:** when moved code accounts for at least half of a debt drop,
-the report says so: *debt down 40, of which ~30 is relocated code*. If debt did
+**Relocated debt:** when the pieces of a flat split account for at least half
+of a debt drop, the report says so (a de-nesting split lowered complexity, so
+its drop is not called relocated): *debt down 40, of which ~30 is relocated code*. If debt did
 not fall in total, it is compared with what came off existing callables: *debt
 +3, after 12 taken off existing code, of which ~10 is relocated code*. It is an
 estimate: what the callables would owe with the moved code inlined again

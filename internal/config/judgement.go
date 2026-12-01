@@ -18,9 +18,10 @@ const (
 	JudgeUnusedOpt   = "unused-option"
 	JudgeUnusedParam = "unused-parameter"
 	JudgeSingleImpl  = "single-implementation"
+	JudgeFlatSplit   = "flat-split"
 )
 
-var judgeDetectors = []string{JudgeThinWrapper, JudgeTuple, JudgeLiteralLoop, JudgeMovedCode, JudgeDivergent, JudgeIsland, JudgeConstArg, JudgeUnusedOpt, JudgeUnusedParam, JudgeSingleImpl}
+var judgeDetectors = []string{JudgeThinWrapper, JudgeTuple, JudgeLiteralLoop, JudgeMovedCode, JudgeDivergent, JudgeIsland, JudgeConstArg, JudgeUnusedOpt, JudgeUnusedParam, JudgeSingleImpl, JudgeFlatSplit}
 
 // Judgement configures the detectors of code that requires judgement. A
 // threshold left out (or 0) is its default.

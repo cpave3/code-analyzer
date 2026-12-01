@@ -4,6 +4,24 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`judgement/flat-split`**, and de-nesting is no longer questioned.
+  Cognitive complexity charges nesting, so pulling a nested block out
+  lowers the summed complexity of a function and its pieces, while cutting
+  flat code does not. When a changed function is cut into new ones (the
+  pieces `moved-code` found) and the sum did not fall, one `flat-split`
+  item on the function names the pieces ("split into N functions; total
+  cognitive complexity B → A, so nothing got simpler, the code was
+  divided"), asks the chunking question, and adds cues: a piece with more
+  than `complexity.maxParameters` parameters, a placeholder name, a piece
+  of fewer than 3 statements. When the sum fell (de-nesting) nothing is
+  asked, and `moved-code` no longer asks about those pieces either; it
+  asks about the pieces of a flat split only when `flat-split` is off. The
+  relocated-debt note counts only flat splits. LEG-727's two de-nesting
+  extractions are no longer questioned; its flat one is a `flat-split`.
+  These are judgement items: no verdict, debt number or fingerprint
+  changes, but the `judgement` section of every report lists the new
+  detector.
+
 - **`structure`, a fail mode that does not reward meter-chasing, is the
   hooks' default.** Blocking on a net debt budget made agents reshape code
   to get under it. `check --fail-on structure` / `analyze --debt-fail-on
