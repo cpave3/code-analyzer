@@ -257,7 +257,7 @@ func (a *legatoAgent) mainMoves() {
 	a.t.Helper()
 	branch := a.git("rev-parse", "--abbrev-ref", "HEAD")
 	a.git("checkout", "-q", "main")
-	a.write("theirs.go", "package m\n"+branchy("Theirs", 30))
+	a.write("theirs.go", "package m\n"+branchy("Theirs", 36))
 	a.commit("theirs")
 	a.git("update-ref", "refs/remotes/origin/main", "HEAD")
 	a.git("checkout", "-q", branch)
@@ -268,7 +268,7 @@ func (a *legatoAgent) mainMoves() {
 func (a *legatoAgent) wantOwnWork(base, why string) {
 	a.t.Helper()
 	a.want(a.stop(false), 0, "the agent's own change is within the budget")
-	a.write("more.go", "package m\n"+branchy("More", 22))
+	a.write("more.go", "package m\n"+branchy("More", 28))
 	r := a.stop(false)
 	a.want(r, 2, "the agent's own debt")
 	if strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
@@ -290,7 +290,7 @@ func TestLegatoStopLeavesOutWhatMainBroughtIn(t *testing.T) {
 		{"merge", nil, []string{"merge", "-q", "--no-edit", "main"}},
 		{"rebase", nil, []string{"rebase", "-q", "main"}},
 		{"merge into a branch begun before the agent", func(a *legatoAgent) {
-			a.write("earlier.go", "package m\n"+branchy("Earlier", 5))
+			a.write("earlier.go", "package m\n"+branchy("Earlier", 11))
 			a.commit("earlier")
 		}, []string{"merge", "-q", "--no-edit", "main"}},
 	} {
@@ -301,7 +301,7 @@ func TestLegatoStopLeavesOutWhatMainBroughtIn(t *testing.T) {
 				c.before(a)
 			}
 			a.start()
-			a.write("mine.go", "package m\n"+branchy("Mine", 5))
+			a.write("mine.go", "package m\n"+branchy("Mine", 11))
 			a.commit("mine")
 			a.mainMoves()
 			a.git(c.update...)
@@ -314,11 +314,11 @@ func TestLegatoStopLeavesOutWhatMainBroughtIn(t *testing.T) {
 func TestLegatoStopMeasuresFromTheSeed(t *testing.T) {
 	a := newLegatoAgent(t)
 	a.git("checkout", "-q", "-b", "feature")
-	a.write("earlier.go", "package m\n"+branchy("Earlier", 30))
+	a.write("earlier.go", "package m\n"+branchy("Earlier", 36))
 	a.commit("debt from before the agent")
 	a.start()
 	a.mainMoves() // fetched, not merged
-	a.write("mine.go", "package m\n"+branchy("Mine", 5))
+	a.write("mine.go", "package m\n"+branchy("Mine", 11))
 	a.commit("mine")
 	a.wantOwnWork(a.git("rev-parse", "HEAD~1"), "seed")
 }

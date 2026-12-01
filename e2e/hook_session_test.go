@@ -224,7 +224,7 @@ func (h *hookRepo) passes() {
 func (h *hookRepo) mainMoves() {
 	h.t.Helper()
 	h.git("checkout", "-q", "main")
-	h.commitFile("delivery/theirs.go", branchy("Theirs", 30))
+	h.commitFile("delivery/theirs.go", branchy("Theirs", 36))
 	h.git("update-ref", "refs/remotes/origin/main", "HEAD")
 	h.git("checkout", "-q", "feature")
 }
@@ -234,7 +234,7 @@ func (h *hookRepo) mainMoves() {
 // once the session's has left HEAD's history.
 func TestStopHookLeavesOutWhatMainBroughtIn(t *testing.T) {
 	merge, rebase := []string{"merge", "-q", "--no-edit", "main"}, []string{"rebase", "-q", "main"}
-	mine := func(h *hookRepo) { h.commitFile("delivery/mine.go", branchy("Mine", 5)) }
+	mine := func(h *hookRepo) { h.commitFile("delivery/mine.go", branchy("Mine", 11)) }
 	for _, c := range []struct {
 		name  string
 		setup func(h *hookRepo)
@@ -272,7 +272,7 @@ func TestStopHookLeavesOutWhatMainBroughtIn(t *testing.T) {
 			h := onFeature(t)
 			c.setup(h)
 			base := h.git("rev-parse", c.base)[:12]
-			h.commitFile("delivery/more.go", branchy("More", 22))
+			h.commitFile("delivery/more.go", branchy("More", 28))
 			r := h.stop("A")
 			if r.code != 2 || strings.Contains(r.stderr, "Theirs") || !strings.Contains(r.stderr, "More") {
 				t.Errorf("only the session's own work should be reported: exit %d\n%s", r.code, r.stderr)
