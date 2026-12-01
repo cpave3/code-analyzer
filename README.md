@@ -479,6 +479,11 @@ codeeval hook uninstall --tool legato [--dir DIR]
   which and why (`seed`, `merge-base: main merged in`, `merge-base: history
   rewritten …`). Work already on the default branch, such as commits the agent
   pushed straight to it, is not measured.
+- **Voting:** the first block or hand-over of an execution says, in one
+  paragraph, that the agent can vote on a check
+  ([Votes](#votes-was-a-check-useful)); later stops do not repeat it. The
+  agent needs `codeeval` on its own `PATH` to vote: the path `HOOK.yaml`
+  requires is mounted for the hook only.
 - **Judgement items:** a stop that passes hands each [judgement
   item](#requires-judgement) over once, as `additionalContext`, and does not
   block. Legato's runner reads a stop's context but does not forward it to the

@@ -62,7 +62,7 @@
 #     `codeeval-ignore <rule-id>: <reason>` (listed in reports, not hidden).
 # State is per Claude session, in <git-dir>/codeeval/<session_id>/:
 # session-base, checked-base, broad-base, config-base, hook-state{,.blocks}, judged{,-base},
-# analyze.err and broad/ (reset by codeeval-session-base.sh when that session starts).
+# vote-hint, analyze.err and broad/ (reset by codeeval-session-base.sh when that session starts).
 #
 # Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
 # CODEEVAL_DEBT_FAIL_ON (new-debt|net-debt|gates|none, default net-debt),
@@ -179,6 +179,12 @@ unasked() {
   done <<< "$1"
 }
 json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
+# hint: once per session, the first block or hand-over says the agent can
+# vote on a check (codeeval votes shows the tally to the owner).
+vcmd=codeeval; [ "$bin" = codeeval ] || vcmd=$bin
+hint=""
+[ -f "$dir/vote-hint" ] || hint="Was a check here useful, or noise? \`$vcmd vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+hinted() { [ -z "$hint" ] || : > "$dir/vote-hint"; }
 # offer: a stop that passes hands the new items over as context, not a block.
 offer() {
   local new
@@ -187,7 +193,8 @@ offer() {
   ask "$new"
   printf '%s\n' "${asked[@]}" >> "$judged"
   pending "$(unasked "$judge" "$judged")"
-  printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request")"
+  printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request${hint:+$'\n\n'$hint}")"
+  hinted
 }
 # pending ITEMS: while items are left to ask about, the next stop looks for
 # them from the same base, however far the checked base has moved.
@@ -282,7 +289,9 @@ pending "$(unasked "$judge" "$judged")"
   echo "codeeval analyze (base ${base:0:12}, $basewhy → working tree) failed: fix what this change introduced, or explain in your reply why it is justified. Work down \"Do this first\": reuse existing code before deleting dead code, and both before restructuring."
   echo "This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code."
   echo
-  report "$msg" | head -c $((9000 - ${#request}))
+  report "$msg" | head -c $((9000 - ${#request} - ${#hint}))
   [ -n "$request" ] && printf '\n%s\n' "$request"
+  [ -n "$hint" ] && printf '\n%s\n' "$hint"
 } >&2
+hinted
 exit 2

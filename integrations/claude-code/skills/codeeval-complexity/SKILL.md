@@ -120,3 +120,12 @@ whatever the score.
   (`guardrails/relaxed-analysis-config`). Exit 4 means the file the check
   reads is not valid.
 - Do not claim correctness from a passing check. It measures structure only.
+
+## Voting on a check
+
+When a finding was useful, or noise, say so:
+`codeeval vote <check> up|down --reason "one line" [--finding j-1a2b3c4d]`
+(the check's name as the report gives it). A vote changes nothing by
+itself: no check reads it, and the repository's owner reads the tally
+(`codeeval votes`). Voting a check down does not excuse a finding; fix it,
+explain it, or suppress it with a reasoned `codeeval-ignore`.

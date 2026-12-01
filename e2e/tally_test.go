@@ -177,3 +177,37 @@ func TestVotesReport(t *testing.T) {
 		t.Errorf("bad --since: %d", r.code)
 	}
 }
+
+const voteHint = "vote <check> up|down --reason"
+
+// Each hook says once per session, with its first block, that the agent
+// can vote; a later block does not repeat it, and a new session says it
+// again.
+func TestHooksMentionVotingOnce(t *testing.T) {
+	h := newHookRepo(t, "rename", "base", "CODEEVAL_DEBT_BUDGET=0")
+	h.start("s", "startup")
+	h.addOnePoint(false)
+	first := h.stop("s")
+	if err := os.MkdirAll(filepath.Join(h.dir, "extra"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, "extra", "extra.go"), []byte("package extra\n"+branchy("Big", 26)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second := h.stop("s")
+	h.start("s", "startup")
+	third := h.stop("s")
+	if first.code != 2 || second.code != 2 || third.code != 2 || strings.Count(first.stderr, voteHint) != 1 || strings.Contains(second.stderr, voteHint) ||
+		!strings.Contains(third.stderr, voteHint) || !strings.Contains(first.stderr, "A vote changes nothing by itself") {
+		t.Errorf("Claude Code hook: %d %d %d\n%s\n---\n%s", first.code, second.code, third.code, first.stderr, second.stderr)
+	}
+
+	a := newLegatoAgent(t)
+	a.write("b.go", "package m\n"+branchy("Big", 26))
+	r1 := a.stop(false)
+	a.write("c.go", "package m\n"+branchy("Other", 27))
+	r2 := a.stop(true)
+	if r1.code != 2 || r2.code != 2 || strings.Count(r1.stderr, voteHint) != 1 || strings.Contains(r2.stderr, voteHint) {
+		t.Errorf("Legato hook: %d %d\n%s\n---\n%s", r1.code, r2.code, r1.stderr, r2.stderr)
+	}
+}

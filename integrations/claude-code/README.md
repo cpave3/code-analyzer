@@ -169,6 +169,11 @@ checked too:
     `codeeval-ignore <rule>: <reason>` comment, which reports list.
 - **Untracked files:** they are checked by default (`--untracked`), except
   those Git ignores.
+- **Voting:** the first block or hand-over of a session adds one paragraph:
+  the agent can record whether a check was useful with
+  `codeeval vote <check> up|down --reason "..."`, which changes nothing by
+  itself and which the owner reads (`codeeval votes`). Later stops of the
+  session do not repeat it.
 - **Tally:** the foreground check passes `--tally <session_id>`, which
   appends what it raised to `codeeval/raised.jsonl` in the common git
   directory, for `codeeval votes` ([Votes](../../README.md#votes-was-a-check-useful)).

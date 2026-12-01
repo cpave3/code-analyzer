@@ -4,6 +4,12 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **The hooks mention voting, once.** The first block or judgement
+  hand-over of a session (Claude Code) or execution (Legato) adds one
+  paragraph: `codeeval vote <check> up|down --reason "..."` records whether
+  a check was useful, changes nothing by itself, and the owner reads the
+  tally. The paragraph counts toward the existing size limits.
+
 - **`codeeval votes [--since DATE] [--format md|json]`.** Per check that
   was raised or voted on, sorted by raised then name: items raised, fixed,
   kept, suppressed, up and down votes, distinct voting sessions and the two

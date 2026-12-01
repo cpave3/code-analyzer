@@ -177,6 +177,11 @@ unasked() {
   done <<< "$1"
 }
 json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
+# hint: once per execution, the first block or hand-over says the agent can
+# vote on a check (codeeval votes shows the tally to the owner).
+hint=""
+[ -f "$state/vote-hint" ] || hint="Was a check here useful, or noise? \`codeeval vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+hinted() { [ -z "$hint" ] || : > "$state/vote-hint"; }
 # offer: a stop that passes hands the new items over as context, not a block.
 offer() {
   local new
@@ -184,7 +189,8 @@ offer() {
   [ -n "$new" ] && ! approved || return 0
   ask "$new"
   printf '%s\n' "${asked[@]}" >> "$judged"
-  printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request")"
+  printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request${hint:+$'\n\n'$hint}")"
+  hinted
 }
 
 [ "$code" -eq 0 ] && { offer; exit 0; }
@@ -214,11 +220,13 @@ $(report "$out")"
 # Legato's limit is 10,000 characters with its own prefix. Counted in bytes,
 # and cut at a line's end, so no character is split.
 LC_ALL=C
-limit=$((9000 - ${#request}))
+limit=$((9000 - ${#request} - ${#hint}))
 if [ "${#msg}" -gt "$limit" ]; then
   msg=${msg:0:$((limit - 100))}
   msg="${msg%$'\n'*}"$'\n'"(report cut to fit)"
 fi
 printf '%s\n' "$msg" >&2
 [ -n "$request" ] && printf '\n%s\n' "$request" >&2
+[ -n "$hint" ] && printf '\n%s\n' "$hint" >&2
+hinted
 exit 2
