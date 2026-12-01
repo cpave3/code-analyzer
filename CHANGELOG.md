@@ -18,6 +18,13 @@ All versions are local proof-of-concept builds; there is no remote or release.
   the existing-callable gate (`no_complexity_growth_in_existing_callables`)
   count cognitive complexity; v1's `significantDegradeAt` default is 15
   (cognitive points). Debt numbers are not comparable with earlier reports.
+- **Invariant tests** of the debt model on a new `invariants` fixture: rename,
+  move, comments and blank lines, padding and accepting a judgement item
+  leave debt unchanged; consolidating clones (−2.1) and extracting a narrow
+  subroutine from a hotspot (−8) lower it. One invariant fails and is tested
+  as a known violation: threading eight locals through a helper lowers debt
+  by 2 (cognitive excess −8, parameter debt +6), because parameter debt
+  charges less than the excess a split removes.
 - **"Do this first"** opens `check` and `analyze` (change mode), and so what
   a blocked agent reads from either hook: one concrete action per item,
   ordered by what it is worth: reuse (*X copies Y at path; call it*), then

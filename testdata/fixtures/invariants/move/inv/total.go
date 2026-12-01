@@ -1,0 +1,57 @@
+package inv
+
+// Total is an order's price with discount and shipping, in cents.
+func Total(o Order) int {
+	subtotal, weight, fragile, bulky := 0, 0, 0, 0
+	for _, it := range o.Items {
+		if it.Qty <= 0 {
+			continue
+		}
+		subtotal += it.Qty * it.Cents
+		weight += it.Qty
+		if it.Fragile {
+			fragile++
+			if it.Qty > 10 {
+				bulky++
+			}
+		}
+	}
+	discount := 0
+	if o.Member {
+		if subtotal > 10000 {
+			discount = subtotal / 10
+		} else if subtotal > 5000 {
+			discount = subtotal / 20
+		}
+	}
+	if o.Coupon == "SAVE5" && subtotal > 500 {
+		discount += 500
+	}
+	shipping := 0
+	switch o.Region {
+	case "au", "nz":
+		shipping = 800
+	case "eu":
+		shipping = 1200
+	default:
+		shipping = 1500
+	}
+	if o.Express {
+		if weight > 20 {
+			shipping *= 3
+		} else {
+			shipping *= 2
+		}
+	}
+	if fragile > 0 {
+		shipping += fragile * 100
+		if bulky > 0 {
+			shipping += bulky * 250
+		}
+	}
+	total := subtotal - discount + shipping
+	if total < 0 {
+		return 0
+	}
+	return total
+}

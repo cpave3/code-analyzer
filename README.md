@@ -246,10 +246,24 @@ measured and reported, and feed no debt, gate or hotspot.
 split trades one debt for another instead of earning credit: a helper that
 needs many of its caller's locals owes parameter debt, and a long one length
 debt. Extracting a subroutine with a narrow interface (few parameters, one
-purpose) lowers debt; threading locals through a new function does not, or
-not by much. Nothing judges intent: the companions measure the shape of the
-result. Bundling the parameters into one struct or object evades the
-parameter count; a reviewer sees that, this measure does not.
+purpose) lowers debt; threading locals through a new function lowers it by
+less, and **can still lower it**: a split removes up to the threshold's
+worth of cognitive excess, while only parameters above 5 are charged, at 2
+each. In the invariants fixture, moving a cognitive-23 function's tail into
+an eight-parameter helper lowers debt by 2 (excess −8, parameters +6), where
+the narrow extraction lowers it by 8. Nothing judges intent: the companions
+measure the shape of the result. Bundling the parameters into one struct or
+object evades the parameter count; a reviewer sees that, this measure does
+not.
+
+**Invariants** (`e2e/invariants_test.go`, fixture `testdata/fixtures/invariants`),
+each an explicit expectation: renaming, moving, comments and blank lines,
+padding with straight-line code and accepting a judgement item leave debt
+unchanged (padding lowers debt per kLOC, which is why that is not a target);
+consolidating clones and extracting a narrow subroutine from a hotspot lower
+it. Threading many locals through a helper is expected not to lower it, and
+does: that one is a known violation, tested as such so a change to the model
+shows.
 
 Limits: weights are uncalibrated defaults recorded in every report; only
 languages with adapters are measured (coverage is reported, unsupported is
