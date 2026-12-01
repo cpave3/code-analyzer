@@ -40,9 +40,14 @@ var questions = map[string]string{
 	config.JudgeThinWrapper: "Did this name add meaning, or only move a line?",
 	config.JudgeDivergent:   "Does this change apply to the copies too?",
 	config.JudgeIsland:      "Nothing that existed before this change refers to these: where is it wired in?",
+	config.JudgeConstArg:    "Every caller passes the same value: is the parameter needed?",
+	config.JudgeUnusedOpt:   "No caller passes this option: is it needed yet?",
+	config.JudgeUnusedParam: "The body never reads this parameter: drop it?",
+	config.JudgeSingleImpl:  "Only one type implements this: is the abstraction needed yet?",
 }
 
-var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent, config.JudgeIsland}
+var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent, config.JudgeIsland,
+	config.JudgeUnusedParam, config.JudgeConstArg, config.JudgeUnusedOpt, config.JudgeSingleImpl}
 
 // Signal is one detector's observation about an item.
 type Signal struct {
@@ -181,6 +186,10 @@ var detectors = map[string]func(*run, config.Judgement) []found{
 	config.JudgeMovedCode:   movedCode,
 	config.JudgeDivergent:   divergentClones,
 	config.JudgeIsland:      changeIslands,
+	config.JudgeConstArg:    constantArguments,
+	config.JudgeUnusedOpt:   unusedOptions,
+	config.JudgeUnusedParam: unusedParameters,
+	config.JudgeSingleImpl:  singleImplementations,
 }
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {

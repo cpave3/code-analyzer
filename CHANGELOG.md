@@ -4,6 +4,20 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Speculative generality** (judgement, change mode, never fails), Go and
+  TypeScript: `unused-parameter` (a new private function whose body never
+  reads a parameter), `constant-argument` (every call, two or more, passes
+  the same literal for a parameter), `unused-option` (an optional,
+  defaulted or variadic parameter no call passes) and
+  `single-implementation` (a new Go interface one type implements, or a TS
+  abstract class one class extends). Calls of a new function can only be in
+  code the change touched, so their arguments come from trees judgement
+  already loads; an item is asked only when every use of the name is such
+  a call, so a same-named function, a use as a value or a call from a test
+  hides it. Over this repository's 69 first-parent commits they ask 4
+  questions, all fair (two were this branch's own unused parameters, now
+  fixed); a one-call `constant-argument` was dropped after review.
+
 - **`defensive/needless-check`** (advisory, file-local, new category
   `defensive`), Go and TypeScript: a nil/null check that an earlier
   statement of the same block already settles, because the name was just

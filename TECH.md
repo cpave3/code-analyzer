@@ -100,6 +100,15 @@ must not be able to. They are attached to the check report after it has
 decided, so no fail mode, fingerprint or budget can read them. A detector asks
 the grammar what a node is, so a language is supported once it has a grammar.
 
+- *Speculative generality* (`speculative.go`) needs no repository-wide call
+  graph: a call of a new function can only be in code the change touched,
+  and judgement already holds those trees, so the four detectors read call
+  arguments from them (each in its caller's source). An item is asked only
+  when the name's reference count in the repository equals the calls found
+  and no test names it, so anything unseen (a use as a value, a top-level
+  call, a same-named function) hides an item rather than creating one.
+  `single-implementation` reads Go method sets by receiver name across the
+  target snapshot, and TS `extends` clauses in files that mention the name.
 - *Moved code* is a local alignment (match 2, gap or mismatch -1) of the new
   body with the tokens on the lines its caller lost. Containment alone would
   let common tokens scattered over a large deletion add up to a copy.

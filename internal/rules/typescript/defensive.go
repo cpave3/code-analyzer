@@ -255,7 +255,7 @@ func checkBlock(c *rules.Context, f *rules.File, stmts []*sitter.Node) {
 					continue
 				}
 				if !ch.pos && s.ChildByFieldName("alternative") == nil && leaves(s.ChildByFieldName("consequence")) {
-					facts[ch.name] = nilFact{kind: "guarded", what: "if (" + ch.text + ") " + firstWord(f, s.ChildByFieldName("consequence")), falsy: !ch.null}
+					facts[ch.name] = nilFact{kind: "guarded", what: "if (" + ch.text + ") " + firstWord(s.ChildByFieldName("consequence")), falsy: !ch.null}
 					continue
 				}
 			}
@@ -285,7 +285,7 @@ func checkBlock(c *rules.Context, f *rules.File, stmts []*sitter.Node) {
 }
 
 // firstWord is "return …" or "throw …" for a guard's message.
-func firstWord(f *rules.File, n *sitter.Node) string {
+func firstWord(n *sitter.Node) string {
 	if n.Kind() == "statement_block" {
 		if s := blockStatements(n); len(s) > 0 {
 			n = s[len(s)-1]

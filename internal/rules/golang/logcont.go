@@ -35,7 +35,7 @@ func logCall(f *rules.File, s *sitter.Node) bool {
 
 // zeroValue reports a return value that carries nothing: nil, a literal,
 // an empty composite literal.
-func zeroValue(f *rules.File, n *sitter.Node) bool {
+func zeroValue(n *sitter.Node) bool {
 	switch n.Kind() {
 	case "nil", "true", "false", "int_literal", "float_literal", "interpreted_string_literal", "raw_string_literal":
 		return true
@@ -63,7 +63,7 @@ func nilReturn(f *rules.File, s *sitter.Node) bool {
 		return false
 	}
 	for _, e := range exprs {
-		if !zeroValue(f, e) {
+		if !zeroValue(e) {
 			return false
 		}
 	}
