@@ -224,3 +224,18 @@ func TestKnownCheck(t *testing.T) {
 		}
 	}
 }
+
+// scoring/v1's thresholds are accepted and ignored: a file that sets them
+// still loads, and raising them relaxes nothing.
+func TestV1KeysAreAcceptedAndIgnored(t *testing.T) {
+	c, err := Build(layer(repo, `{"configVersion": 1,
+		"duplication": {"degradeAt": 9, "significantDegradeAt": 99},
+		"complexity": {"degradeAt": 9, "significantDegradeAt": 99},
+		"scope": {"formattingOnlyChurnAt": 99}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := c.Relaxations(testChecks); len(r) != 0 {
+		t.Errorf("ignored keys reported as relaxations: %+v", r)
+	}
+}

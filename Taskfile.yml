@@ -142,8 +142,3 @@ tasks:
     cmds:
       - task: build
       - ./bin/codeeval analyze --repo . --rev HEAD {{.CLI_ARGS}}
-
-  fixtures:reports:
-    desc: Rebuild the fixture repositories and regenerate examples/fixtures reports
-    cmds:
-      - ./scripts/fixture-reports.sh

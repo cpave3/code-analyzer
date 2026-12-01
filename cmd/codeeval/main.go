@@ -3,15 +3,12 @@
 package main
 
 import (
-	"bytes"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
-	"github.com/cameron/code-evaluator/internal/analyzers"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/languages"
@@ -21,8 +18,6 @@ import (
 const usage = `codeeval — repository-aware code change evaluator (POC)
 
 Usage:
-  codeeval evaluate --repo PATH --base REV (--target REV | --working-tree) [flags]
-  codeeval history  --repo PATH --base REV --target REV [flags]
   codeeval score    --repo PATH --rev REV [flags]                 (experimental scoring/v2: absolute snapshot)
   codeeval score    --repo PATH --base REV --target REV [--steps] [flags]   (scoring/v2 delta)
   codeeval explain  --repo PATH --rev REV [--path P ...] [--top N]                     (scoring/v2 debt factors for a scope)
@@ -38,10 +33,9 @@ Usage:
   codeeval votes    [--repo PATH] [--format md|json] [--since DATE]   (per check: raised, fixed, kept, suppressed, votes; level suggestions for a person, never applied)
   codeeval attribution --repo PATH --base REV --target REV [--group-by model,harness,workflow] [--defects] [--infer-co-authors=false]   (step deltas by commit provenance)
   codeeval languages
-  codeeval analyzers
   codeeval version
 
-Flags for evaluate/history:
+Common flags:
   --config FILE      evaluation config (JSON, configVersion 1), laid over the
                      repository's .codeeval.json; defaults otherwise
   --no-repo-config   do not read .codeeval.json, which is read through Git from
@@ -53,7 +47,6 @@ Flags for evaluate/history:
   --format FMT       stdout format: md (default), json, none
   --cache-dir DIR    SQLite index location (default: user cache dir/codeeval)
   --no-cache         use an in-memory index only
-  --timing           include timing metadata (makes output non-deterministic)
 
 Additional flags for score:
   --modules N        modules shown in the Markdown summary (default 25; JSON has all)
@@ -77,10 +70,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
-	case "evaluate":
-		return evaluate(args[1:], stdout, stderr, false)
-	case "history":
-		return evaluate(args[1:], stdout, stderr, true)
+	case "evaluate", "history", "analyzers":
+		fmt.Fprintf(stderr, "%s was removed with scoring/v1: %s\n", args[0], removed[args[0]])
+		return 2
 	case "score":
 		return scoreCmd(args[1:], stdout, stderr)
 	case "explain":
@@ -107,8 +99,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return attributionCmd(args[1:], stdout, stderr)
 	case "languages":
 		return listLanguages(stdout)
-	case "analyzers":
-		return listAnalyzers(stdout)
 	case "version":
 		fmt.Fprintf(stdout, "codeeval %s (%s, report %s)\n", report.ToolVersion, config.ScoringVersion, report.Schema)
 		return 0
@@ -120,78 +110,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 2
 }
 
-func evaluate(args []string, stdout, stderr io.Writer, history bool) int {
-	name := "evaluate"
-	if history {
-		name = "history"
-	}
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	var k conn
-	var o out
-	k.register(fs)
-	o.register(fs)
-	base := fs.String("base", "", "base revision")
-	target := fs.String("target", "", "target revision")
-	var worktree = new(bool)
-	k.worktreeFlags(fs, worktree, "evaluate working-tree changes against base")
-	fs.BoolVar(&k.timing, "timing", false, "include timing metadata")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if msg := evaluateArgs(fs, *base, *target, *worktree, history); msg != "" {
-		fmt.Fprintln(stderr, msg)
-		return 2
-	}
-	if !o.valid(stderr) {
-		return 2
-	}
-	ev, cfg, code := k.open(stderr, *base, o.output, o.summary)
-	if ev == nil {
-		return code
-	}
-	defer ev.Close()
-	var payload any
-	var md bytes.Buffer
-	if history {
-		h, err := ev.History(*base, *target, func(s string) { fmt.Fprintln(stderr, "codeeval:", s) })
-		if err != nil {
-			return fail(stderr, err)
-		}
-		if h.Net.Config, err = k.usedBy(ev, cfg, h.Net.Base, h.Net.Target); err != nil {
-			return fail(stderr, err)
-		}
-		payload = h
-		report.WriteHistoryMarkdown(&md, h)
-		md.WriteString("\n---\n\n")
-		report.WriteMarkdown(&md, h.Net)
-	} else {
-		r, err := ev.Evaluate(*base, *target, *worktree)
-		if err != nil {
-			return fail(stderr, err)
-		}
-		if r.Config, err = k.usedBy(ev, cfg, r.Base, r.Target); err != nil {
-			return fail(stderr, err)
-		}
-		payload = r
-		report.WriteMarkdown(&md, r)
-	}
-	return o.emit(payload, md.Bytes(), stdout, stderr)
-}
-
-// evaluateArgs returns a usage error for evaluate/history, or "".
-func evaluateArgs(fs *flag.FlagSet, base, target string, worktree, history bool) string {
-	switch {
-	case fs.NArg() > 0:
-		return fmt.Sprintf("unexpected arguments: %v", fs.Args())
-	case base == "":
-		return "--base is required"
-	case history && (target == "" || worktree):
-		return "history needs --target and does not support --working-tree"
-	case !history && (target == "") == !worktree:
-		return "exactly one of --target or --working-tree is required"
-	}
-	return ""
+// removed names what replaces each scoring/v1 command.
+var removed = map[string]string{
+	"evaluate":  "use check (debt factors of a change) or analyze (debt and defects)",
+	"history":   "use score --steps (a ledger per first-parent step) or attribution",
+	"analyzers": "use rules (every named check and its level)",
 }
 
 func writeFile(p string, data []byte) error {
@@ -221,14 +144,6 @@ func listLanguages(w io.Writer) int {
 	fmt.Fprintln(w, "Recognised but unsupported (counted as coverage gaps, never scored):")
 	for _, d := range reg.DeclaredLanguages() {
 		fmt.Fprintf(w, "  %s  extensions %v  %s\n", d.ID, d.Extensions, d.Note)
-	}
-	return 0
-}
-
-func listAnalyzers(w io.Writer) int {
-	for _, a := range analyzers.Default().All() {
-		d := a.Descriptor()
-		fmt.Fprintf(w, "%-12s dimension=%s version=%s requires=%v classes=%v\n    %s\n", d.ID, d.Dimension, d.Version, d.Requires, d.Classes, d.Description)
 	}
 	return 0
 }

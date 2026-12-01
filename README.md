@@ -57,7 +57,7 @@ task install    # go install into $GOBIN / $GOPATH/bin
 task link       # build, then symlink $GOBIN/codeeval -> bin/codeeval
 task check      # build, gofmt check, vet, all tests
 task serve      # build and open the dashboard for this checkout (task serve -- PATH --max 100)
-task --list     # everything else: test:short, test:race, test:cover, analyze, fixtures:reports …
+task --list     # everything else: test:short, test:race, test:cover, analyze …
 ```
 
 Builds are not fully static, because the Tree-sitter grammars are C.

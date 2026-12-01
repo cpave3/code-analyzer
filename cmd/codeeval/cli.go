@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/cameron/code-evaluator/internal/analyzers"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/engine"
 	"github.com/cameron/code-evaluator/internal/gitsrc"
@@ -42,7 +41,7 @@ func (p *pathList) Set(v string) error {
 // conn holds the flags every command that opens a repository has.
 type conn struct {
 	repo, cfgPath, cacheDir string
-	noCache, timing         bool
+	noCache                 bool
 	untracked               bool
 	noRepoConfig            bool
 	// configRev names the revision .codeeval.json is read from instead of
@@ -173,7 +172,7 @@ func (k *conn) open(stderr io.Writer, rev string, outputs ...string) (*engine.Ev
 			dir = filepath.Join(ucd, "codeeval")
 		}
 	}
-	ev, err := engine.New(engine.Options{RepoPath: k.repo, Config: cfg, CacheDir: dir, Langs: languages.Default(), Analyzers: analyzers.Default(), Timing: k.timing, Untracked: k.untracked})
+	ev, err := engine.New(engine.Options{RepoPath: k.repo, Config: cfg, CacheDir: dir, Langs: languages.Default(), Untracked: k.untracked})
 	if err != nil {
 		return nil, nil, fail(stderr, err)
 	}

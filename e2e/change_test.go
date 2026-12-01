@@ -36,7 +36,7 @@ func relatedSymbols(f scorev2.Factor) []string {
 
 // Reimplementing a helper is a new structural clone citing both copies at
 // their declarations, in pinned revisions; calling it is not.
-func TestChangeReuseVersusReimplementation(t *testing.T) {
+func TestReuseVersusReimplementation(t *testing.T) {
 	bad, r := checked(t, "reuse", "base", "bad")
 	slug := lineOf(t, filepath.Join(fixtures, "reuse/base/text/slug.go"), "func Slugify")
 	tag := lineOf(t, filepath.Join(fixtures, "reuse/bad/tags/tags.go"), "func slugTag")
@@ -55,7 +55,7 @@ func TestChangeReuseVersusReimplementation(t *testing.T) {
 // Consolidating copies into one shared function removes the clone group
 // (base-side evidence); leaving the copies behind worsens it, and the
 // dead-code rule reports both orphans as introduced.
-func TestChangeConsolidationVersusObsoleteCopies(t *testing.T) {
+func TestConsolidationVersusObsoleteCopies(t *testing.T) {
 	good, _ := checked(t, "consolidate", "base", "good")
 	fm := lineOf(t, filepath.Join(fixtures, "consolidate/base/orders/orders.go"), "func formatMoney")
 	if len(good.Factors) != 0 || len(good.Improved) != 1 || good.Improved[0].Kind != "duplication" ||
@@ -85,7 +85,7 @@ func TestChangeConsolidationVersusObsoleteCopies(t *testing.T) {
 // Extraction moves complexity into new helpers (the existing callable
 // drops, the changed scope grows: not net removal); nesting makes the
 // existing callable a hotspot.
-func TestChangeExtractionVersusNesting(t *testing.T) {
+func TestExtractionVersusNesting(t *testing.T) {
 	good, _ := checked(t, "complexity", "base", "good")
 	bad, _ := checked(t, "complexity", "base", "bad")
 	if g := good.Changed; g.ModifiedCognitive != [2]int{3, 0} || g.Added != 3 || g.NetCognitive <= 0 || len(good.Factors) != 0 {
@@ -100,7 +100,7 @@ func TestChangeExtractionVersusNesting(t *testing.T) {
 
 // A configured layering rule: the violation cites the import line; without
 // the configuration the same change is not judged on rules.
-func TestChangeArchitectureRuleViolation(t *testing.T) {
+func TestArchitectureRuleViolation(t *testing.T) {
 	bad, _ := checked(t, "layering", "base", "bad", "--config", scenarios["layering"].Config)
 	imp := lineOf(t, filepath.Join(fixtures, "layering/bad/internal/store/dump.go"), `"example.com/layering/internal/cli"`)
 	if len(bad.Factors) != 1 || factorAt(bad.Factors[0]) != "introduced rule_violation internal/store/dump.go:"+itoa(imp)+" " {
@@ -115,7 +115,7 @@ func TestChangeArchitectureRuleViolation(t *testing.T) {
 }
 
 // A cycle introduced is two cycle factors; removing one is improvement.
-func TestChangeCycleIntroducedAndRemoved(t *testing.T) {
+func TestCycleIntroducedAndRemoved(t *testing.T) {
 	in, _ := checked(t, "cycle", "base", "introduce")
 	var got []string
 	for _, f := range in.Factors {
@@ -148,7 +148,7 @@ func TestFocusedVersusUnrelatedChurnStructure(t *testing.T) {
 }
 
 // The edge variants of change detection, through check.
-func TestChangeEdgeCases(t *testing.T) {
+func TestEdgeCases(t *testing.T) {
 	quiet := func(t *testing.T, ck scorev2.CheckReport, r run) {
 		t.Helper()
 		if r.code != 0 || len(ck.Factors)+len(ck.Improved) != 0 || ck.Ledger.Debt.Total != 0 || ck.Changed.NetCognitive != 0 {
@@ -211,7 +211,7 @@ func TestChangeEdgeCases(t *testing.T) {
 
 // check and analyze print the same bytes from a cold cache, a warm one and
 // no cache.
-func TestChangeDeterministicOutput(t *testing.T) {
+func TestDeterministicOutput(t *testing.T) {
 	for _, cmd := range [][]string{{"check"}, {"analyze", "--checks", "quick"}} {
 		cache := t.TempDir()
 		args := append(slices.Clone(cmd), "--repo", repos["consolidate"], "--base", "base", "--target", "bad", "--format", "json")
@@ -229,7 +229,7 @@ func TestChangeDeterministicOutput(t *testing.T) {
 
 // No command writes to the repository it reads, and output or a cache
 // inside it is refused.
-func TestChangeEvaluatedRepositoryIsNotModified(t *testing.T) {
+func TestEvaluatedRepositoryIsNotModified(t *testing.T) {
 	dir := repos["edge"]
 	before := repoState(t, dir)
 	for _, args := range [][]string{
@@ -259,7 +259,7 @@ func TestChangeEvaluatedRepositoryIsNotModified(t *testing.T) {
 // Working-tree mode: the target is the working tree, untracked files that
 // are not ignored are read by default, ignored ones never, and
 // --untracked=false reads tracked files only.
-func TestChangeWorkingTreeMode(t *testing.T) {
+func TestWorkingTreeMode(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := scenarios["edge"].BuildRepo(dir); err != nil {
 		t.Fatal(err)
@@ -352,7 +352,7 @@ func TestStepsFollowFirstParents(t *testing.T) {
 
 // Usage errors exit 2, an unresolvable revision 1, and an option-like
 // revision is never passed to git.
-func TestChangeCLIContract(t *testing.T) {
+func TestCLIContract(t *testing.T) {
 	for _, cmd := range []string{"check", "analyze", "defects"} {
 		if r := cli(t, cmd, "--repo", repos["edge"], "--target", "base"); r.code != 2 {
 			t.Errorf("%s without --base: exit %d", cmd, r.code)
@@ -362,6 +362,11 @@ func TestChangeCLIContract(t *testing.T) {
 		}
 		if r := cli(t, cmd, "--repo", repos["edge"], "--base", "--upload-pack=x", "--target", "base", "--no-cache"); r.code == 0 || r.code == 3 {
 			t.Errorf("%s: option-like revision must be rejected: %d", cmd, r.code)
+		}
+	}
+	for cmd, use := range map[string]string{"evaluate": "use check", "history": "use score --steps", "analyzers": "use rules"} {
+		if r := cli(t, cmd, "--repo", repos["edge"]); r.code != 2 || !strings.Contains(r.stderr, "removed with scoring/v1: "+use) {
+			t.Errorf("%s: exit %d %s", cmd, r.code, r.stderr)
 		}
 	}
 	langs := cli(t, "languages").stdout
@@ -380,7 +385,7 @@ func TestChangeCLIContract(t *testing.T) {
 
 // The TypeScript scenarios: the clone pair, nesting versus extraction, and
 // a directory cycle.
-func TestChangeTypeScriptScenarios(t *testing.T) {
+func TestTypeScriptScenarios(t *testing.T) {
 	bad, _ := checked(t, "ts", "base", "reuse-bad")
 	if len(bad.Factors) != 1 || !slices.Equal(relatedSymbols(bad.Factors[0]), []string{"src/tags/tags.ts:1 slugTag", "src/text/slug.ts:1 slugify"}) {
 		t.Errorf("TS clone: %+v", bad.Factors)

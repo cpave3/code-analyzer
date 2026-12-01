@@ -138,7 +138,9 @@ type Duplication struct {
 	MinTokens     int     `json:"minTokens"`     // smallest callable considered for clones
 	NearThreshold float64 `json:"nearThreshold"` // MinHash similarity for near-structural candidates
 	IncludeTests  bool    `json:"includeTests"`  // analyse test files as clone sources
-	// Scoring: introduced redundant instances (exact+structural, net of removed)
+	// DegradeAt and SignificantDegradeAt were scoring/v1's; they are
+	// accepted and ignored, and kept in the defaults so that every
+	// configuration hash stays as it was.
 	DegradeAt            int `json:"degradeAt"`
 	SignificantDegradeAt int `json:"significantDegradeAt"`
 }
@@ -162,7 +164,8 @@ type Complexity struct {
 	// by at least this much (one that crosses the threshold fails whatever
 	// its growth). 0 (the default, left out of the hash) is 3.
 	BlockGrowth int `json:"blockGrowth,omitempty"`
-	// Scoring on modified (pre-existing) callables' net cognitive delta.
+	// DegradeAt and SignificantDegradeAt were scoring/v1's; accepted and
+	// ignored, kept in the defaults so that every configuration hash stays.
 	DegradeAt            int `json:"degradeAt"`
 	SignificantDegradeAt int `json:"significantDegradeAt"`
 }
@@ -221,10 +224,10 @@ type Rule struct {
 	Only []string `json:"only,omitempty"`
 }
 
-// Scope thresholds.
+// Scope holds scoring/v1's unrelated-churn threshold, which is accepted and
+// ignored (judgement/unrelated-churn asks about any such churn), and kept in
+// the defaults so that every configuration hash stays as it was.
 type Scope struct {
-	// FormattingOnlyChurnAt: number of symbols changed only in layout/comments
-	// that triggers a -1 when unrelated to the rest of the change.
 	FormattingOnlyChurnAt int `json:"formattingOnlyChurnAt"`
 }
 
