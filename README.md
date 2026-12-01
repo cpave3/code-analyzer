@@ -288,8 +288,9 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `unrelated-tuple` | a new function returning several values (errors aside) computed with no shared input: no parameter, member of one, call or local | values from the same loop, text, call or deciding condition; plain arithmetic; one value and an error |
 | `literal-check-loop` | a loop over a literal collection of objects or closures, where at least 2 and half of them were branches (ifs, cases) the change removed | a table of new checks; a table that gained a row; a list of strings |
 | `moved-code` | a new function with one caller, at least 80% of whose body (20 tokens or more) is code the change deleted from that caller, directly or through other new functions | several callers; copies merged into one; rewritten code; a rename that left a one-line wrapper |
+| `divergent-clone` | a production callable whose structure the change edited while, in the base, it had structural copies (a clone group of duplication debt: `duplication.minTokens` tokens or more) that the change left as they were; the item names the copies and asks whether the edit applies there too | copies all edited the same way; an edit of names or literals only; a rename, move, deletion or formatting-only touch; near-miss copies |
 
-Both languages, Go and TypeScript, have all four; C# has none yet. Differences:
+Both languages, Go and TypeScript, have all five; C# has none yet. Differences:
 - *Private* is unexported in its package (Go) or file (TypeScript).
 - A TypeScript tuple is a returned array or object that is typed as a tuple
   (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
@@ -310,6 +311,15 @@ not fall in total, it is compared with what came off existing callables: *debt
 estimate: what the callables would owe with the moved code inlined again
 (at most what they owed before), less what they and the new functions owe now.
 Accepting an item does not change it.
+
+**Diverged copies:** when duplication debt falls and part of the fall is a
+clone group that lost a member because the change edited it, not because the
+copies were merged, the report says so: *duplication debt down 8.15, of which
+~8.15 is copies that diverged: `retailTotal` was edited and its copies were
+not*. A group counts only when the edited callable is the one member the change
+touched and nothing joined the group. The share is what the group owed in scope
+before, less what its remaining copies owe now. Accepting an item does not
+change it either.
 
 To keep an item for good, put
 `codeeval-ignore judgement/<detector>: <reason>` on or above it, or list it in
@@ -805,7 +815,8 @@ TypeScript pairs (`testdata/fixtures/ts`): reuse versus a renamed copy
 
 Judgement fixtures (`judgement-go`, `judgement-ts`) have a positive case and a
 near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
-that prompted it. They are read with `check`, not `evaluate`.
+that prompted it; `judgement-clone` has divergent clone edits in both
+languages. They are read with `check`, not `evaluate`.
 
 ```bash
 go test ./...                    # unit, contract and e2e (real CLI subprocess) tests

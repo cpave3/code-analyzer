@@ -426,6 +426,11 @@ type CheckReport struct {
 	Judgement *judgement.Section `json:"judgement,omitempty"`
 	// Relocated is set when most of a debt drop is moved code.
 	Relocated *Relocation `json:"relocatedDebt,omitempty"`
+	// Diverged is set when part of a fall in duplication debt is copies that
+	// diverged rather than merged.
+	Diverged *Divergence `json:"divergedDuplication,omitempty"`
+
+	dupDebt [2]float64 // duplication debt in scope, before and after
 }
 
 // NewCheckReport compares two snapshots and lists factor changes within scope.
@@ -464,6 +469,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 	for _, f := range bfs {
 		r.ScopeDebtBefore += f.Debt
 	}
+	r.dupDebt = [2]float64{kindDebt(bfs, KindDuplicate), kindDebt(tf, KindDuplicate)}
 	r.ScopeDebtBefore, r.ScopeDebtAfter = r2(r.ScopeDebtBefore), r2(r.ScopeDebtAfter)
 	baseByID := map[string]Factor{}
 	for _, f := range bfs {

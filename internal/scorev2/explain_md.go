@@ -123,6 +123,9 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	if r.Relocated != nil {
 		fmt.Fprintf(w, "- **Relocated code:** %s\n", r.Relocated.Note)
 	}
+	if r.Diverged != nil {
+		fmt.Fprintf(w, "- **Diverged copies:** %s\n", r.Diverged.Note)
+	}
 	fmt.Fprintf(w, "- **Repository debt:** %+.2f (complexity %+.2f, nesting %+.2f, duplication %+.2f, architecture %+.2f)\n", l.Debt.Total, l.Debt.Complexity, l.Debt.Nesting, l.Debt.Duplication, l.Debt.Architecture)
 	fmt.Fprintf(w, "- **Changed callables:** decision points %+d, function base points %+d; modified pre-existing %d (decisions %d → %d), added %d\n\n",
 		c.NetDecisionPoints, c.NetBasePoints, c.Modified, c.ModifiedDecisions[0], c.ModifiedDecisions[1], c.Added)

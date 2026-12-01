@@ -4,8 +4,9 @@
 // debt.
 //
 // Every detector looks only at what a change introduced: callables that are
-// new in the target, and the changed callables that call them. A callable that
-// was renamed (Input.Renamed, its old name gone) is not new.
+// new in the target, the changed callables that call them, and (for
+// divergent clones) changed callables that had copies in the base. A callable
+// that was renamed (Input.Renamed, its old name gone) is not new.
 //
 // Detectors read Tree-sitter syntax trees through a grammar (grammar.go), so a
 // language is supported once it has one. Nothing is type-checked: calls are
@@ -36,15 +37,26 @@ var questions = map[string]string{
 	config.JudgeLiteralLoop: "Is the table clearer than the branches it replaced?",
 	config.JudgeTuple:       "Should these be two functions, or stay inline?",
 	config.JudgeThinWrapper: "Did this name add meaning, or only move a line?",
+	config.JudgeDivergent:   "Does this change apply to the copies too?",
 }
 
-var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper}
+var order = []string{config.JudgeMovedCode, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent}
 
 // Signal is one detector's observation about an item.
 type Signal struct {
 	Detector string `json:"detector"`
 	Detail   string `json:"detail"`
 	Question string `json:"question"`
+	// Related is the other code the signal names (a clone's copies).
+	Related []Place `json:"related,omitempty"`
+}
+
+// Place is a symbol's location in the target.
+type Place struct {
+	File      string `json:"file"`
+	Symbol    string `json:"symbol"`
+	StartLine int    `json:"startLine"`
+	EndLine   int    `json:"endLine"`
 }
 
 // Item is one piece of code to decide on.
@@ -84,13 +96,24 @@ type Move struct {
 	Depth  int           `json:"-"` // nesting at the call; 0 when the call is indirect
 }
 
+// Divergence is a base clone group that a change split by editing one of its
+// members.
+type Divergence struct {
+	Edited  *model.Symbol   // in the base
+	Members []*model.Symbol // the base group, Edited included
+	// Alone: the change touched no other member and no code joined the group,
+	// so all the debt the group lost is the divergence's.
+	Alone bool
+}
+
 // Section is the "Requires judgement" part of a check.
 type Section struct {
-	Version  string     `json:"version"`
-	Items    []Item     `json:"items"`
-	Accepted []Accepted `json:"accepted,omitempty"`
-	Support  []Support  `json:"detectors"`
-	Moves    []Move     `json:"-"`
+	Version  string       `json:"version"`
+	Items    []Item       `json:"items"`
+	Accepted []Accepted   `json:"accepted,omitempty"`
+	Support  []Support    `json:"detectors"`
+	Moves    []Move       `json:"-"`
+	Diverged []Divergence `json:"-"`
 }
 
 // Input is a change to look at.
@@ -136,6 +159,10 @@ type found struct {
 	line, end int
 	detail    string
 	move      *Move
+	// question replaces the detector's question; related is the code it names.
+	question string
+	related  []Place
+	diverged *Divergence
 }
 
 var detectors = map[string]func(*run, config.Judgement) []found{
@@ -143,6 +170,7 @@ var detectors = map[string]func(*run, config.Judgement) []found{
 	config.JudgeTuple:       unrelatedTuples,
 	config.JudgeLiteralLoop: literalCheckLoops,
 	config.JudgeMovedCode:   movedCode,
+	config.JudgeDivergent:   divergentClones,
 }
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {
@@ -153,12 +181,15 @@ func (s *Section) add(r *run, detector string, f found, accept []config.Accepted
 	if f.move != nil {
 		s.Moves = append(s.Moves, *f.move) // accepted code is still relocated code
 	}
+	if f.diverged != nil {
+		s.Diverged = append(s.Diverged, *f.diverged) // and accepted copies still diverged
+	}
 	line := cmp.Or(f.line, sym.StartLine)
 	if by, reason, ok := accepted(f, detector, line, accept); ok {
 		s.Accepted = append(s.Accepted, Accepted{detector, sym.File, sym.DisplayName(), by, reason})
 		return
 	}
-	sig := Signal{Detector: detector, Detail: f.detail, Question: questions[detector]}
+	sig := Signal{Detector: detector, Detail: f.detail, Question: cmp.Or(f.question, questions[detector]), Related: f.related}
 	for i, it := range s.Items {
 		// One decision per new callable, whatever was seen in it. A finding
 		// inside a callable is about those lines.

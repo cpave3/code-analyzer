@@ -25,9 +25,11 @@ type Relocation struct {
 }
 
 // AddJudgement attaches the code that requires judgement, and says when a debt
-// drop is mostly relocated code. Neither changes the debt or the verdict.
+// drop is mostly relocated code, or a duplication drop partly diverged copies.
+// None of it changes the debt or the verdict.
 func (r *CheckReport) AddJudgement(s *judgement.Section) {
 	r.Judgement = s
+	r.Diverged = r.divergence(s.Diverged)
 	moved := map[*model.Symbol][]judgement.Move{}
 	for _, m := range s.Moves {
 		moved[m.From] = append(moved[m.From], m)

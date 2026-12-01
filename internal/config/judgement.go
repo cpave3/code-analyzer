@@ -12,9 +12,10 @@ const (
 	JudgeTuple       = "unrelated-tuple"
 	JudgeLiteralLoop = "literal-check-loop"
 	JudgeMovedCode   = "moved-code"
+	JudgeDivergent   = "divergent-clone"
 )
 
-var judgeDetectors = []string{JudgeThinWrapper, JudgeTuple, JudgeLiteralLoop, JudgeMovedCode}
+var judgeDetectors = []string{JudgeThinWrapper, JudgeTuple, JudgeLiteralLoop, JudgeMovedCode, JudgeDivergent}
 
 // Judgement configures the detectors of code that requires judgement. A
 // threshold left out (or 0) is its default.

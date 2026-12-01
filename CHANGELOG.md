@@ -16,6 +16,12 @@ All versions are local proof-of-concept builds; there is no remote or release.
   else `main` or `master`). Merging main in used to charge its debt to the
   agent. The report names the base and why. The Claude Code hook also drops a
   base that a rebase or amend took out of `HEAD`'s history.
+- **Divergent clone edits** (judgement `divergent-clone`): `check` and
+  `analyze` ask about a callable the change edited while its structural
+  copies in the base were left as they were ("the same code exists at X:
+  does this change apply there too?"), in Go and TypeScript. When part of a
+  fall in duplication debt is such copies, the report says so, beside the
+  relocated-debt note. Neither changes a number or a verdict.
 
 ## 0.9.3-poc
 

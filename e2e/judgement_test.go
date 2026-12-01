@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -151,11 +152,69 @@ func TestJudgementRelocatedDebt(t *testing.T) {
 	}
 }
 
+// An edit to one copy of a clone group that leaves the other copies as they
+// were.
+func TestJudgementDivergentClone(t *testing.T) {
+	c, _ := judged(t, "judgement-clone", "positive")
+	wantSignals(t, "positive", signals(c, "divergent-clone"), "labelShop divergent-clone", "retailTotal divergent-clone", "retailTotal divergent-clone")
+	for _, it := range c.Judgement.Items {
+		sig := it.Signals[0]
+		switch it.File + " " + it.Symbol {
+		case "price/price.go retailTotal":
+			if len(sig.Related) != 1 || sig.Related[0].Symbol != "wholesaleTotal" || sig.Related[0].File != "price/price.go" ||
+				sig.Question != "The same code exists at `wholesaleTotal` (price/price.go:38-50): does this change apply there too?" {
+				t.Errorf("the item names the copy left behind: %+v", sig)
+			}
+		case "price/label.go labelShop":
+			if len(sig.Related) != 2 || !strings.Contains(sig.Detail, "2 structural copies") {
+				t.Errorf("a group of three leaves two copies: %+v", sig)
+			}
+		}
+	}
+	// The same edit to every copy, an edit of names and literals only, a
+	// rename, a move, a merge and a formatting-only touch are not
+	// divergence; a codeeval-ignore comment accepts one.
+	c, _ = judged(t, "judgement-clone", "near-miss")
+	wantSignals(t, "near miss", signals(c, "divergent-clone"))
+	if a := c.Judgement.Accepted; len(a) != 1 || a[0].Symbol != "roundAbroad" || a[0].By != "comment" || a[0].Detector != "divergent-clone" {
+		t.Errorf("accepted by comment: %+v", a)
+	}
+	cfg := writeConfig(t, `{"configVersion": 1, "judgement": {"accept": [{"detector": "divergent-clone", "path": "src/**", "reason": "web prices differ"}]}}`)
+	c, _ = judged(t, "judgement-clone", "positive", "--config", cfg)
+	wantSignals(t, "accepted in config", signals(c, "divergent-clone"), "labelShop divergent-clone", "retailTotal divergent-clone")
+	if len(c.Judgement.Accepted) != 1 || c.Judgement.Accepted[0].File != "src/price.ts" {
+		t.Errorf("accepted by config: %+v", c.Judgement.Accepted)
+	}
+}
+
+// When duplication debt falls because copies diverged, the report says so.
+func TestJudgementDivergedDuplication(t *testing.T) {
+	pos, _ := judged(t, "judgement-clone", "positive")
+	drop := pos.ScopeDebtBefore - pos.ScopeDebtAfter
+	if pos.Diverged == nil || math.Abs(pos.Diverged.Drop-drop) > 0.001 || pos.Diverged.Points != pos.Diverged.Drop {
+		t.Fatalf("the whole duplication drop is diverged copies (%v): %+v", drop, pos.Diverged)
+	}
+	r := cli(t, "check", "--repo", repos["judgement-clone"], "--base", "base", "--target", "positive", "--no-cache")
+	if !strings.Contains(r.stdout, "duplication debt down 8.15, of which ~8.15 is copies that diverged: `labelShop`, `retailTotal` were edited") {
+		t.Errorf("no diverged-copies note:\n%s", r.stdout)
+	}
+	// An accepted item still diverged; a merged copy (taxAbroad) did not.
+	c, _ := judged(t, "judgement-clone", "near-miss")
+	if c.Diverged == nil || c.Diverged.Points != 2.25 || c.Diverged.Drop != 3.6 {
+		t.Errorf("part of the drop: %+v", c.Diverged)
+	}
+	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["divergent-clone"]}}`)
+	none, _ := judged(t, "judgement-clone", "positive", "--config", off)
+	if none.Diverged != nil || none.ScopeDebtAfter != pos.ScopeDebtAfter || none.Ledger.Debt != pos.Ledger.Debt {
+		t.Errorf("off, there is no note and the debt is the same: %+v", none.Diverged)
+	}
+}
+
 // Judgement items never fail a check, and add no debt: with the detectors
 // off, everything else is the same.
 func TestJudgementHasNoEffectOnTheGate(t *testing.T) {
-	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code"]}}`)
-	for _, tc := range [][2]string{{"judgement-go", "positive"}, {"judgement-leg727", "split"}, {"judgement-ts", "positive"}} {
+	off := writeConfig(t, `{"configVersion": 1, "judgement": {"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop", "moved-code", "divergent-clone"]}}`)
+	for _, tc := range [][2]string{{"judgement-go", "positive"}, {"judgement-leg727", "split"}, {"judgement-ts", "positive"}, {"judgement-clone", "positive"}} {
 		for _, failOn := range []string{"net-debt", "new-debt", "gates"} {
 			on, r1 := judged(t, tc[0], tc[1], "--fail-on", failOn)
 			none, r2 := judged(t, tc[0], tc[1], "--fail-on", failOn, "--config", off)
