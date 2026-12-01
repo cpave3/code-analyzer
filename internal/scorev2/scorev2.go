@@ -29,8 +29,10 @@
 package scorev2
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -340,25 +342,50 @@ func (a *Analysis) callable(u *Unit, s *model.Symbol, language string) {
 
 // Analyze measures a snapshot.
 func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
-	a := &Analysis{Weights: w, Thresholds: Thresholds{HotspotCognitive: cfg.Complexity.HotspotCognitive,
-		MaxParameters: cfg.Complexity.MaxParameters, MaxLines: cfg.Complexity.MaxLines, MinTokens: cfg.Duplication.MinTokens}}
-	mods := map[string]*Unit{}
-	mod := func(f *index.File) *Unit {
-		id := f.Adapter.PackageOf(f.Path)
-		key := f.Language + "\x00" + id
-		u := mods[key]
-		if u == nil {
-			u = &Unit{ID: id, Language: f.Language}
-			mods[key] = u
-		}
-		return u
-	}
+	m := &measurer{snap: snap, cfg: cfg, units: map[string]*Unit{}, a: &Analysis{Weights: w, Thresholds: Thresholds{
+		HotspotCognitive: cfg.Complexity.HotspotCognitive, MaxParameters: cfg.Complexity.MaxParameters,
+		MaxLines: cfg.Complexity.MaxLines, MinTokens: cfg.Duplication.MinTokens}}}
+	m.coverage()
+	m.callables()
+	m.duplication()
+	m.architecture()
+	m.totals()
+	return m.a
+}
 
-	// Coverage and size.
+// measurer fills an Analysis from a snapshot, one component at a time. Each
+// step adds what it measures to the module that owns it; totals sums them.
+type measurer struct {
+	snap  *index.Snapshot
+	cfg   *config.Config
+	a     *Analysis
+	units map[string]*Unit // language and module ID → module
+}
+
+// unit is a language's module, made on first use.
+func (m *measurer) unit(language, id string) *Unit {
+	key := language + "\x00" + id
+	u := m.units[key]
+	if u == nil {
+		u = &Unit{ID: id, Language: language}
+		m.units[key] = u
+	}
+	return u
+}
+
+// module is the module that owns a file.
+func (m *measurer) module(f *index.File) *Unit {
+	return m.unit(f.Language, f.Adapter.PackageOf(f.Path))
+}
+
+// coverage counts production source by language, and the files and lines of
+// each module that could be measured.
+func (m *measurer) coverage() {
+	cov := &m.a.Coverage
 	byLang := map[string]*LanguageCoverage{}
 	var supBytes, allBytes int64
-	for _, p := range snap.Paths {
-		f := snap.Files[p]
+	for _, p := range m.snap.Paths {
+		f := m.snap.Files[p]
 		if f.Class != model.ClassSource || f.Language == "" {
 			continue
 		}
@@ -369,60 +396,61 @@ func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
 		}
 		lc.Files++
 		lc.Bytes += f.Size
-		a.Coverage.SourceFiles++
+		cov.SourceFiles++
 		allBytes += f.Size
 		if !f.Supported() {
 			continue
 		}
 		lc.Supported = true
-		a.Coverage.SupportedSourceFiles++
+		cov.SupportedSourceFiles++
 		supBytes += f.Size
 		if len(f.Parsed.ParseErrors) > 0 {
-			a.Coverage.ParseErrorFiles++
+			cov.ParseErrorFiles++
 		}
-		u := mod(f)
+		u := m.module(f)
 		u.Components.SourceFiles++
 		u.Components.SourceLines += f.Parsed.Lines
 	}
-	for _, lc := range byLang {
-		a.Coverage.Languages = append(a.Coverage.Languages, *lc)
+	for _, l := range sortedKeys(byLang) {
+		cov.Languages = append(cov.Languages, *byLang[l])
 	}
-	sort.Slice(a.Coverage.Languages, func(i, j int) bool { return a.Coverage.Languages[i].Language < a.Coverage.Languages[j].Language })
 	if allBytes > 0 {
-		a.Coverage.SupportedByteShare = r4(float64(supBytes) / float64(allBytes))
+		cov.SupportedByteShare = r4(float64(supBytes) / float64(allBytes))
 	}
+}
 
-	// Callables: complexity.
-	for _, s := range snap.Symbols {
-		f := snap.Files[s.File]
+// callables adds the complexity, parameter and length debt of every
+// production callable, and orders those with debt worst first.
+func (m *measurer) callables() {
+	for _, s := range m.snap.Symbols {
+		f := m.snap.Files[s.File]
 		if s.Callable() && f != nil && f.Class == model.ClassSource && f.Supported() && lang.Has(f.Adapter, lang.CapComplexity) {
-			a.callable(mod(f), s, f.Language)
+			m.a.callable(m.module(f), s, f.Language)
 		}
 	}
-	sort.SliceStable(a.Callables, func(i, j int) bool {
-		if a.Callables[i].Debt != a.Callables[j].Debt {
-			return a.Callables[i].Debt > a.Callables[j].Debt
-		}
-		if a.Callables[i].File != a.Callables[j].File {
-			return a.Callables[i].File < a.Callables[j].File
-		}
-		return a.Callables[i].StartLine < a.Callables[j].StartLine
+	slices.SortStableFunc(m.a.Callables, func(x, y CallableDebt) int {
+		return cmp.Or(cmp.Compare(y.Debt, x.Debt), strings.Compare(x.File, y.File), cmp.Compare(x.StartLine, y.StartLine))
 	})
+}
 
-	// Duplication: the same population as the v1 duplication analyzer.
-	var pop []*model.Symbol
-	for _, s := range snap.Symbols {
-		f := snap.Files[s.File]
-		if !s.Callable() || s.Tokens < cfg.Duplication.MinTokens || s.InErrorRegion || f == nil || !f.Supported() {
-			continue
-		}
-		if !(f.Class == model.ClassSource || (cfg.Duplication.IncludeTests && f.Class == model.ClassTest)) || !lang.Has(f.Adapter, lang.CapFingerprints) {
-			continue
-		}
-		pop = append(pop, s)
+// duplicable: duplication compares this callable. It is the same population
+// as the v1 duplication analyzer's.
+func (m *measurer) duplicable(s *model.Symbol) bool {
+	f, dup := m.snap.Files[s.File], m.cfg.Duplication
+	if !s.Callable() || s.Tokens < dup.MinTokens || s.InErrorRegion || f == nil || !f.Supported() || !lang.Has(f.Adapter, lang.CapFingerprints) {
+		return false
 	}
+	return f.Class == model.ClassSource || dup.IncludeTests && f.Class == model.ClassTest
+}
+
+// duplication groups callables by fingerprint: exact groups are counted,
+// structural groups of two or more are clone groups and owe debt.
+func (m *measurer) duplication() {
 	exact, structural := map[string][]*model.Symbol{}, map[string][]*model.Symbol{}
-	for _, s := range pop {
+	for _, s := range m.snap.Symbols {
+		if !m.duplicable(s) {
+			continue
+		}
 		if s.ExactFP != "" {
 			exact[s.Kind+":"+s.ExactFP] = append(exact[s.Kind+":"+s.ExactFP], s)
 		}
@@ -431,123 +459,99 @@ func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
 		}
 	}
 	for _, g := range exact {
-		if len(g) > 1 {
-			a.Codebase.Components.ExactRedundant += len(g) - 1
+		m.a.Codebase.Components.ExactRedundant += len(g) - 1
+	}
+	for _, k := range sortedKeys(structural) {
+		if g := structural[k]; len(g) > 1 {
+			m.a.Clones = append(m.a.Clones, m.cloneGroup(k, g))
 		}
 	}
-	keys := make([]string, 0, len(structural))
-	for k, g := range structural {
-		if len(g) > 1 {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		g := structural[k]
-		sort.Slice(g, func(i, j int) bool { return g[i].Key < g[j].Key })
-		n := float64(len(g))
-		a.Codebase.Components.StructRedundant += len(g) - 1
-		cg := CloneGroup{Exact: true, Key: k}
-		for _, s := range g {
-			f := snap.Files[s.File]
-			u := mod(f)
-			share := float64(s.Tokens) * (n - 1) / n
-			u.Components.ClonedCallables++
-			u.Components.RedundantTokens += share
-			cg.RedundantTokens += share
-			cg.Members = append(cg.Members, CloneMember{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine, Tokens: s.Tokens, Key: s.Key})
-			if s.ExactFP != g[0].ExactFP {
-				cg.Exact = false
-			}
-		}
-		cg.Debt = r2(cg.RedundantTokens / w.TokensPerPoint)
-		cg.RedundantTokens = r2(cg.RedundantTokens)
-		a.Clones = append(a.Clones, cg)
-	}
-	sort.SliceStable(a.Clones, func(i, j int) bool { return a.Clones[i].RedundantTokens > a.Clones[j].RedundantTokens })
+	sort.SliceStable(m.a.Clones, func(i, j int) bool { return m.a.Clones[i].RedundantTokens > m.a.Clones[j].RedundantTokens })
+}
 
-	// Architecture: rule-violating edges (attributed to the importing unit)
-	// and units inside cycles.
-	gids := make([]string, 0, len(snap.Graphs))
-	for id := range snap.Graphs {
-		gids = append(gids, id)
+// cloneGroup is the structural clone group g: each member carries (n−1)/n of
+// its tokens as redundant, added to its module.
+func (m *measurer) cloneGroup(key string, g []*model.Symbol) CloneGroup {
+	sort.Slice(g, func(i, j int) bool { return g[i].Key < g[j].Key })
+	n := float64(len(g))
+	m.a.Codebase.Components.StructRedundant += len(g) - 1
+	cg := CloneGroup{Exact: true, Key: key}
+	for _, s := range g {
+		u := m.module(m.snap.Files[s.File])
+		share := float64(s.Tokens) * (n - 1) / n
+		u.Components.ClonedCallables++
+		u.Components.RedundantTokens += share
+		cg.RedundantTokens += share
+		cg.Members = append(cg.Members, CloneMember{Module: u.ID, File: s.File, Name: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine, Tokens: s.Tokens, Key: s.Key})
+		cg.Exact = cg.Exact && s.ExactFP == g[0].ExactFP
 	}
-	sort.Strings(gids)
-	for _, gid := range gids {
-		g := snap.Graphs[gid]
-		unitOf := func(id string) *Unit {
-			key := gid + "\x00" + id
-			u := mods[key]
-			if u == nil {
-				u = &Unit{ID: id, Language: gid}
-				mods[key] = u
-			}
-			return u
-		}
-		var froms []string
-		for from := range g.Edges {
-			froms = append(froms, from)
-		}
-		sort.Strings(froms)
-		for _, from := range froms {
-			var tos []string
-			for to := range g.Edges[from] {
-				tos = append(tos, to)
-			}
-			sort.Strings(tos)
-			unitOf(from).Components.InternalEdges += len(tos)
-			a.Codebase.Components.InternalEdges += len(tos)
-			for _, to := range tos {
-				for _, r := range cfg.Architecture.Rules {
-					if config.Match(r.From, from) && config.Match(r.To, to) {
-						unitOf(from).Components.RuleViolations++
-						loc := g.Edges[from][to][0]
-						a.Violations = append(a.Violations, Violation{Language: gid, Rule: r.Name, From: from, To: to, File: loc.File, Line: loc.Line})
-					}
-				}
-			}
+	cg.Debt = r2(cg.RedundantTokens / m.a.Weights.TokensPerPoint)
+	cg.RedundantTokens = r2(cg.RedundantTokens)
+	return cg
+}
+
+// architecture adds each graph's internal edges, the edges that break a
+// configured rule (to the importing unit) and the units inside cycles.
+func (m *measurer) architecture() {
+	for _, gid := range sortedKeys(m.snap.Graphs) {
+		g := m.snap.Graphs[gid]
+		for _, from := range sortedKeys(g.Edges) {
+			m.edges(gid, from, g.Edges[from])
 		}
 		for _, comp := range sccs(g) {
-			a.Cycles = append(a.Cycles, comp)
+			m.a.Cycles = append(m.a.Cycles, comp)
 			for _, id := range comp {
-				unitOf(id).Components.CycleUnits++
+				m.unit(gid, id).Components.CycleUnits++
 			}
 		}
 	}
+}
 
-	// Modules and totals (codebase-only fields were set above).
-	mkeys := make([]string, 0, len(mods))
-	for k := range mods {
-		mkeys = append(mkeys, k)
+// edges adds the edges out of one unit of graph gid, and its rule violations.
+func (m *measurer) edges(gid, from string, to map[string][]model.Location) {
+	tos := sortedKeys(to)
+	u := m.unit(gid, from)
+	u.Components.InternalEdges += len(tos)
+	m.a.Codebase.Components.InternalEdges += len(tos)
+	for _, t := range tos {
+		for _, r := range m.cfg.Architecture.Rules {
+			if config.Match(r.From, from) && config.Match(r.To, t) {
+				u.Components.RuleViolations++
+				loc := to[t][0]
+				m.a.Violations = append(m.a.Violations, Violation{Language: gid, Rule: r.Name, From: from, To: t, File: loc.File, Line: loc.Line})
+			}
+		}
 	}
-	sort.Strings(mkeys)
+}
+
+// totals sums the modules into the codebase and into each language
+// (codebase-only fields were set by the steps), and orders modules worst
+// first.
+func (m *measurer) totals() {
+	a, w := m.a, m.a.Weights
 	a.Codebase.ID = "codebase"
-	byL := map[string]*Unit{}
-	for _, k := range mkeys {
-		u := mods[k]
+	byLang := map[string]*Unit{}
+	for _, k := range sortedKeys(m.units) {
+		u := m.units[k]
 		finishUnit(u, w)
 		a.Codebase.Components.add(u.Components)
 		a.Modules = append(a.Modules, *u)
-		lu := byL[u.Language]
+		lu := byLang[u.Language]
 		if lu == nil {
 			lu = &Unit{ID: u.Language, Language: u.Language}
-			byL[u.Language] = lu
+			byLang[u.Language] = lu
 		}
 		lu.Components.add(u.Components)
 		lu.Components.InternalEdges += u.Components.InternalEdges
 	}
 	finishUnit(&a.Codebase, w)
-	for _, l := range sortedKeys(byL) {
-		finishUnit(byL[l], w)
-		a.Languages = append(a.Languages, *byL[l])
+	for _, l := range sortedKeys(byLang) {
+		finishUnit(byLang[l], w)
+		a.Languages = append(a.Languages, *byLang[l])
 	}
-	sort.SliceStable(a.Modules, func(i, j int) bool {
-		if a.Modules[i].Debt.Total != a.Modules[j].Debt.Total {
-			return a.Modules[i].Debt.Total > a.Modules[j].Debt.Total
-		}
-		return a.Modules[i].ID < a.Modules[j].ID
+	slices.SortStableFunc(a.Modules, func(x, y Unit) int {
+		return cmp.Or(cmp.Compare(y.Debt.Total, x.Debt.Total), strings.Compare(x.ID, y.ID))
 	})
-	return a
 }
 
 func sccs(g *lang.Graph) [][]string {
