@@ -31,8 +31,11 @@ codeeval explain --repo . --rev HEAD --path internal/service --top 20 --format m
 codeeval explain --repo . --rev HEAD --path 'web/src/**/*.tsx' --format json   # machine-readable
 ```
 
-Add `--config <file>` when the project has a codeeval config (architecture rules,
-exclusions). `--format json` gives a stable schema (`codeeval.check/v2`,
+A `.codeeval.json` at the repository root (rule levels, thresholds,
+architecture rules, exclusions) is read automatically, from the base of a
+change; add `--config <file>` for a config kept outside the repository (it is
+laid over the repository's). `codeeval rules` shows every check's level and
+what set it. `--format json` gives a stable schema (`codeeval.check/v2`,
 `codeeval.explain/v2`): each factor has `kind`, `location` (file, lines, symbol),
 `metrics`, `debt`, `shareOfScopeDebt`, `explanation` and `remediation`
 (`strategy`, `target`, `steps`, `acceptance`, `caution`).
@@ -109,6 +112,9 @@ whatever the score.
 - Do not delete features, move logic into opaque data tables, or reshape
   syntax only to lower the number.
 - Do not weaken or delete tests, or change behaviour, to make a refactor pass.
-- Do not edit the codeeval config (thresholds, exclusions, rules) to make a
-  check pass unless the user asks for that.
+- Do not edit the codeeval config (`.codeeval.json`: levels, thresholds,
+  exclusions, rules) to make a check pass unless the user asks for that. It
+  would not help anyway: a change is checked with its base's
+  `.codeeval.json`, the edit applies only once merged, and each relaxation
+  is reported (`guardrails/relaxed-analysis-config`).
 - Do not claim correctness from a passing check. It measures structure only.

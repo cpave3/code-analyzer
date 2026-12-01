@@ -77,6 +77,12 @@ rule and language that was unavailable on one side only (status
 `not_comparable` when the base lacked it), rather than reporting each one as
 introduced or resolved.
 
+An implementation can also check one file at the repository root
+(`Impl.Path`) instead of one language's files: the `.codeeval.json` part of
+`guardrails/relaxed-analysis-config` (language `codeeval`). It runs like a
+single-file check, and has a coverage row only in a snapshot that has the
+file, so reports of repositories without one are unchanged.
+
 Rules that judge prose or style, not provable defects (the `comments`
 rules), are advisory and file-local, so they run in the quick tier. Their
 language-neutral part (the narration lexicon, word splitting and
@@ -163,8 +169,33 @@ the grammar what a node is, so a language is supported once it has a grammar.
 - **Deterministic output.** No timestamps unless `--timing` is passed, sorted
   findings, sorted maps, and deterministic Git identities in fixtures. A test
   asserts byte-identical JSON across cold-cache, warm-cache and no-cache runs.
-- **Safety.** See the README's read-only guarantees. Configuration is never
-  read from the evaluated repository.
+- **Safety.** See the README's read-only guarantees.
+- **Configuration can come from the evaluated repository, from the base.**
+  This replaced the earlier rule that configuration is never read from the
+  evaluated repository. A project tunes checks where it works on them, in a
+  committed `.codeeval.json` (names and levels, ESLint-style), so the rule
+  that was there to protect the check now governs where the file is read
+  from: through `ls-tree` and `cat-file` (never the working tree) at the
+  revision under evaluation, which for a change is its base. A change is
+  judged by the configuration it started from, so it cannot relax its own
+  check; its edit applies once merged, and the report says so. The file is
+  data: a regular file of at most 64 KiB, strict JSON, unknown keys and
+  names refused, nothing run. An invalid file fails the command instead of
+  falling back to the defaults, which would quietly re-enable what the
+  project turned off or drop the gates it set. A `--config` file is laid
+  over it (decoded over the merged result, as one file is over the
+  defaults; for levels a name beats its category in any file, and the
+  upper file wins for the same name). Relaxations in the file are findings
+  of `guardrails/relaxed-analysis-config`, keyed by setting and value, so a
+  change that relaxes one shows it as introduced. What this cannot stop is
+  stated in the README: once merged into the base, a relaxation applies, and
+  a hook whose base follows the agent's commits applies it from the next
+  turn.
+- **Levels are applied after checking, not inside rules.** A defect rule
+  set to another level gives that level to every finding of the rule once
+  the run is done, so findings cached per file content stay valid under any
+  configuration. A debt component that is off is not measured at all, so
+  totals, modules, deltas, factors and actions agree and telescoping holds.
 
 ## scoring/v2 (experimental)
 

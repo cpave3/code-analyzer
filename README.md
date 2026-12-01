@@ -26,7 +26,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt, score, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
 | `codeeval hook install --tool legato` | Give the quick check to every agent Legato starts, as a [Legato managed hook](#legato-managed-hook) (`uninstall` removes it) | – |
-| `codeeval rules` | The defect rules and which languages implement each, with per-language coverage notes | – |
+| `codeeval rules` | Every named check (defect rules, `judgement/*`, `debt/*`) with its default and effective level and what set it, then the defect rules and which languages implement each ([Configuring rules](#configuring-rules)) | – |
 | `codeeval attribution --base A --target B --group-by model,harness,workflow [--defects]` | Per-step v2 debt deltas (and defects) grouped by commit provenance: which model, harness and workflow made each change | v2 (+ `rules/v1`) |
 | `codeeval languages` / `analyzers` / `version` | Adapters and their limits, analyzers, version | – |
 
@@ -154,6 +154,10 @@ scripts or hooks. It also:
 - reads NUL-separated paths, so unusual filenames are handled verbatim;
 - refuses `--output`, `--summary` or `--cache-dir` paths inside the evaluated
   repository;
+- reads the repository's own configuration, `.codeeval.json`, only through
+  `ls-tree` and `cat-file` from the revision under evaluation (a change's
+  base, never its target or the working tree), as a regular file of at most
+  64 KiB, and treats it as data ([Configuring rules](#configuring-rules));
 - treats repository content, including commit subjects, as data;
 - in `--working-tree` mode, reads tracked files and untracked files that Git
   does not ignore (`.gitignore`, `.git/info/exclude`, `core.excludesFile`),
@@ -394,7 +398,9 @@ change it either.
 
 To keep an item for good, put
 `codeeval-ignore judgement/<detector>: <reason>` on or above it, or list it in
-the configuration. Both are shown in the report as accepted.
+the configuration. Both are shown in the report as accepted. To turn a
+detector off, set `"judgement/<detector>": "off"` under `rules`
+([Configuring rules](#configuring-rules)) or list it in `judgement.disable`.
 
 ```json
 {"configVersion": 1, "judgement": {
@@ -487,6 +493,9 @@ How it differs from the Claude Code hook
 Both keep the fingerprint rule (the same failure never blocks twice) and
 `CODEEVAL_HOOK_MAX_BLOCKS` (default 3), and read `CODEEVAL_CONFIG`,
 `CODEEVAL_PATHS`, `CODEEVAL_DEBT_FAIL_ON` and `CODEEVAL_DEFECTS_FAIL_ON`.
+Both check against a base, so the repository's `.codeeval.json` comes from
+that base (`CODEEVAL_CONFIG` is laid over it): an agent's edit of the file
+does not apply to its own check ([Configuring rules](#configuring-rules)).
 
 **Releases:** `scripts/release.sh [DIR]` (`task release`) builds a release
 folder: the binary, its README and skill, and `legato-hook/`, whose `HOOK.yaml`
@@ -547,7 +556,7 @@ JSON report).
 | `test-oracle/tautological-assertion` | gate | An assertion comparing an expression with itself or two literals, or asserting a constant |
 | `test-oracle/lost-async-assertion` | gate | `expect(…).resolves/.rejects` neither awaited nor returned; `t.Fatal`/`FailNow`/`require.*` inside a goroutine |
 | `guardrails/suppression-directive` | advisory | A comment that switches analysis off: Go `//nolint`; TS `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`; C# `#pragma warning disable`. Each with its scope (whole file, block, one line), the rules it names (or all) and its reason. A file-wide one says so, and a blanket one (no rules named) too |
-| `guardrails/relaxed-analysis-config` | advisory | Committed config that turns a check off: Go linters under `linters.disable` in `.golangci.yml`; TS strict-family `compilerOptions` set to `false` in `tsconfig*.json`, ESLint rules set to `"off"` or `0` in `.eslintrc`, `.eslintrc.json` or `package.json` `eslintConfig` |
+| `guardrails/relaxed-analysis-config` | advisory | Committed config that turns a check off: Go linters under `linters.disable` in `.golangci.yml`; TS strict-family `compilerOptions` set to `false` in `tsconfig*.json`, ESLint rules set to `"off"` or `0` in `.eslintrc`, `.eslintrc.json` or `package.json` `eslintConfig`; and, in any repository, CodeEval's own `.codeeval.json`: checks turned off or below their default level, thresholds moved to report less, excluded paths, accepted judgement patterns, or a file that is not valid ([Configuring rules](#configuring-rules)) |
 | `config/undeclared-key` | advisory | An environment variable read by its literal name (Go `os.Getenv`, `os.LookupEnv`; TS `process.env.K`, `process.env["K"]`, `import.meta.env.K`; C# `Environment.GetEnvironmentVariable`) in production code, and missing from the declaration files the CodeEval config names (`configKeys.declarations`). Assignments and deletes are not reads; Vite's built-in `import.meta.env` MODE, DEV, PROD, SSR and BASE_URL are skipped |
 | `comments/change-narration` | advisory | A comment that narrates the edit ("now uses", "changed to", "previously, …", "this used to", "we no longer", "instead of the old", "the new implementation", "refactored …", "fixed:", "as requested", "per review", "NEW:", "added/removed the …") or defers the work ("for now", "in a real implementation", "placeholder", "simplified version", "temporary fix"). A fixed lexicon, each phrase anchored against its ordinary uses: "returns the new value", "used to compute", "removed entries are skipped", "a temporary file" and "the input's placeholder" do not match, nor does a phrase in quotes or backticks (a comment about the phrase) |
 | `comments/restates-code` | advisory | A one-line comment directly above a one-line statement in a function body whose content words (at least two, after a small stop list and crude stemming) are all words of the statement's identifiers, keywords or operators: `// increment the counter` above `counter++`. Doc comments, comment groups, trailing comments and multi-line statements are not checked |
@@ -580,8 +589,8 @@ JSON report).
   skips, assertion counts, type escapes (`as any`, `!`) and CI steps are out
   of scope.
 - **Declared configuration keys:** the project marks a file complete in the
-  CodeEval config, never in the evaluated repository:
-  `"configKeys": {"declarations": [".env.example"]}`. Each file is
+  CodeEval config (`.codeeval.json` or `--config`), never by a marker in the
+  file itself: `"configKeys": {"declarations": [".env.example"]}`. Each file is
   repository-relative, in dotenv format (`KEY=value`, optional `export`). A
   commented-out assignment (`# KEY=value`) declares its key, since example
   files list optional keys that way; any other comment, and a mention in docs
@@ -608,12 +617,162 @@ JSON report).
   comparisons but listed in reports with their reason, so a suppression is
   visible in review. It works in any file that allows comments, such as
   `.golangci.yml` or a `tsconfig.json` (`# codeeval-ignore …`, `// codeeval-ignore …`).
-- **Configuration:** `"defects": {"disable": ["dead-code/unused-export"]}`
-  turns off rules or whole categories. An architecture rule with
+- **Configuration:** `"rules": {"dead-code/unused-export": "off",
+  "lost-errors/log-and-continue": "gate"}` turns a rule or a whole category
+  off, or gives it another level ([Configuring rules](#configuring-rules));
+  `"defects": {"disable": ["dead-code/unused-export"]}` still works. An architecture rule with
   `"only": ["web/src/shared/**"]` (and `"to": ""`) is an allow-list:
   `from` units may depend only on matching units or on units matching
   `from` itself. Allow-lists are enforced by `defects` only; v1 and v2 still
   read only `to`.
+
+## Configuring rules
+
+Every check that produces a finding, a question or debt has a name, and a
+project can set its level in a configuration file committed in the
+repository, `.codeeval.json` at its root, much as an ESLint config sets rule
+severities. With no such file, and no `--config`, everything behaves as it
+always has: the same results, levels and configuration hash.
+
+```bash
+codeeval rules [--repo .] [--rev HEAD] [--config FILE] [--no-repo-config]
+```
+
+`codeeval rules` lists every name with its default level, its effective
+level and what set it (`default`, the repository's file at a commit, or a
+`--config` file), then the defect rules by language.
+
+| Names | Levels | Default |
+|---|---|---|
+| Defect rules (`lost-errors/log-and-continue`, ...); a category (`dead-code`) names all of its rules | `off`, `advisory`, `gate` | the rule's severity |
+| `judgement/<detector>` (`judgement/thin-wrapper`, ...); `judgement` names all of them | `off`, `advisory` | `advisory` |
+| `debt/complexity`, `debt/parameters`, `debt/length`, `debt/duplication`, `debt/architecture`; `debt` names all of them | `off`, `on` | `on` |
+
+```json
+{
+  "configVersion": 1,
+  "rules": {
+    "lost-errors/log-and-continue": "gate",
+    "dead-code/unused-export": "off",
+    "comments": "off",
+    "comments/change-narration": "advisory",
+    "guardrails/relaxed-analysis-config": "gate",
+    "judgement/thin-wrapper": "off",
+    "debt/length": "off"
+  },
+  "defects": {"disable": ["incomplete/stub-body"]},
+  "judgement": {"disable": ["unused-option"], "movedCode": {"similarity": 0.9}},
+  "complexity": {"hotspotCognitive": 20},
+  "duplication": {"minTokens": 50},
+  "exclude": ["gen/**"],
+  "architecture": {"rules": [{"name": "store must not depend on cli", "from": "internal/store/**", "to": "internal/cli/**"}]},
+  "configKeys": {"declarations": [".env.example"]}
+}
+```
+
+This promotes log-and-continue to a gate (a change that adds one fails),
+turns unused exports off, turns the comment rules off except
+`change-narration` (a name wins over its category), makes relaxed analysis
+configuration a gate (see below), turns the thin-wrapper question and
+length debt off, and keeps the thresholds and other sections as they have
+always worked (they are documented under
+[Configuration](#configuration) and [Requires judgement](#requires-judgement)).
+
+- **Defect rules:** `off` disables the rule (its coverage says
+  `disabled`). `gate` or `advisory` gives every finding of the rule that
+  level, including findings an implementation would have lowered to
+  advisory; the report shows `gate (default advisory)` and JSON
+  `defaultSeverity`. A change fails on introduced gate findings, so a
+  promoted rule can fail it and a demoted one cannot.
+- **Judgement detectors:** `off` or `advisory`. `gate` is refused: a
+  question must never fail a check.
+- **Debt components:** `off` removes the component from v2 debt
+  everywhere alike: it is not measured, so it is in no total, module,
+  delta, step, factor or action, modules still sum to the codebase and
+  steps still telescope. Measurements that are not debt stay (a hotspot is
+  still counted). Gates computed from the component pass; the gate on
+  cognitive growth in existing callables is not debt and still applies.
+  Reports list the components that are off (`debtOff`). scoring/v1
+  (`evaluate`, `history`) is frozen and ignores debt levels.
+- **`defects.disable` and `judgement.disable`** keep working: each entry
+  is the level `off` for that name (`judgement.disable` takes bare
+  detector names). Within one file a name may not get two levels
+  (`rules` saying `gate` and `defects.disable` listing it is an error).
+- **Unknown names** are an error that names the nearest known ones:
+  `unknown check "dead-code/unused-imports"; nearest: "dead-code/unused-import", ...`.
+  Thresholds stay in their sections (`complexity`, `duplication`,
+  `judgement`).
+
+**Where the file is read from.** Through Git (`ls-tree`, then `cat-file`),
+never from the working tree, at the revision under evaluation:
+
+| Command | `.codeeval.json` from |
+|---|---|
+| `--rev R` (score, explain, graph, defects, analyze) | `R` |
+| `--base A --target B` or `--base A --working-tree` (check, analyze, defects, score, evaluate, history, attribution) | the base `A`, never the target or the working tree |
+| `serve` | `--target` (default `HEAD`): the dashboard measures its whole history with one configuration |
+| `rules` | `--rev` (default `HEAD`) |
+
+A change therefore cannot relax the check that judges it: an agent that
+turns a rule off in its own change is still judged by the rule, and the
+edit takes effect only once it is merged into the base. The report says
+which configuration it used, and when the target's file differs from the
+base's:
+
+> **Configuration:** built-in defaults, then `.codeeval.json` from `098042232a71` (blob `d4643760c8c3`)
+>
+> **Configuration edited:** the change changes `.codeeval.json`; that takes effect only after it is merged. This check used the base's configuration.
+
+JSON reports carry the same as `config` (`files`, each with `source`,
+`path`, `commit`, `blob`; `note`), omitted with the defaults alone. When the
+edited file is not valid the note says so, since every check would fail
+once it is merged.
+
+**Precedence.** Built-in defaults, then the repository's file, then a
+`--config` file (or `CODEEVAL_CONFIG` in the hooks); `--no-repo-config`
+leaves the repository's file out. Each file is laid over the one below it
+as a single file has always been laid over the defaults: a value it sets
+replaces the one below; objects merge key by key, so a `--config` file
+that sets `complexity.maxLines` keeps the repository's
+`complexity.hotspotCognitive`; lists (`exclude`, `architecture.rules`,
+`defects.disable`, `judgement.disable`, `judgement.accept`,
+`configKeys.declarations`) replace the list below whole; `rules` merges
+name by name. For a level, a name beats its category whichever file sets
+them, and for the same name the upper file wins: the repository's
+`"dead-code/unused-export": "gate"` stands against a `--config`
+`"dead-code": "off"`, which turns the rest of `dead-code` off. The
+configuration hash covers the merged result.
+
+**The file is untrusted data.** Only a regular file at the root of at most
+64 KiB is read (a symlink, submodule or directory there is an error), it
+is strict JSON (no comments or trailing commas), unknown keys and names
+are refused, paths in it must stay inside the repository, and nothing in it
+is run. An invalid file fails every command that reads it (exit 1, with the
+file and the commit) rather than falling back to the defaults: a broken
+file must neither quietly disable the checks a project set to gate nor
+quietly bring back checks it turned off, and a loud failure is what gets it
+fixed. `--no-repo-config` runs without it.
+
+**Relaxing is reported.** `guardrails/relaxed-analysis-config` reads
+`.codeeval.json` too: each check turned off or set below its default
+level, each threshold moved in the direction that reports less (a higher
+`complexity.hotspotCognitive`, a lower `judgement.thinWrapper.maxStatements`),
+each excluded path and each accepted judgement pattern is a finding,
+compared with the built-in defaults and keyed by the setting and its value
+(not its line), and an invalid file is one too. In a change, a newly
+relaxed setting is *introduced*. It runs in the quick tier when the file
+changed. It is advisory; a project that wants a relaxation decided on before
+it lands sets it to `gate`, as in the example, and then a change that
+relaxes the file fails its check (the hooks block on it once).
+
+**What this does not stop.** Once a relaxation is merged into the base it
+applies, by design. A hook whose base moves forward with the agent's own
+commits (the Claude Code hook moves it at each stop that passes) applies a
+relaxation the agent committed from its next turn, and an invalid file it
+committed makes every later check fail, which the hooks treat as "could not
+check" and do not block on. Both are reported when they are made (the
+finding above, and the edit note), and a gate on
+`guardrails/relaxed-analysis-config` blocks the stop that makes them.
 
 ## Near-miss and fragment duplication (`clones/v1`, unscored)
 
@@ -899,11 +1058,18 @@ findings deterministically and adds the result to the report schema.
 }
 ```
 
+The same keys, plus `rules` (levels of named checks), go in a
+`.codeeval.json` at the repository's root, read from the revision under
+evaluation; a `--config` file is laid over it. See
+[Configuring rules](#configuring-rules) for the levels, where the file is
+read from and how the two are merged.
+
 Each report records `configVersion`, a hash of the effective config and the
-`scoringVersion` (`scoring/v1`). The `defects`, `configKeys` and
+`scoringVersion` (`scoring/v1`). The `defects`, `configKeys`, `rules` and
 [`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
-configurations are unchanged.
+configurations are unchanged. Reports also name the configuration files
+used (`config`), which is left out when there are none.
 
 ## Proof of value
 

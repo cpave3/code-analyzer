@@ -4,6 +4,33 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Named checks with levels, and a configuration file in the repository.**
+  Every check that produces a finding, a question or debt has a name:
+  defect rules (and their categories), `judgement/<detector>` and
+  `debt/<component>`. A `"rules"` map sets levels: defect rules `off`,
+  `advisory` or `gate` (promote or demote), judgement detectors `off` or
+  `advisory` (never `gate`), debt components `off` or `on` (off is not
+  measured, so it is in no total, delta, factor or action). A name beats its
+  category; `defects.disable` and `judgement.disable` still work; unknown
+  names are an error that names the nearest ones. `codeeval rules` lists
+  each name with its default and effective level and what set it.
+  **Design change:** configuration can now come from the evaluated
+  repository: `.codeeval.json` at its root, read through Git (`ls-tree`,
+  `cat-file`) from the revision under evaluation, which for a change is the
+  base, so a change cannot relax the check that judges it. A `--config`
+  file is laid over it; `--no-repo-config` leaves it out. An invalid file
+  fails the command rather than falling back to the defaults. Reports name
+  the configuration used (`config`) and say when a change edits
+  `.codeeval.json` (the edit takes effect once merged).
+  `guardrails/relaxed-analysis-config` reports what the file relaxes
+  against the defaults (checks off or lowered, thresholds that report
+  less, exclusions, accepted judgement patterns, an invalid file), keyed by
+  setting and value, in the quick tier too. Without a `.codeeval.json` or
+  `--config`, results, levels, the configuration hash and reports are
+  unchanged (1,100 command outputs over the fixtures compared byte for
+  byte with the previous build). `configVersion` stays 1; a config file
+  with trailing content after its JSON value is now refused.
+
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never
   reads a parameter), `constant-argument` (every call, two or more, passes

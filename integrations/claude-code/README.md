@@ -34,7 +34,9 @@ Example `.claude/settings.json` entry:
 
 Configure it with environment variables: `CODEEVAL_BIN`, `CODEEVAL_BASE`,
 `CODEEVAL_CONFIG`, `CODEEVAL_FAIL_ON` (`new-debt`, `net-debt`, `gates` or
-`none`), `CODEEVAL_PATHS` and `CODEEVAL_TOP`.
+`none`), `CODEEVAL_PATHS` and `CODEEVAL_TOP`. The repository's
+`.codeeval.json`, read from the base, applies too; `CODEEVAL_CONFIG` is laid
+over it.
 
 ## Install into a project
 
@@ -129,12 +131,18 @@ checked too:
   (`CODEEVAL_HOOK_WHEN_APPROVED=block` keeps blocking; `CODEEVAL_GH` names
   the gh binary). It needs gh signed in; without it the hook blocks as
   before.
-- **Thresholds:** a callable is a hotspot above cognitive complexity 15
-  (a flat switch counts 1, each nested branch counts its depth). A
-  repository that finds that too tight sets `complexity.hotspotCognitive` in
-  a codeeval config and installs with `--config` (or sets
-  `CODEEVAL_CONFIG`). The config file needs only the keys it changes:
-  `{"configVersion": 1, "complexity": {"hotspotCognitive": 20}}`.
+- **Thresholds and levels:** a callable is a hotspot above cognitive
+  complexity 15 (a flat switch counts 1, each nested branch counts its
+  depth). A repository that finds that too tight, or a rule too noisy,
+  commits a `.codeeval.json` at its root with only the keys it changes:
+  `{"configVersion": 1, "complexity": {"hotspotCognitive": 20}, "rules":
+  {"comments": "off"}}` ([Configuring rules](../../README.md#configuring-rules)).
+  The hook reads it from its base, so it applies once the base contains it
+  (the base moves forward at each stop that passes, so a committed edit
+  applies from the next turn); the stop that sees the edit is still checked
+  with the base's file, and the report says so. A config outside the repository still works
+  with `--config` at install (or `CODEEVAL_CONFIG`), laid over the
+  repository's.
 - **Code that requires judgement:** a stop that passes hands each new item
   ([what they are](../../README.md#requires-judgement)) to Claude once, as
   `additionalContext` (exit 0, no decision), and asks it to keep it with a
