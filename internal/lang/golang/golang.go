@@ -38,7 +38,7 @@ func New() *Adapter {
 }
 
 func (a *Adapter) ID() string           { return "go" }
-func (a *Adapter) Version() string      { return "go-adapter/3+tree-sitter-go/0.25.0" }
+func (a *Adapter) Version() string      { return "go-adapter/4+tree-sitter-go/0.25.0" }
 func (a *Adapter) Extensions() []string { return []string{".go"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string {
@@ -229,6 +229,7 @@ func (p *fileParser) function(n *sitter.Node, container string) {
 	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1}
 	if body := n.ChildByFieldName("body"); body != nil {
 		p.measure(body, 0, m)
+		m.Cognitive = sitterutil.Cognitive(body, p.src, sym.Name, cognitiveSpec)
 	}
 	m.Cyclomatic = 1 + m.Decisions
 	sym.Metrics = m
@@ -320,6 +321,20 @@ var measureSpec = &sitterutil.MeasureSpec{
 		// "else if" continues the chain rather than nesting deeper.
 		return nestingKinds[n.Kind()] && !(n.Kind() == "if_statement" && n.Parent() != nil && n.Parent().Kind() == "if_statement")
 	},
+}
+
+// cognitiveSpec is Go for cognitive complexity: no ternary or catch; switch,
+// type switch and select count as a whole.
+var cognitiveSpec = &sitterutil.CognitiveSpec{
+	If:        "if_statement",
+	Nesting:   sitterutil.Kinds("expression_switch_statement", "type_switch_statement", "select_statement", "for_statement"),
+	Functions: sitterutil.Kinds("func_literal"),
+	Jump: func(n *sitter.Node) bool {
+		k := n.Kind()
+		return k == "goto_statement" || (k == "break_statement" || k == "continue_statement") && n.NamedChildCount() > 0
+	},
+	Logical: func(n *sitter.Node) string { return sitterutil.Operator(n, "&&", "||") },
+	Call:    "call_expression", Parens: "parenthesized_expression",
 }
 
 // measure walks a function body accumulating decisions, nesting and statements.

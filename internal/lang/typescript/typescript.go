@@ -41,7 +41,7 @@ func New() *Adapter {
 }
 
 func (a *Adapter) ID() string           { return "typescript" }
-func (a *Adapter) Version() string      { return "ts-adapter/1+tree-sitter-typescript/0.23.2" }
+func (a *Adapter) Version() string      { return "ts-adapter/2+tree-sitter-typescript/0.23.2" }
 func (a *Adapter) Extensions() []string { return []string{".ts", ".tsx", ".mts", ".cts"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string {
@@ -247,6 +247,7 @@ func (p *fileParser) callable(fn, span *sitter.Node, name, container string, exp
 	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1}
 	if body != nil {
 		p.measure(body, 0, m)
+		m.Cognitive = sitterutil.Cognitive(body, p.src, sym.Name, cognitiveSpec)
 	}
 	m.Cyclomatic = 1 + m.Decisions
 	sym.Metrics = m
@@ -364,6 +365,22 @@ func (p *fileParser) tokens(n *sitter.Node, fb *fingerprint.Builder) {
 var nestingKinds = map[string]bool{
 	"if_statement": true, "for_statement": true, "for_in_statement": true, "while_statement": true, "do_statement": true,
 	"switch_statement": true, "catch_clause": true, "arrow_function": true, "function_expression": true, "function": true, "generator_function": true,
+}
+
+// cognitiveSpec is TypeScript for cognitive complexity. Inner functions and
+// callbacks are part of the enclosing callable and raise its nesting.
+var cognitiveSpec = &sitterutil.CognitiveSpec{
+	If: "if_statement", ElseClause: "else_clause",
+	Nesting: sitterutil.Kinds("switch_statement", "for_statement", "for_in_statement", "while_statement", "do_statement",
+		"catch_clause", "ternary_expression"),
+	Functions: sitterutil.Kinds("arrow_function", "function_expression", "function", "generator_function",
+		"function_declaration", "generator_function_declaration", "method_definition"),
+	Jump: func(n *sitter.Node) bool {
+		k := n.Kind()
+		return (k == "break_statement" || k == "continue_statement") && n.ChildByFieldName("label") != nil
+	},
+	Logical: func(n *sitter.Node) string { return sitterutil.Operator(n, "&&", "||", "??") },
+	Call:    "call_expression", Parens: "parenthesized_expression",
 }
 
 var measureSpec = &sitterutil.MeasureSpec{

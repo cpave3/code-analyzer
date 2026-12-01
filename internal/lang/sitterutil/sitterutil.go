@@ -100,21 +100,7 @@ func Measure(n *sitter.Node, depth int, m *model.Metrics, spec *MeasureSpec) {
 }
 
 // LogicalOp reports whether a binary expression's operator is one of ops.
-func LogicalOp(n *sitter.Node, ops ...string) bool {
-	if n.Kind() != "binary_expression" {
-		return false
-	}
-	op := n.ChildByFieldName("operator")
-	if op == nil {
-		return false
-	}
-	for _, o := range ops {
-		if op.Kind() == o {
-			return true
-		}
-	}
-	return false
-}
+func LogicalOp(n *sitter.Node, ops ...string) bool { return Operator(n, ops...) != "" }
 
 // Walk visits n and its descendants; returning false skips a node's children.
 func Walk(n *sitter.Node, visit func(*sitter.Node) bool) {

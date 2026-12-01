@@ -37,7 +37,7 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tscs.Language())} }
 
 func (a *Adapter) ID() string           { return "csharp" }
-func (a *Adapter) Version() string      { return "cs-adapter/1+tree-sitter-c-sharp/0.23.5" }
+func (a *Adapter) Version() string      { return "cs-adapter/2+tree-sitter-c-sharp/0.23.5" }
 func (a *Adapter) Extensions() []string { return []string{".cs"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string {
@@ -278,6 +278,7 @@ func (p *fileParser) callable(fn, span *sitter.Node, name, container string, exp
 	sym.ExactFP, sym.StructFP, sym.Tokens, sym.MinHash = fb.Exact(), fb.Struct(), fb.Tokens(), fb.MinHash()
 	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1}
 	sitterutil.Measure(body, 0, m, measureSpec)
+	m.Cognitive = sitterutil.Cognitive(body, p.src, name, cognitiveSpec)
 	m.Cyclomatic = 1 + m.Decisions
 	sym.Metrics = m
 	sym.InErrorRegion = p.errs.In(sym.StartLine, sym.EndLine)
@@ -315,6 +316,19 @@ var nestingKinds = map[string]bool{
 	"if_statement": true, "for_statement": true, "foreach_statement": true, "while_statement": true, "do_statement": true,
 	"switch_statement": true, "switch_expression": true, "catch_clause": true, "lambda_expression": true,
 	"anonymous_method_expression": true, "local_function_statement": true,
+}
+
+// cognitiveSpec is C# for cognitive complexity: a switch statement or
+// expression counts as a whole; lambdas, anonymous methods and local
+// functions raise the nesting.
+var cognitiveSpec = &sitterutil.CognitiveSpec{
+	If: "if_statement",
+	Nesting: sitterutil.Kinds("switch_statement", "switch_expression", "for_statement", "foreach_statement", "while_statement",
+		"do_statement", "catch_clause", "conditional_expression"),
+	Functions: sitterutil.Kinds("lambda_expression", "anonymous_method_expression", "local_function_statement"),
+	Jump:      func(n *sitter.Node) bool { return n.Kind() == "goto_statement" },
+	Logical:   func(n *sitter.Node) string { return sitterutil.Operator(n, "&&", "||", "??") },
+	Call:      "invocation_expression", Parens: "parenthesized_expression",
 }
 
 var measureSpec = &sitterutil.MeasureSpec{

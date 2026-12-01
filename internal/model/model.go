@@ -42,6 +42,10 @@ type Diagnostic struct {
 
 // Metrics are per-callable measurements produced by a language adapter.
 type Metrics struct {
+	// Cognitive is cognitive complexity (SonarSource): breaks in linear flow,
+	// weighted by nesting. It is what judges complexity; the others are
+	// reported measurements.
+	Cognitive  int `json:"cognitive"`
 	Cyclomatic int `json:"cyclomatic"`
 	Decisions  int `json:"decisions"`
 	MaxNesting int `json:"maxNesting"`
