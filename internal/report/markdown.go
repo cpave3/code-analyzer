@@ -331,20 +331,19 @@ func delta(r *Report, a, m, s string) string {
 	return "–"
 }
 func val(r *Report, a, m string) string {
-	if x := find(r, a, m, ""); x != nil {
-		return fmtPtr(x.Value)
-	}
-	return "–"
+	return shown(r, a, m, func(x *analyzer.Measurement) *int { return x.Value })
 }
 func before(r *Report, a, m string) string {
-	if x := find(r, a, m, ""); x != nil {
-		return fmtPtr(x.Before)
-	}
-	return "–"
+	return shown(r, a, m, func(x *analyzer.Measurement) *int { return x.Before })
 }
 func after(r *Report, a, m string) string {
+	return shown(r, a, m, func(x *analyzer.Measurement) *int { return x.After })
+}
+
+// shown formats one field of a measurement ("–" when it was not taken).
+func shown(r *Report, a, m string, field func(*analyzer.Measurement) *int) string {
 	if x := find(r, a, m, ""); x != nil {
-		return fmtPtr(x.After)
+		return fmtPtr(field(x))
 	}
 	return "–"
 }

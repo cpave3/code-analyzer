@@ -100,22 +100,6 @@ func symbol(f *rules.File, n *sitter.Node) string {
 
 var useKinds = map[string]bool{"identifier": true, "type_identifier": true, "shorthand_property_identifier": true}
 
-func countIdents(f *rules.File, n *sitter.Node, kinds map[string]bool, skip ...string) map[string]int {
-	out := map[string]int{}
-	rules.Walk(n, func(c *sitter.Node) bool {
-		for _, s := range skip {
-			if c.Kind() == s {
-				return false
-			}
-		}
-		if kinds[c.Kind()] {
-			out[f.Text(c)]++
-		}
-		return true
-	})
-	return out
-}
-
 // isModule reports whether a file is an ES module (has import or export);
 // top-level bindings of scripts are global and may be used elsewhere.
 func isModule(f *rules.File) bool {
@@ -190,7 +174,7 @@ func hasJSX(f *rules.File) bool {
 
 func unusedImport(c *rules.Context) {
 	for _, f := range c.Files {
-		uses := countIdents(f, f.Root(), useKinds, "import_statement")
+		uses := rules.CountIdents(f, f.Root(), useKinds, "import_statement")
 		jsx := -1
 		for _, st := range rules.Named(f.Root()) {
 			if st.Kind() != "import_statement" {
@@ -291,7 +275,7 @@ func unusedVariable(c *rules.Context) {
 		})
 		for _, d := range decls {
 			if scopeCounts[d.scope] == nil {
-				scopeCounts[d.scope] = countIdents(f, d.scope, useKinds)
+				scopeCounts[d.scope] = rules.CountIdents(f, d.scope, useKinds)
 				dc := map[string]int{}
 				rules.Walk(d.scope, func(n *sitter.Node) bool {
 					if n.Kind() == "variable_declarator" {
@@ -364,7 +348,7 @@ func unusedPrivateFunction(c *rules.Context) {
 		}
 		var uses map[string]int
 		if isModule(f) {
-			uses = countIdents(f, f.Root(), useKinds)
+			uses = rules.CountIdents(f, f.Root(), useKinds)
 			for _, st := range rules.Named(f.Root()) {
 				var names []*sitter.Node
 				switch st.Kind() {
@@ -393,7 +377,7 @@ func unusedPrivateFunction(c *rules.Context) {
 			if n.Kind() != "class_body" {
 				return true
 			}
-			props := countIdents(f, n, map[string]bool{"property_identifier": true, "private_property_identifier": true})
+			props := rules.CountIdents(f, n, map[string]bool{"property_identifier": true, "private_property_identifier": true})
 			for _, m := range rules.Named(n) {
 				if m.Kind() != "method_definition" {
 					continue

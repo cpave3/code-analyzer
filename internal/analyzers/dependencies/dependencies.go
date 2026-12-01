@@ -265,19 +265,18 @@ func externalCount(g *lang.Graph) int {
 }
 
 func fanOut(es map[edge][]model.Location, u string) int {
-	n := 0
-	for e := range es {
-		if e.from == u {
-			n++
-		}
-	}
-	return n
+	return edgesAt(es, func(e edge) string { return e.from }, u)
 }
 
 func fanIn(es map[edge][]model.Location, u string) int {
+	return edgesAt(es, func(e edge) string { return e.to }, u)
+}
+
+// edgesAt counts the edges whose end is the unit u.
+func edgesAt(es map[edge][]model.Location, end func(edge) string, u string) int {
 	n := 0
 	for e := range es {
-		if e.to == u {
+		if end(e) == u {
 			n++
 		}
 	}

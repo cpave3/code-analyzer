@@ -117,7 +117,7 @@ func fileExports(f *rules.File) []exportFact {
 		if root == nil {
 			return out
 		}
-		uses := countIdents(f, root, useKinds)
+		uses := rules.CountIdents(f, root, useKinds)
 		for _, st := range rules.Named(root) {
 			if st.Kind() != "export_statement" {
 				continue

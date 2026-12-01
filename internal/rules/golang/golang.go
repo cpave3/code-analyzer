@@ -90,24 +90,6 @@ func funcName(f *rules.File, n *sitter.Node) string {
 	return name
 }
 
-// idents counts identifier-like leaves by text, skipping subtrees of the
-// given kinds.
-func idents(f *rules.File, n *sitter.Node, kinds map[string]bool, skip ...string) map[string]int {
-	out := map[string]int{}
-	rules.Walk(n, func(c *sitter.Node) bool {
-		for _, s := range skip {
-			if c.Kind() == s {
-				return false
-			}
-		}
-		if kinds[c.Kind()] {
-			out[f.Text(c)]++
-		}
-		return true
-	})
-	return out
-}
-
 var valueIdents = map[string]bool{"identifier": true}
 
 func isExported(name string) bool {
@@ -160,7 +142,7 @@ func stdlib(p string) bool { return !strings.Contains(strings.Split(p, "/")[0], 
 
 func unusedImport(c *rules.Context) {
 	for _, f := range c.Files {
-		used := idents(f, f.Root(), map[string]bool{"identifier": true, "package_identifier": true}, "import_declaration")
+		used := rules.CountIdents(f, f.Root(), map[string]bool{"identifier": true, "package_identifier": true}, "import_declaration")
 		rules.Walk(f.Root(), func(n *sitter.Node) bool {
 			if n.Kind() != "import_spec" {
 				return true
@@ -239,7 +221,7 @@ func unusedVariable(c *rules.Context) {
 			if len(order) == 0 {
 				continue
 			}
-			total := idents(f, body, valueIdents)
+			total := rules.CountIdents(f, body, valueIdents)
 			for _, name := range order {
 				if total[name]-declCount[name] > 0 {
 					continue
@@ -295,12 +277,12 @@ func unreachable(c *rules.Context) {
 // Per-file facts, cached by content (see rules.File.Memo).
 
 func fileIdents(f *rules.File) map[string]int {
-	return f.Memo("go:idents", func() any { return idents(f, f.Root(), valueIdents) }).(map[string]int)
+	return f.Memo("go:idents", func() any { return rules.CountIdents(f, f.Root(), valueIdents) }).(map[string]int)
 }
 
 func fileNames(f *rules.File) map[string]int {
 	return f.Memo("go:names", func() any {
-		return idents(f, f.Root(), map[string]bool{"identifier": true, "field_identifier": true})
+		return rules.CountIdents(f, f.Root(), map[string]bool{"identifier": true, "field_identifier": true})
 	}).(map[string]int)
 }
 

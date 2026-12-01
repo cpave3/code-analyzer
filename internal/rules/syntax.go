@@ -2,22 +2,34 @@ package rules
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 )
 
 // Helpers shared by language implementations.
 
 // Walk visits n and its descendants in source order. Returning false from
 // visit skips the node's children.
-func Walk(n *sitter.Node, visit func(*sitter.Node) bool) {
-	if n == nil || !visit(n) {
-		return
-	}
-	for i := uint(0); i < n.ChildCount(); i++ {
-		Walk(n.Child(i), visit)
-	}
+var Walk = sitterutil.Walk
+
+// CountIdents counts the leaves of the given kinds under n by their text,
+// skipping subtrees of the skip kinds.
+func CountIdents(f *File, n *sitter.Node, kinds map[string]bool, skip ...string) map[string]int {
+	out := map[string]int{}
+	Walk(n, func(c *sitter.Node) bool {
+		if slices.Contains(skip, c.Kind()) {
+			return false
+		}
+		if kinds[c.Kind()] {
+			out[f.Text(c)]++
+		}
+		return true
+	})
+	return out
 }
 
 // Line is a node's 1-based start line.

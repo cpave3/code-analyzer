@@ -158,17 +158,14 @@ func (r *Repo) IsAncestor(a, b string) bool {
 }
 
 // Subject returns the one-line subject of a commit (untrusted data).
-func (r *Repo) Subject(commit string) string {
-	out, err := r.run("log", "-1", "--format=%s", commit)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
+func (r *Repo) Subject(commit string) string { return r.logField(commit, "%s") }
 
 // CommitTime returns the committer time of a commit in ISO-8601 strict form.
-func (r *Repo) CommitTime(commit string) string {
-	out, err := r.run("log", "-1", "--format=%cI", commit)
+func (r *Repo) CommitTime(commit string) string { return r.logField(commit, "%cI") }
+
+// logField is one field of a commit, by its git log format ("" on error).
+func (r *Repo) logField(commit, format string) string {
+	out, err := r.run("log", "-1", "--format="+format, commit)
 	if err != nil {
 		return ""
 	}
