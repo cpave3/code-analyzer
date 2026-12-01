@@ -77,6 +77,9 @@ func TestLevelsAreChecked(t *testing.T) {
 		`{"rules": {"dead-code/unused-import": 2}}`:                                   `cannot unmarshal number`,
 		`{"rules": {"lost-errors": "gate"}, "defects": {"disable": ["lost-errors"]}}`: "lost-errors is off in defects.disable but gate in rules",
 		`{"configVersion": 1} {"configVersion": 1}`:                                   "more than one JSON value",
+		`{"rules": {"lost-errors/empty-handler": "gate"}}}`:                           "content after it",
+		`{"configVersion": 1}]`:                                                       "content after it",
+		`{"configVersion": 1} x`:                                                      "content after it",
 		`{"configVersion": 1, "rules": {"x": "off"},}`:                                "invalid character",
 	} {
 		_, err := Build(layer(repo, body))

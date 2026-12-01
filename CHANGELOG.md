@@ -33,6 +33,8 @@ All versions are local proof-of-concept builds; there is no remote or release.
   - Fix: a level set to the rule's own default now applies too: an
     explicit `"lost-errors/empty-handler": "gate"` keeps a finding the
     implementation lowers to advisory (a comment-only handler) a gate.
+  - Fix: a stray closing brace or bracket after the JSON value
+    (`{"rules": {...}}}`) is now refused like any other trailing content.
 
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never

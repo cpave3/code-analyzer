@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"regexp"
@@ -229,8 +230,10 @@ func decode(data []byte, c *Config) error {
 		}
 		return err
 	}
-	if dec.More() {
-		return fmt.Errorf("more than one JSON value")
+	// More is false on a stray "}" or "]", so read on: only the end may follow.
+	var rest json.RawMessage
+	if err := dec.Decode(&rest); err != io.EOF {
+		return fmt.Errorf("more than one JSON value, or content after it")
 	}
 	if c.ConfigVersion != Version {
 		return fmt.Errorf("configVersion %d unsupported (want %d)", c.ConfigVersion, Version)
