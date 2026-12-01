@@ -450,6 +450,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 		r.Scope.Paths = []string{}
 	}
 	r.Size = size(cs)
+	r.Size.addContext(cs, target)
 	r.Ledger = ledger(before.Codebase, after.Codebase)
 	r.Changed = changed(base, target, cs)
 	r.Gates = gates(r.Ledger, r.Changed)

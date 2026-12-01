@@ -390,7 +390,10 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	}
 	if ck := r.check; ck != nil {
 		l := ck.Ledger.Debt
-		fmt.Fprintf(w, "| Change size | %d changed supported source lines in %d files |\n", ck.Size.ChangedSupportedLines, ck.Size.ChangedSupportedFiles)
+		fmt.Fprintf(w, "| Change size | %d changed supported source lines in %d files%s |\n", ck.Size.ChangedSupportedLines, ck.Size.ChangedSupportedFiles, ck.Size.ContextText())
+		if t := ck.Size.SyntaxErrorText(); t != "" {
+			fmt.Fprintf(w, "| Not reliably measured | %s |\n", t)
+		}
 		fmt.Fprintf(w, "| Debt Δ (codebase) | %+.2f: %s |\n", l.Total, l.PartsText(true))
 		fmt.Fprintf(w, "| Debt in scope | %.2f → %.2f |\n", ck.ScopeDebtBefore, ck.ScopeDebtAfter)
 		writeJudgementRows(w, ck)

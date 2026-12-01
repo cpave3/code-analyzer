@@ -120,7 +120,11 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 		}
 		fmt.Fprintf(w, "; not measured: %s", strings.Join(sortStrings(un), ", "))
 	}
+	fmt.Fprint(w, r.Size.ContextText())
 	fmt.Fprintln(w)
+	if t := r.Size.SyntaxErrorText(); t != "" {
+		fmt.Fprintf(w, "- **Not reliably measured:** %s\n", t)
+	}
 	l, c := r.Ledger, r.Changed
 	fmt.Fprintf(w, "- **Debt in scope:** %.2f → %.2f (%+.2f)\n", r.ScopeDebtBefore, r.ScopeDebtAfter, r.ScopeDebtAfter-r.ScopeDebtBefore)
 	if r.Relocated != nil {

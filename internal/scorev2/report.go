@@ -1,8 +1,10 @@
 package scorev2
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/config"
@@ -113,6 +115,43 @@ type ChangeSize struct {
 	ChangedSupportedFiles   int            `json:"changedSupportedSourceFiles"`
 	ChangedSupportedLines   int            `json:"changedSupportedSourceLines"` // added + deleted
 	UnsupportedChangedFiles map[string]int `json:"unsupportedChangedSourceFilesByLanguage"`
+	// Set by check only: changed test files and their lines (context, not
+	// evidence of correctness), and changed source or test files that have
+	// syntax errors, whose metrics come from error recovery.
+	ChangedTestFiles int      `json:"changedTestFiles,omitempty"`
+	ChangedTestLines int      `json:"changedTestLines,omitempty"`
+	SyntaxErrorFiles []string `json:"syntaxErrorFiles,omitempty"`
+}
+
+// addContext sets what a check states besides the size: test churn, and the
+// changed files whose syntax errors make their metrics unreliable.
+func (s *ChangeSize) addContext(cs *change.Set, target *index.Snapshot) {
+	for _, f := range cs.Files {
+		if f.Class == model.ClassTest {
+			s.ChangedTestFiles++
+			s.ChangedTestLines += f.Added + f.Deleted
+		}
+		if t := target.Files[f.Path]; t != nil && t.Parsed != nil && len(t.Parsed.ParseErrors) > 0 && (f.Class == model.ClassSource || f.Class == model.ClassTest) {
+			s.SyntaxErrorFiles = append(s.SyntaxErrorFiles, f.Path)
+		}
+	}
+	sort.Strings(s.SyntaxErrorFiles)
+}
+
+// ContextText is the test churn, for the line that states the change.
+func (s ChangeSize) ContextText() string {
+	if s.ChangedTestFiles == 0 {
+		return ""
+	}
+	return fmt.Sprintf("; tests: %d file(s), %d changed lines (context, not evidence of correctness)", s.ChangedTestFiles, s.ChangedTestLines)
+}
+
+// SyntaxErrorText names the changed files with syntax errors, or "".
+func (s ChangeSize) SyntaxErrorText() string {
+	if len(s.SyntaxErrorFiles) == 0 {
+		return ""
+	}
+	return strings.Join(s.SyntaxErrorFiles, ", ") + ": syntax errors; their metrics come from error recovery and may be wrong"
 }
 
 // Step is one first-parent step's ledger.

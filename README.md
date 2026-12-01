@@ -309,6 +309,9 @@ target, steps, acceptance criteria and caution.
 - **explain:** factors add up exactly to the scope's debt. A concentration
   line shows how many factors carry 50% and 80% of it.
 - **check:** lists the factors a change *introduced* or *worsened* in scope.
+  It also states, as context, the test files the change touched (never
+  evidence of correctness), and names changed files with syntax errors,
+  whose metrics come from error recovery and may be wrong.
   For a worsened factor the target is relative to its pre-change value. It
   also lists what the change improved, the cognitive complexity of the
   changed callables, and the advisory gates. `--top` cuts factors, never
