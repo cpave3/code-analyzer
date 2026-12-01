@@ -20,17 +20,7 @@ func suppressionDirective(c *rules.Context) {
 		if !bytes.Contains(f.Source(), []byte("pragma")) {
 			continue
 		}
-		var pragmas [][]string
-		var nodes []*sitter.Node
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "preproc_pragma" {
-				return true
-			}
-			if m := pragmaRe.FindStringSubmatch(f.Text(n)); m != nil {
-				pragmas, nodes = append(pragmas, m), append(nodes, n)
-			}
-			return false
-		})
+		pragmas, nodes := warningPragmas(f)
 		for i, m := range pragmas {
 			if m[1] != "disable" {
 				continue
@@ -43,6 +33,21 @@ func suppressionDirective(c *rules.Context) {
 				Scope: rules.RegionScope(f, nodes[i], restored), Rules: codes, Reason: strings.TrimSpace(m[3])})
 		}
 	}
+}
+
+// warningPragmas are a file's #pragma warning directives, read by pragmaRe,
+// with their nodes.
+func warningPragmas(f *rules.File) (pragmas [][]string, nodes []*sitter.Node) {
+	rules.Walk(f.Root(), func(n *sitter.Node) bool {
+		if n.Kind() != "preproc_pragma" {
+			return true
+		}
+		if m := pragmaRe.FindStringSubmatch(f.Text(n)); m != nil {
+			pragmas, nodes = append(pragmas, m), append(nodes, n)
+		}
+		return false
+	})
+	return pragmas, nodes
 }
 
 func warningCodes(s string) []string {

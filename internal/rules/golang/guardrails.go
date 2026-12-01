@@ -182,42 +182,50 @@ func (y yamlLines) child(parent, parentIndent int, key string) (int, int) {
 // list reads the sequence under the key on line at: one-line flow, or block
 // items (indented, or at the key's own indentation).
 func (y yamlLines) list(at, keyIndent int) ([]disabledLinter, bool) {
-	var out []disabledLinter
-	add := func(item string, line int) bool {
-		item = strings.Trim(strings.TrimSpace(item), `"'`)
-		if strings.ContainsAny(item, "&*!{}[]:") {
-			return false
-		}
-		if item != "" {
-			out = append(out, disabledLinter{item, line})
-		}
-		return true
+	v := y.value(at)
+	if v == "" {
+		return y.block(at, keyIndent)
 	}
-	if v := y.value(at); v != "" {
-		if !strings.HasPrefix(v, "[") || !strings.HasSuffix(v, "]") {
-			return nil, false // a scalar, an alias or a flow list over several lines
-		}
-		for _, item := range strings.Split(v[1:len(v)-1], ",") {
-			if !add(item, at+1) {
-				return nil, false
-			}
-		}
-		return out, true
+	if !strings.HasPrefix(v, "[") || !strings.HasSuffix(v, "]") {
+		return nil, false // a scalar, an alias or a flow list over several lines
 	}
-	for i := at + 1; i < len(y); i++ {
-		t, ind := y.text(i)
-		if ind < 0 {
-			continue
-		}
-		item, isItem := strings.CutPrefix(t, "- ")
-		if !isItem || ind < keyIndent {
-			break
-		}
-		if !add(item, i+1) {
+	var out linterList
+	for _, item := range strings.Split(v[1:len(v)-1], ",") {
+		if !out.add(item, at+1) {
 			return nil, false
 		}
 	}
 	return out, true
+}
+
+// block reads the block sequence after line at.
+func (y yamlLines) block(at, keyIndent int) ([]disabledLinter, bool) {
+	var out linterList
+	for i := at + 1; i < len(y); i++ {
+		t, ind := y.text(i)
+		item, isItem := strings.CutPrefix(t, "- ")
+		if ind >= 0 && (!isItem || ind < keyIndent) {
+			break
+		}
+		if ind >= 0 && !out.add(item, i+1) {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+type linterList []disabledLinter
+
+// add adds a list item; false when it is not a plain linter name.
+func (l *linterList) add(item string, line int) bool {
+	item = strings.Trim(strings.TrimSpace(item), `"'`)
+	if strings.ContainsAny(item, "&*!{}[]:") {
+		return false
+	}
+	if item != "" {
+		*l = append(*l, disabledLinter{item, line})
+	}
+	return true
 }
 
 // stripYAMLComment drops a # comment that is not inside quotes.

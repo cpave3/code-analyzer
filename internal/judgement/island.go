@@ -364,11 +364,12 @@ func (is *islands) entryPoint(s *model.Symbol) bool {
 	if is.language(s.File) == goGrammar.id {
 		return s.Name == "main" || s.Name == "init" || s.Exported && !underInternal(s.File)
 	}
-	base := path.Base(s.File)
-	if configFile.MatchString(base) {
-		return true
-	}
-	return s.Exported && (is.entries()[s.File] || routeFile.MatchString(base) || strings.HasPrefix(s.File, "pages/") || strings.Contains(s.File, "/pages/"))
+	return configFile.MatchString(path.Base(s.File)) || s.Exported && (is.entries()[s.File] || conventional(s.File))
+}
+
+// conventional: a framework loads the file by its path (route files, pages/).
+func conventional(p string) bool {
+	return routeFile.MatchString(path.Base(p)) || strings.HasPrefix(p, "pages/") || strings.Contains(p, "/pages/")
 }
 
 func underInternal(p string) bool {
@@ -389,18 +390,24 @@ func (is *islands) entries() map[string]bool {
 			continue
 		}
 		var pj map[string]any
-		if data, err := snap.Content(p); err != nil || json.Unmarshal(data, &pj) != nil {
-			continue
-		}
-		for _, field := range []string{"main", "module", "types", "typings", "bin", "exports"} {
-			for _, v := range stringsIn(pj[field]) {
-				for _, src := range sourcesOf(path.Join(path.Dir(p), v)) {
-					is.entry[src] = true
-				}
+		if data, err := snap.Content(p); err == nil && json.Unmarshal(data, &pj) == nil {
+			for _, src := range packageEntries(path.Dir(p), pj) {
+				is.entry[src] = true
 			}
 		}
 	}
 	return is.entry
+}
+
+// packageEntries are the source files a package.json in dir names.
+func packageEntries(dir string, pj map[string]any) []string {
+	var out []string
+	for _, field := range []string{"main", "module", "types", "typings", "bin", "exports"} {
+		for _, v := range stringsIn(pj[field]) {
+			out = append(out, sourcesOf(path.Join(dir, v))...)
+		}
+	}
+	return out
 }
 
 // stringsIn collects the strings in a JSON value.
