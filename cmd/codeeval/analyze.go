@@ -56,16 +56,8 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	if !defectsFailOn(defFail, change, "--defects-fail-on", stderr) {
 		return 2
 	}
-	if *checks != "all" && *checks != "quick" && *checks != "broad" {
-		fmt.Fprintln(stderr, "--checks must be all, quick or broad")
-		return 2
-	}
-	if *checks != "all" && !change {
-		fmt.Fprintln(stderr, "--checks quick|broad applies to change mode only")
-		return 2
-	}
-	if *session != "" && (!change || *checks == "broad") {
-		fmt.Fprintln(stderr, "--tally applies to change mode with --checks all or quick")
+	if msg := analyzeChecksArgs(*checks, *session, change); msg != "" {
+		fmt.Fprintln(stderr, msg)
 		return 2
 	}
 	if *checks == "broad" {
@@ -91,9 +83,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if a.raised != nil {
-		recordRun(c.repo, *a.raised, stderr)
-	}
+	recordRun(c.repo, a.raised, stderr)
 	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), c.scopeList()
 	var md bytes.Buffer
 	out.CapActions(*actions)
@@ -105,6 +95,19 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		return 3
 	}
 	return 0
+}
+
+// analyzeChecksArgs checks --checks and --tally against the mode.
+func analyzeChecksArgs(checks, session string, change bool) string {
+	switch {
+	case checks != "all" && checks != "quick" && checks != "broad":
+		return "--checks must be all, quick or broad"
+	case checks != "all" && !change:
+		return "--checks quick|broad applies to change mode only"
+	case session != "" && (!change || checks == "broad"):
+		return "--tally applies to change mode with --checks all or quick"
+	}
+	return ""
 }
 
 func analyzeDebtArgs(debtFail string, budget float64, change bool) string {
@@ -220,12 +223,16 @@ func (a analysis) change(base, target string, worktree bool, debtFail string) (*
 	return out, nil
 }
 
-// recordRun appends a run to the repository's tally. A failure to record is
-// reported and does not change the outcome of the check.
-func recordRun(repo string, r tally.Run, stderr io.Writer) {
+// recordRun appends a run (with --tally; nil without) to the repository's
+// tally. A failure to record is reported and does not change the outcome of
+// the check.
+func recordRun(repo string, r *tally.Run, stderr io.Writer) {
+	if r == nil {
+		return
+	}
 	dir, err := tally.Dir(repo)
 	if err == nil {
-		err = tally.AppendRun(dir, r)
+		err = tally.AppendRun(dir, *r)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "codeeval: --tally: not recorded:", err)

@@ -17,13 +17,12 @@ type Outcome struct {
 }
 
 // Outcomes works out, for each session, what became of each item its runs
-// raised, from the run after the last that raised it:
-//   - kept: the session's last run still raises it, or it went away as the
-//     base moved on (a hook moves its base at a stop that passes, so the
-//     item was in a commit a check passed with);
-//   - suppressed: a later run lists it among suppressed findings or
-//     accepted judgement items;
-//   - fixed: it went away while the base stayed where it was.
+// raised, from the run after the last that raised it. An item is kept when
+// the session's last run still raises it, or when it went away as the base
+// moved on (a hook moves its base at a stop that passes, so the item was in
+// a commit a check passed with); suppressed when a later run lists it among
+// suppressed findings or accepted judgement items; fixed when it went away
+// while the base stayed where it was.
 //
 // Sessions are in the order they first appear, items in the order they
 // were first raised.

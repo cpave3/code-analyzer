@@ -209,6 +209,9 @@ func Build(layers ...Layer) (*Config, error) {
 		if err := decode(l.Data, alone); err != nil {
 			return nil, fmt.Errorf("%s: %w", l.Origin, err)
 		}
+		if err := nullLevels(l.Data); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Origin, err)
+		}
 		if err := decode(l.Data, c); err != nil {
 			return nil, fmt.Errorf("%s: %w", l.Origin, err)
 		}
@@ -234,9 +237,6 @@ func decode(data []byte, c *Config) error {
 	var rest json.RawMessage
 	if err := dec.Decode(&rest); err != io.EOF {
 		return fmt.Errorf("more than one JSON value, or content after it")
-	}
-	if err := nullLevels(data); err != nil {
-		return err
 	}
 	if c.ConfigVersion != Version {
 		return fmt.Errorf("configVersion %d unsupported (want %d)", c.ConfigVersion, Version)

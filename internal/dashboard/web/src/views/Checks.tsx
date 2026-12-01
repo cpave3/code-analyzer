@@ -4,11 +4,9 @@ import { Fragment, useMemo, useState } from "react";
 import type { CheckRow, Suggestion, Tally } from "../core/api";
 import { EmptyState, ErrorBanner, Skeleton } from "../components/states";
 import { useChecks } from "../core/data";
-import { useTheme, type Tokens } from "../core/theme";
+import { useTheme } from "../core/theme";
 import { filterRows, OUTCOMES, shares, suggestionsByCheck, thresholdText, type Outcome } from "../lib/checks";
 import { fmt } from "../lib/format";
-
-const colour = (t: Tokens): Record<Outcome, string> => ({ fixed: t.good, kept: t.components.parameters, suppressed: t.dim });
 
 export default function Checks() {
   const q = useChecks();
@@ -44,7 +42,7 @@ function TallyTable({ tally }: { tally: Tally }) {
   const [open, setOpen] = useState<string | null>(null);
   const rows = useMemo(() => filterRows(tally.checks, query), [tally, query]);
   const suggested = useMemo(() => suggestionsByCheck(tally), [tally]);
-  const c = colour(tokens);
+  const c: Record<Outcome, string> = { fixed: tokens.good, kept: tokens.components.parameters, suppressed: tokens.dim };
   return (
     <section className="card" aria-labelledby="tally">
       <div className="head">

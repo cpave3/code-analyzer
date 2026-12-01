@@ -158,50 +158,67 @@ func (c *Config) relaxedThresholds() []Relaxation {
 // path, or with value, of that string in the list at path. It is 1 when
 // the document has no such setting or is not valid JSON.
 func Line(data []byte, path []string, value string) int {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if off, ok := find(dec, nil, path, value); ok {
+	w := setting{path, value}
+	if off, ok := w.inValue(json.NewDecoder(bytes.NewReader(data)), nil); ok {
 		return bytes.Count(data[:off], []byte("\n")) + 1
 	}
 	return 1
 }
 
-// find reads one JSON value at path cur and returns the offset just past
-// the wanted key or list string, if it is in that value.
-func find(dec *json.Decoder, cur, path []string, value string) (int64, bool) {
-	tok, err := dec.Token()
-	if err != nil {
-		return 0, false
-	}
-	switch tok {
+// setting is what Line looks for: the key at path, or value in the list
+// at path.
+type setting struct {
+	path  []string
+	value string
+}
+
+// inValue reads one JSON value at path cur and returns the offset just
+// past the setting, if the value holds it.
+func (w setting) inValue(dec *json.Decoder, cur []string) (int64, bool) {
+	switch tok, _ := dec.Token(); tok {
 	case json.Delim('{'):
-		for dec.More() {
-			key, err := dec.Token()
-			if err != nil {
-				return 0, false
-			}
-			at := append(slices.Clip(cur), fmt.Sprint(key))
-			if value == "" && slices.Equal(at, path) {
-				return dec.InputOffset(), true
-			}
-			if off, ok := find(dec, at, path, value); ok {
-				return off, true
-			}
-		}
+		return w.inObject(dec, cur)
 	case json.Delim('['):
-		for dec.More() {
-			if value != "" && slices.Equal(cur, path) {
-				if v, err := dec.Token(); err != nil || v == value {
-					return dec.InputOffset(), err == nil
-				}
-				continue
-			}
-			if off, ok := find(dec, cur, path, value); ok {
+		return w.inList(dec, cur)
+	}
+	return 0, false
+}
+
+func (w setting) inObject(dec *json.Decoder, cur []string) (int64, bool) {
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return 0, false
+		}
+		at := append(slices.Clip(cur), fmt.Sprint(key))
+		if w.value == "" && slices.Equal(at, w.path) {
+			return dec.InputOffset(), true
+		}
+		if off, ok := w.inValue(dec, at); ok {
+			return off, true
+		}
+	}
+	dec.Token() // }
+	return 0, false
+}
+
+func (w setting) inList(dec *json.Decoder, cur []string) (int64, bool) {
+	listed := w.value != "" && slices.Equal(cur, w.path)
+	for dec.More() {
+		if !listed {
+			if off, ok := w.inValue(dec, cur); ok {
 				return off, true
 			}
+			continue
 		}
-	default:
-		return 0, false
+		v, err := dec.Token()
+		if err != nil {
+			return 0, false
+		}
+		if v == w.value {
+			return dec.InputOffset(), true
+		}
 	}
-	dec.Token() // the closing delimiter
+	dec.Token() // ]
 	return 0, false
 }
