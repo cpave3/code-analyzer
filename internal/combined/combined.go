@@ -372,11 +372,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	if r.FailureFingerprint != "" {
 		fmt.Fprintf(w, "Failure fingerprint: `%s`\n\n", r.FailureFingerprint)
 	}
-	var blocks []scorev2.Block
-	if r.check != nil {
-		blocks = r.check.Blocking
-	}
-	scorev2.WriteActions(w, blocks, r.Actions, "##", r.actionCap)
+	scorev2.WriteActions(w, r.check.Blocks(), r.Actions, "##", r.actionCap)
 	fmt.Fprintf(w, "## Summary\n\n| Measure | Value |\n|---|---|\n")
 	if ex := r.explain; ex != nil {
 		t := ex.Totals

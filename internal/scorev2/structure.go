@@ -2,6 +2,7 @@ package scorev2
 
 import (
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -105,6 +106,21 @@ func blockName(b Block) string {
 		return b.Location.Symbol
 	}
 	return b.Location.File
+}
+
+// Blocks are the blocking items of a report, nil for none (or no report).
+func (r *CheckReport) Blocks() []Block {
+	if r == nil {
+		return nil
+	}
+	return r.Blocking
+}
+
+// writeBlocking writes the check's Blocking line, when anything blocks.
+func writeBlocking(w io.Writer, bs []Block) {
+	if len(bs) > 0 {
+		fmt.Fprintf(w, "- **Blocking:** %s\n", (&CheckReport{Blocking: bs}).BlockingSummary())
+	}
 }
 
 // BlockingText is what the blocking items are, written for "Do this first".

@@ -110,9 +110,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	}
 	fmt.Fprintf(w, "# codeeval check: %s (`%s` → `%s`, %s)\n\n", status, short(r.Base.Commit), short(r.Target.Commit), scope)
 	fmt.Fprintf(w, "- **Fail on:** `%s`%s · scoring `%s` (experimental, uncalibrated)\n", r.FailOn, budgetNote(r), r.Scoring)
-	if len(r.Blocking) > 0 {
-		fmt.Fprintf(w, "- **Blocking:** %s\n", r.BlockingSummary())
-	}
+	writeBlocking(w, r.Blocking)
 	writeConfig(w, r.Header)
 	fmt.Fprintf(w, "- **Change:** %d measured source file(s), %d changed lines", r.Size.ChangedSupportedFiles, r.Size.ChangedSupportedLines)
 	if len(r.Size.UnsupportedChangedFiles) > 0 {

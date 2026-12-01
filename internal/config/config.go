@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -161,6 +162,13 @@ type Complexity struct {
 	SignificantDegradeAt int `json:"significantDegradeAt"`
 }
 
+func (c Complexity) validate() error {
+	if c.BlockNewAbove < 0 {
+		return fmt.Errorf("complexity.blockNewAbove must not be negative")
+	}
+	return nil
+}
+
 // NewAbove is the cognitive complexity above which fail-on structure fails
 // a new callable: BlockNewAbove, else twice the hotspot threshold.
 func (c Complexity) NewAbove() int {
@@ -269,13 +277,7 @@ func decode(data []byte, c *Config) error {
 			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
 	}
-	if c.Complexity.BlockNewAbove < 0 {
-		return fmt.Errorf("complexity.blockNewAbove must not be negative")
-	}
-	if err := c.Judgement.validate(); err != nil {
-		return err
-	}
-	if err := c.ConfigKeys.validate(); err != nil {
+	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate()); err != nil {
 		return err
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {
