@@ -45,10 +45,11 @@ var questions = map[string]string{
 	config.JudgeUnusedParam: "The body never reads this parameter: drop it?",
 	config.JudgeSingleImpl:  "Only one type implements this: is the abstraction needed yet?",
 	config.JudgeFlatSplit:   chunking,
+	config.JudgeChurn:       "Is this part of the change? If not, leave it to a change of its own, so this one reads as what it does.",
 }
 
 var order = []string{config.JudgeMovedCode, config.JudgeFlatSplit, config.JudgeLiteralLoop, config.JudgeTuple, config.JudgeThinWrapper, config.JudgeDivergent, config.JudgeIsland,
-	config.JudgeUnusedParam, config.JudgeConstArg, config.JudgeUnusedOpt, config.JudgeSingleImpl}
+	config.JudgeUnusedParam, config.JudgeConstArg, config.JudgeUnusedOpt, config.JudgeSingleImpl, config.JudgeChurn}
 
 // Signal is one detector's observation about an item.
 type Signal struct {
@@ -195,6 +196,7 @@ var detectors = map[string]func(*run, config.Judgement) []found{
 	config.JudgeUnusedParam: unusedParameters,
 	config.JudgeSingleImpl:  singleImplementations,
 	config.JudgeFlatSplit:   flatSplits,
+	config.JudgeChurn:       unrelatedChurn,
 }
 
 func (s *Section) add(r *run, detector string, f found, accept []config.AcceptedPattern) {

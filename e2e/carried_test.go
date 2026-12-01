@@ -70,3 +70,36 @@ func TestCheckListsAPIAndDependencyChanges(t *testing.T) {
 		t.Errorf("out of scope: %+v %+v", ck.API, ck.Dependencies)
 	}
 }
+
+// scoring/v1's unrelated-churn signal, now a question: reformatted (or
+// renamed, moved) code in units not within two dependency hops of the
+// change's main units. The scope fixture fixes billing and reformats
+// report and notify; its good variant fixes billing alone.
+func TestUnrelatedChurnIsAsked(t *testing.T) {
+	c, _ := judged(t, "scope", "bad")
+	wantSignals(t, "scope bad", signals(c, "unrelated-churn"), "Header unrelated-churn", "Subject unrelated-churn")
+	c, _ = judged(t, "scope", "good")
+	wantSignals(t, "scope good", signals(c, "unrelated-churn"))
+
+	// Near misses: a reformatted package one import away from the change,
+	// and an unrelated package that also changed behaviour.
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	pkg := func(name, body string) string { return "package " + name + "\n" + body }
+	fn := func(name, ret string) string {
+		return "\n// " + name + " is a value.\nfunc " + name + "() int {\n\treturn " + ret + "\n}\n"
+	}
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"a/a.go": "package a\n\nimport \"example.com/m/b\"\n" + fn("A", "b.B()"),
+		"b/b.go": pkg("b", fn("B", "1")), "c/c.go": pkg("c", fn("C", "2"))})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"a/a.go": "package a\n\nimport \"example.com/m/b\"\n" + fn("A", "b.B() + 1"),
+		"b/b.go": pkg("b", "\n// B is a value.\nfunc B() int {\n\n\treturn 1\n}\n"), "c/c.go": pkg("c", fn("C", "3"))})
+	got, _ := judgedIn(t, dir)
+	wantSignals(t, "near misses", signals(got, "unrelated-churn"))
+	// The control: c only reformatted, far from a, is asked about.
+	gofile(t, dir, map[string]string{"c/c.go": pkg("c", "\n// C is a value.\nfunc C() int {\n\n\treturn 2\n}\n")})
+	got, _ = judgedIn(t, dir)
+	wantSignals(t, "c reformatted", signals(got, "unrelated-churn"), "C unrelated-churn")
+}
