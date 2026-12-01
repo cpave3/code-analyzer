@@ -4,6 +4,15 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Invariants of `structure`** (`e2e/invariants_test.go`, five new
+  variants of the invariants fixture): de-nesting a hotspot passes and is
+  asked about by nothing; a well-formed flat split passes as one flat-split
+  question; a flat split through an 8-parameter helper passes with the
+  wide-interface cue and parameter debt as guidance; growing a hotspot
+  fails (a); a new callable at cognitive 31 fails (b), at 20 passes with
+  guidance; a new structural clone fails (c); rename, move, formatting and
+  padding pass and raise nothing. The debt-model invariants are unchanged.
+
 - **The bar, up front.** The Claude Code hook's `SessionStart` text, the
   skill and the hook docs state it before code is written: keep functions
   flat; when one grows, pull out a nested step with a narrow interface (it
