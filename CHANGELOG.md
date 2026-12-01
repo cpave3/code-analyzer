@@ -35,6 +35,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
     implementation lowers to advisory (a comment-only handler) a gate.
   - Fix: a stray closing brace or bracket after the JSON value
     (`{"rules": {...}}}`) is now refused like any other trailing content.
+  - Fix: the configuration hash covers the levels files laid over each
+    other give: a rule one file disables and another gates by name no
+    longer hashes the same as the reverse. A single file, and any layers
+    whose levels the merged fields already say, hash as before.
 
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never

@@ -126,6 +126,30 @@ func settingsOf(f *Config, layer int) ([]entry, error) {
 	return out, nil
 }
 
+// layeredLevels is the level each name the configuration addresses gets
+// (see Setting), when that differs from what the merged fields would give
+// read as one file; nil when they agree.
+func (c *Config) layeredLevels() map[string]Level {
+	got := winners(c.entries)
+	merged, err := settingsOf(c, 0)
+	if err == nil && maps.Equal(got, winners(merged)) {
+		return nil
+	}
+	return got
+}
+
+// winners maps each name to the level its highest setting gives it.
+func winners(entries []entry) map[string]Level {
+	out := map[string]Level{}
+	layer := map[string]int{}
+	for _, e := range entries {
+		if l, ok := layer[e.name]; !ok || e.layer > l {
+			out[e.name], layer[e.name] = e.level, e.layer
+		}
+	}
+	return out
+}
+
 func levelList(ls []Level) string {
 	var s []string
 	for _, l := range ls {

@@ -266,9 +266,21 @@ func ruleGlobs(c *Config) []string {
 	return out
 }
 
-// Hash returns a stable hash of the effective configuration.
+// Hash returns a stable hash of the effective configuration. When files
+// laid over each other give checks levels that the merged fields alone do
+// not say (a name one file disables and another sets), the levels are
+// hashed too, so two configurations that judge differently never share a
+// hash; every other configuration, the defaults and any single file among
+// them, hashes as it always has.
 func (c *Config) Hash() string {
-	data, _ := json.Marshal(c)
+	var v any = c
+	if lv := c.layeredLevels(); lv != nil {
+		v = struct {
+			*Config
+			Levels map[string]Level `json:"levels"`
+		}{c, lv}
+	}
+	data, _ := json.Marshal(v)
 	h := sha256.Sum256(data)
 	return hex.EncodeToString(h[:8])
 }

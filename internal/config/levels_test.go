@@ -153,3 +153,31 @@ func TestFileLaidOverTheRepositoryConfig(t *testing.T) {
 		t.Errorf("resolved: %+v", r)
 	}
 }
+
+// Two configurations that give a check different levels never share a
+// hash, even when their merged fields are the same: A disables a rule in
+// the repository's file and gates it by name in --config (gate); B gates
+// it in the repository's file and disables it in --config (off).
+func TestHashCoversLayeredLevels(t *testing.T) {
+	disable, gate := `{"defects": {"disable": ["lost-errors/log-and-continue"]}}`, `{"rules": {"lost-errors/log-and-continue": "gate"}}`
+	a, err := Build(layer(repo, disable), layer(file("c.json"), gate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Build(layer(repo, gate), layer(file("c.json"), disable))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if la, lb := a.Level("lost-errors/log-and-continue", Advisory), b.Level("lost-errors/log-and-continue", Advisory); la != Gate || lb != Off {
+		t.Fatalf("levels %s, %s", la, lb)
+	}
+	if a.Hash() == b.Hash() {
+		t.Errorf("A (gate) and B (off) share hash %s", a.Hash())
+	}
+	// Layers that agree with their merged fields hash as one file would.
+	one, _ := Build(layer(repo, `{"rules": {"lost-errors/log-and-continue": "gate", "dead-code": "off"}}`))
+	two, _ := Build(layer(repo, `{"rules": {"dead-code": "off"}}`), layer(file("c.json"), gate))
+	if one.Hash() != two.Hash() {
+		t.Errorf("same levels, same fields: %s != %s", one.Hash(), two.Hash())
+	}
+}
