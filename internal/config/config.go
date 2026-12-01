@@ -1,10 +1,16 @@
 // Package config holds the versioned evaluation configuration: exclusions,
-// analyzer thresholds, directional scoring thresholds and architecture rules.
-// Configuration lives outside the evaluated repository and is passed with
-// --config; the evaluator never reads configuration from the target repo.
+// analyzer thresholds, directional scoring thresholds, architecture rules and
+// the level of every named check.
+//
+// The effective configuration is the built-in defaults with up to two files
+// laid over them: the evaluated repository's .codeeval.json, read through Git
+// from the revision under evaluation (a change's base, never its target), and
+// a file passed with --config. Each is decoded over the one below exactly as
+// a single file is decoded over the defaults (see Build).
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -42,7 +48,54 @@ type Config struct {
 	// ConfigKeys names the files that declare every configuration key the
 	// code may read (rule config/undeclared-key). Omitted when empty.
 	ConfigKeys ConfigKeys `json:"configKeys,omitzero"`
+	// Rules sets the level of named checks: defect rules and their
+	// categories, judgement/<detector> and debt/<component> (see Level).
+	// Omitted when empty, so existing configuration hashes are unchanged.
+	Rules map[string]string `json:"rules,omitempty"`
+
+	files   []Origin // the files laid over the defaults, bottom first
+	entries []entry  // the levels they set
 }
+
+// RepoFile is the configuration file read from the evaluated repository's
+// root, at the revision under evaluation.
+const RepoFile = ".codeeval.json"
+
+// MaxRepoFileBytes bounds RepoFile: a larger one is refused, not truncated.
+const MaxRepoFileBytes = 64 << 10
+
+// Sources of a configuration file.
+const (
+	SourceRepository = "repository" // RepoFile, read through Git from a revision
+	SourceFile       = "file"       // --config (or CODEEVAL_CONFIG in the hooks)
+)
+
+// Origin says where a configuration file came from.
+type Origin struct {
+	Source string `json:"source"` // repository | file
+	Path   string `json:"path"`
+	// Commit and Blob identify a repository file: the revision it was read
+	// from and its Git blob id.
+	Commit string `json:"commit,omitempty"`
+	Blob   string `json:"blob,omitempty"`
+}
+
+func (o Origin) String() string {
+	if o.Source == SourceRepository {
+		return fmt.Sprintf("repository config %s at %.12s", o.Path, o.Commit)
+	}
+	return "config " + o.Path
+}
+
+// Layer is one configuration file's content and where it came from.
+type Layer struct {
+	Origin Origin
+	Data   []byte
+}
+
+// Files returns the configuration files laid over the defaults, bottom
+// first (none: the built-in defaults alone).
+func (c *Config) Files() []Origin { return c.files }
 
 // ConfigKeys lists declaration files: repository-relative dotenv files
 // (KEY=value lines, as in .env.example) that the project keeps complete.
@@ -128,42 +181,74 @@ func Default() *Config {
 
 // Load reads a config file over the defaults.
 func Load(path string) (*Config, error) {
-	c := Default()
 	if path == "" {
-		return c, nil
+		return Default(), nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
+	return Build(Layer{Origin: Origin{Source: SourceFile, Path: path}, Data: data})
+}
+
+// Build lays configuration files over the defaults, each over the one
+// before, as one file is decoded over the defaults: a value a file sets
+// replaces the one below it, objects merge key by key (the rules map too),
+// and lists (exclude, architecture rules, disable lists, accept, configKeys
+// declarations) replace the list below whole. Each file is validated on its
+// own first, so an error names the file. The names in rules are checked
+// against the known checks by Validate.
+func Build(layers ...Layer) (*Config, error) {
+	c := Default()
+	for i, l := range layers {
+		alone := Default()
+		if err := decode(l.Data, alone); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Origin, err)
+		}
+		if err := decode(l.Data, c); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Origin, err)
+		}
+		c.files = append(c.files, l.Origin)
+		if err := c.addSettings(alone, i); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Origin, err)
+		}
+	}
+	return c, nil
+}
+
+// decode reads one file over c, strictly, and validates what it holds.
+func decode(data []byte, c *Config) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(c); err != nil {
 		if strings.Contains(err.Error(), `"hotspotCyclomatic"`) || strings.Contains(err.Error(), `"hotspotNesting"`) {
 			err = fmt.Errorf("%w (complexity is now cognitive complexity: use complexity.hotspotCognitive)", err)
 		}
-		return nil, fmt.Errorf("config %s: %w", path, err)
+		return err
+	}
+	if dec.More() {
+		return fmt.Errorf("more than one JSON value")
 	}
 	if c.ConfigVersion != Version {
-		return nil, fmt.Errorf("config %s: configVersion %d unsupported (want %d)", path, c.ConfigVersion, Version)
+		return fmt.Errorf("configVersion %d unsupported (want %d)", c.ConfigVersion, Version)
 	}
 	for _, r := range c.Architecture.Rules {
 		if r.From == "" || (r.To == "" && len(r.Only) == 0) {
-			return nil, fmt.Errorf("config %s: architecture rule %q needs from and either to or only", path, r.Name)
+			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
 	}
 	if err := c.Judgement.validate(); err != nil {
-		return nil, fmt.Errorf("config %s: %w", path, err)
+		return err
 	}
 	if err := c.ConfigKeys.validate(); err != nil {
-		return nil, fmt.Errorf("config %s: %w", path, err)
+		return err
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {
 		if _, err := compile(g); err != nil {
-			return nil, fmt.Errorf("config %s: bad glob %q: %w", path, g, err)
+			return fmt.Errorf("bad glob %q: %w", g, err)
 		}
 	}
-	return c, nil
+	return nil
 }
 
 func ruleGlobs(c *Config) []string {

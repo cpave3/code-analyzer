@@ -1,0 +1,152 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+// defaultHash is the hash of the built-in defaults. Reports made without a
+// configuration file carry it; it must not change.
+const defaultHash = "a656fa0ae8e4c954"
+
+var repo = Origin{Source: SourceRepository, Path: RepoFile, Commit: "0123456789abcdef", Blob: "fedcba9876543210"}
+
+func layer(o Origin, body string) Layer { return Layer{Origin: o, Data: []byte(body)} }
+
+func file(path string) Origin { return Origin{Source: SourceFile, Path: path} }
+
+var testChecks = Checks([]Check{
+	{"dead-code/unused-import", Gate}, {"dead-code/unused-export", Advisory},
+	{"lost-errors/log-and-continue", Advisory}, {"comments/change-narration", Advisory},
+})
+
+func TestDefaultsAreUnchanged(t *testing.T) {
+	c, err := Build()
+	if err != nil || c.Hash() != defaultHash || Default().Hash() != defaultHash {
+		t.Fatalf("hash %s (built %s), want %s: %v", Default().Hash(), c.Hash(), defaultHash, err)
+	}
+	if len(c.Files()) != 0 || c.Level("dead-code/unused-import", Gate) != Gate {
+		t.Errorf("defaults: files %v", c.Files())
+	}
+	// Empty settings are not hashed either.
+	if e, _ := Build(layer(repo, `{"configVersion": 1, "rules": {}}`)); e.Hash() != defaultHash {
+		t.Errorf("an empty rules map is hashed: %s", e.Hash())
+	}
+}
+
+func TestLevelsByNameAndCategory(t *testing.T) {
+	c, err := Build(layer(repo, `{"configVersion": 1,
+		"rules": {"lost-errors/log-and-continue": "gate", "dead-code": "advisory", "dead-code/unused-export": "off",
+			"judgement/thin-wrapper": "off", "debt/length": "off", "comments": "off"},
+		"defects": {"disable": ["comments/change-narration"]},
+		"judgement": {"disable": ["moved-code"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]Level{
+		"lost-errors/log-and-continue": Gate,     // promoted
+		"dead-code/unused-import":      Advisory, // demoted by its category
+		"dead-code/unused-export":      Off,      // the name wins over its category
+		"comments/change-narration":    Off,      // rules and defects.disable agree
+		"comments/restates-code":       Off,      // category
+		"judgement/thin-wrapper":       Off,
+		"judgement/moved-code":         Off,     // judgement.disable
+		"judgement/unrelated-tuple":    "unset", // nothing addresses it
+		"debt/length":                  Off,
+		"debt/complexity":              "unset",
+	} {
+		if got := c.Level(name, "unset"); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	if !c.DebtOff(DebtLength) || c.DebtOff(DebtComplexity) || !c.JudgementOff(JudgeThinWrapper) || c.JudgementOff(JudgeTuple) {
+		t.Error("DebtOff/JudgementOff")
+	}
+	if err := c.Validate(testChecks); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestLevelsAreChecked(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"rules": {"judgement/thin-wrapper": "gate"}}`:                               `"judgement/thin-wrapper" cannot be "gate" (use "off", "advisory")`,
+		`{"rules": {"judgement": "gate"}}`:                                            `cannot be "gate"`,
+		`{"rules": {"debt/complexity": "advisory"}}`:                                  `use "off", "on"`,
+		`{"rules": {"dead-code/unused-import": "on"}}`:                                `use "off", "advisory", "gate"`,
+		`{"rules": {"dead-code/unused-import": "error"}}`:                             `cannot be "error"`,
+		`{"rules": {"dead-code/unused-import": 2}}`:                                   `cannot unmarshal number`,
+		`{"rules": {"lost-errors": "gate"}, "defects": {"disable": ["lost-errors"]}}`: "lost-errors is off in defects.disable but gate in rules",
+		`{"configVersion": 1} {"configVersion": 1}`:                                   "more than one JSON value",
+		`{"configVersion": 1, "rules": {"x": "off"},}`:                                "invalid character",
+	} {
+		_, err := Build(layer(repo, body))
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), "repository config .codeeval.json at 0123456789ab: ") {
+			t.Errorf("%s: %v, want %q", body, err, want)
+		}
+	}
+}
+
+func TestUnknownNamesNameTheNearest(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"rules": {"dead-code/unused-imports": "off"}}`: `rules: unknown check "dead-code/unused-imports"; nearest: "dead-code/unused-import", "dead-code/unused-export"`,
+		`{"rules": {"judgment/thin-wrapper": "off"}}`:    `nearest: "judgement/thin-wrapper"`,
+		`{"defects": {"disable": ["dead-cod"]}}`:         `defects.disable: unknown check "dead-cod"; nearest: "dead-code"`,
+		`{"rules": {"debt/complexity/x": "off"}}`:        `nearest: "debt/complexity"`,
+		`{"rules": {"comments/change-narratio": "off"}}`: `nearest: "comments/change-narration"`,
+	} {
+		c, err := Build(layer(repo, body))
+		if err == nil {
+			err = c.Validate(testChecks)
+		}
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), "repository config .codeeval.json at 0123456789ab: ") {
+			t.Errorf("%s: %v, want %q", body, err, want)
+		}
+	}
+}
+
+func TestFileLaidOverTheRepositoryConfig(t *testing.T) {
+	c, err := Build(
+		layer(repo, `{"configVersion": 1, "exclude": ["gen/**"], "complexity": {"hotspotCognitive": 20},
+			"rules": {"dead-code/unused-export": "gate", "lost-errors/log-and-continue": "gate", "dead-code/unused-import": "off"},
+			"defects": {"disable": ["comments"]}, "judgement": {"disable": ["thin-wrapper"], "movedCode": {"similarity": 0.9}}}`),
+		layer(file("/etc/codeeval.json"), `{"exclude": ["vendor2/**"], "complexity": {"maxLines": 100},
+			"rules": {"dead-code": "off", "lost-errors/log-and-continue": "advisory"},
+			"defects": {"disable": []}, "judgement": {"movedCode": {"minTokens": 30}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Values merge field by field; lists replace.
+	if c.Complexity.HotspotCognitive != 20 || c.Complexity.MaxLines != 100 || strings.Join(c.Exclude, ",") != "vendor2/**" ||
+		c.Judgement.MovedCode.Similarity != 0.9 || c.Judgement.MovedCode.MinTokens != 30 {
+		t.Errorf("merged: %+v %+v %v", c.Complexity, c.Judgement.MovedCode, c.Exclude)
+	}
+	for name, want := range map[string]struct {
+		lvl Level
+		src string
+	}{
+		"dead-code/unused-export":      {Gate, SourceRepository}, // the repository names it; the file only its category
+		"dead-code/unused-variable":    {Off, SourceFile},        // the file's category setting
+		"dead-code/unused-import":      {Off, SourceRepository},  // named in the repository file
+		"lost-errors/log-and-continue": {Advisory, SourceFile},   // the same key: the file wins
+		"comments/change-narration":    {"", ""},                 // the file's empty disable list replaced the repository's
+		"judgement/thin-wrapper":       {Off, SourceRepository},  // judgement.disable was not replaced
+	} {
+		lvl, from, ok := c.Setting(name)
+		if lvl != want.lvl || from.Source != want.src || ok != (want.lvl != "") {
+			t.Errorf("%s: %s from %+v (%v), want %s from %s", name, lvl, from, ok, want.lvl, want.src)
+		}
+	}
+	if len(c.Files()) != 2 || c.Files()[0] != repo {
+		t.Errorf("files: %+v", c.Files())
+	}
+	got := map[string]Resolved{}
+	for _, r := range c.Resolve(testChecks) {
+		got[r.Name] = r
+	}
+	if r := got["dead-code/unused-export"]; r.Default != Advisory || r.Effective != Gate || r.Source != "repository config .codeeval.json at 0123456789ab" {
+		t.Errorf("resolved: %+v", r)
+	}
+	if r := got["debt/duplication"]; r.Default != On || r.Effective != On || r.Source != "default" {
+		t.Errorf("resolved: %+v", r)
+	}
+}
