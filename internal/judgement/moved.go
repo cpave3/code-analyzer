@@ -3,6 +3,7 @@ package judgement
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/textdiff"
@@ -16,6 +17,11 @@ import (
 type extraction struct {
 	from   ancestor
 	pieces []piece
+	// rest are the other new callables the callable reaches, directly or
+	// through new ones: pieces too small or too changed to attribute, or new
+	// code. They count in the sum, so an extraction is never taken for a
+	// simplification on a partial total.
+	rest []*callable
 }
 
 type piece struct {
@@ -26,13 +32,22 @@ type piece struct {
 }
 
 // sums are the cognitive complexity of the callable before the change, and
-// of it and its pieces after.
+// of it, its pieces and the rest of the new code it reaches after.
 func (e *extraction) sums() (before, after int) {
 	after = e.from.target.sym.Metrics.Cognitive
-	for _, p := range e.pieces {
-		after += p.c.sym.Metrics.Cognitive
+	for _, c := range e.callables() {
+		after += c.sym.Metrics.Cognitive
 	}
 	return e.from.base.sym.Metrics.Cognitive, after
+}
+
+// callables are the pieces, then the rest.
+func (e *extraction) callables() []*callable {
+	var out []*callable
+	for _, p := range e.pieces {
+		out = append(out, p.c)
+	}
+	return append(out, e.rest...)
 }
 
 // flat reports whether the split left the summed cognitive complexity where
@@ -74,7 +89,30 @@ func (r *run) extractions(cfg config.Judgement) []*extraction {
 		}
 		e.pieces = append(e.pieces, p)
 	}
+	for _, e := range r.extracted {
+		e.rest = r.reached(e)
+	}
 	return r.extracted
+}
+
+// reached are the new callables the extraction's callable reaches through
+// calls of new callables, other than its pieces.
+func (r *run) reached(e *extraction) []*callable {
+	in := map[*callable]bool{e.from.target: true}
+	for _, p := range e.pieces {
+		in[p.c] = true
+	}
+	var out []*callable
+	for grew := true; grew; {
+		grew = false
+		for _, c := range r.fresh {
+			if !in[c] && slices.ContainsFunc(r.sites(c), func(s site) bool { return in[s.caller] }) {
+				in[c], grew = true, true
+				out = append(out, c)
+			}
+		}
+	}
+	return out
 }
 
 // extracted1 reports whether new callable c is a piece taken out of one

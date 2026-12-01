@@ -553,3 +553,52 @@ func TestLegatoStopAsksAboutEveryItem(t *testing.T) {
 		t.Errorf("blocks listed %d of %d", got, n)
 	}
 }
+
+// splitRepo is a change that cuts Process (four sequential ifs, cognitive
+// 4) into large (three ifs, 29 tokens) and small (one if, under the 20
+// tokens moved-code needs), both in helper.go: 4 → 0 + 3 + 1, a flat split.
+// Process keeps two statements: a one-statement body would make large look
+// like Process renamed, with Process left as a wrapper.
+func splitRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	commit(t, dir, "go.mod", "module example.com/m\n\ngo 1.22\n", "init")
+	if err := os.MkdirAll(filepath.Join(dir, "m"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	commit(t, dir, "m/m.go", "package m\n\n// Process scores n.\nfunc Process(n int) int {\n\tr := 0\n\tif n > 1 {\n\t\tr += 1\n\t}\n\tif n > 2 {\n\t\tr += 2\n\t}\n\tif n > 3 {\n\t\tr += 3\n\t}\n\tif n > 4 {\n\t\tr += 4\n\t}\n\treturn r\n}\n", "base")
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("m/m.go", "package m\n\n// Process scores n.\nfunc Process(n int) int {\n\tr := large(n)\n\treturn r + small(n)\n}\n")
+	write("m/helper.go", "package m\n\nfunc large(n int) int {\n\tr := 0\n\tif n > 1 {\n\t\tr += 1\n\t}\n\tif n > 2 {\n\t\tr += 2\n\t}\n\tif n > 3 {\n\t\tr += 3\n\t}\n\treturn r\n}\n\nfunc small(n int) int {\n\tif n > 4 {\n\t\treturn 4\n\t}\n\treturn 0\n}\n")
+	return dir
+}
+
+// The sum covers every new callable the split callable reaches, whatever
+// its size: a piece too small to attribute still counts, so 4 → 4 is a
+// flat split, not a simplification.
+func TestFlatSplitCountsSmallPieces(t *testing.T) {
+	dir := splitRepo(t)
+	c, _ := judgedIn(t, dir)
+	wantSignals(t, "small pieces count", signals(c, "flat-split", "moved-code"), "Process flat-split")
+	for _, it := range c.Judgement.Items {
+		if d := it.Signals[0].Detail; !strings.HasPrefix(d, "split into 3 functions; total cognitive complexity 4 → 4") {
+			t.Errorf("detail %q", d)
+		}
+	}
+}
+
+// judgedIn checks a repository's working tree against HEAD.
+func judgedIn(t *testing.T, dir string, extra ...string) (scorev2.CheckReport, run) {
+	t.Helper()
+	r := cli(t, append([]string{"check", "--repo", dir, "--base", "HEAD", "--working-tree", "--no-cache", "--format", "json"}, extra...)...)
+	var c scorev2.CheckReport
+	if err := json.Unmarshal([]byte(r.stdout), &c); err != nil || c.Judgement == nil {
+		t.Fatalf("%v\n%s %s", err, r.stdout, r.stderr)
+	}
+	return c, r
+}

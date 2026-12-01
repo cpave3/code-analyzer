@@ -54,6 +54,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
   These are judgement items: no verdict, debt number or fingerprint
   changes, but the `judgement` section of every report lists the new
   detector.
+  - Fix: the summed complexity covers every new callable the split
+    callable reaches, directly or through new ones, whatever its size. A
+    piece under `movedCode.minTokens` was left out, so `Process` 4 → 0 + 3
+    (`large`) + 1 (`small`) read 4 → 3 and nothing was asked. The item
+    lists those callables too.
+  - Intended: with no moves on de-nesting, the relocated-debt note at the
+    top of check and analyze reports no longer appears for a de-nesting
+    extraction, under every fail mode.
 
 - **`structure`, a fail mode that does not reward meter-chasing, is the
   hooks' default.** Blocking on a net debt budget made agents reshape code

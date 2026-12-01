@@ -26,14 +26,14 @@ func flatSplits(r *run, cfg config.Judgement) []found {
 			continue
 		}
 		before, after := e.sums()
-		detail := fmt.Sprintf("split into %d functions; total cognitive complexity %d → %d, so nothing got simpler, the code was divided", len(e.pieces)+1, before, after)
+		detail := fmt.Sprintf("split into %d functions; total cognitive complexity %d → %d, so nothing got simpler, the code was divided", len(e.callables())+1, before, after)
 		if cues := e.cues(r.in.Config.Complexity.MaxParameters); len(cues) > 0 {
 			detail += "; " + strings.Join(cues, "; ")
 		}
 		f := found{c: e.from.target, detail: detail, moves: e.moves()}
-		for _, p := range e.pieces {
-			f.related = append(f.related, Place{File: p.c.sym.File, Symbol: p.c.sym.DisplayName(), StartLine: p.c.sym.StartLine, EndLine: p.c.sym.EndLine})
-			f.members = append(f.members, p.c)
+		for _, c := range e.callables() {
+			f.related = append(f.related, Place{File: c.sym.File, Symbol: c.sym.DisplayName(), StartLine: c.sym.StartLine, EndLine: c.sym.EndLine})
+			f.members = append(f.members, c)
 		}
 		out = append(out, f)
 	}
@@ -53,15 +53,15 @@ const tinyPiece = 3
 func (e *extraction) cues(maxParams int) []string {
 	var out []string
 	orig := bare(e.from.target.sym.DisplayName())
-	for _, p := range e.pieces {
-		name := p.c.sym.DisplayName()
-		if n := p.c.sym.Metrics.Params; n > maxParams {
+	for _, c := range e.callables() {
+		name := c.sym.DisplayName()
+		if n := c.sym.Metrics.Params; n > maxParams {
 			out = append(out, fmt.Sprintf("`%s` needs %d of its caller's values", name, n))
 		}
 		if weak(bare(name), orig) {
 			out = append(out, fmt.Sprintf("`%s` is named for its place, not its purpose", name))
 		}
-		if n := p.c.file.g.statements(p.c.body); n < tinyPiece {
+		if n := c.file.g.statements(c.body); n < tinyPiece {
 			out = append(out, fmt.Sprintf("`%s` is %d statement(s) with one caller", name, n))
 		}
 	}
