@@ -44,6 +44,10 @@ func Register(r *rules.Registry) error {
 			Note: "testify assert/require comparisons (and method forms) and reflect.DeepEqual with identical call-free operands or two literals; True(true), False(false), Nil(nil)"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "t.Fatal*/FailNow/Skip* on the test's *testing.T/B/TB and require.* called inside a go statement (FailNow must run on the test goroutine)"},
+		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
+			Note: "//nolint comments (golangci-lint), with their linter list and explanation; scope as golangci-lint applies it: the line it trails, the whole file above the package clause, else the next declaration or statement"},
+		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
+			Note: "linters listed under linters.disable in .golangci.yml/.golangci.yaml (block or one-line flow list); a file whose list uses anchors, aliases, tags or flow mappings is skipped with a diagnostic; disable-all/default: none and per-issue exclusions are not reported"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language

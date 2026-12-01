@@ -4,8 +4,9 @@
 // Not implemented for C# (recorded in internal/rules/all): unused usings
 // (needs type and namespace resolution), unused public API (C# public members
 // are largely consumed through DI, reflection and framework conventions),
-// and the dependency rules (need .csproj PackageReference and a
-// namespace-to-package mapping).
+// the dependency rules (need .csproj PackageReference and a
+// namespace-to-package mapping), and relaxed analysis configuration
+// (.editorconfig severities and MSBuild properties need evaluating).
 package csharp
 
 import (
@@ -37,6 +38,8 @@ func Register(r *rules.Registry) error {
 			Note: "xUnit/NUnit/MSTest Assert.Equal/AreEqual/Same/NotEqual (and Assert.That(x, Is.EqualTo(x))) and FluentAssertions Should().Be/BeEquivalentTo comparing call-free identical expressions or two literals; Assert.True(true)/IsTrue(true)/False(false)"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "Assert.*Async(...) and FluentAssertions .Should()...Async() assertions used as a bare statement (not awaited)"},
+		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
+			Note: "#pragma warning disable with its warning codes and trailing comment: a block when a later #pragma warning restore turns its codes back on, else to the end of the file; [SuppressMessage] attributes and #nullable are not read"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language

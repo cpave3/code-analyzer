@@ -15,6 +15,7 @@ var knownGaps = map[string]map[string]string{
 	"dependencies/unresolved-import":     {"csharp": "external namespaces cannot be told from missing ones without .csproj PackageReference and package metadata"},
 	"dependencies/undeclared-dependency": {"csharp": "needs .csproj PackageReference and a namespace-to-package mapping"},
 	"dependencies/unused-dependency":     {"csharp": "needs .csproj PackageReference and a namespace-to-package mapping"},
+	"guardrails/relaxed-analysis-config": {"csharp": "C# analysis settings live in .editorconfig severities and MSBuild properties (NoWarn, Nullable, TreatWarningsAsErrors) across imported .props files; normalising them needs MSBuild evaluation"},
 }
 
 func TestEveryRuleImplementedForEveryLanguage(t *testing.T) {

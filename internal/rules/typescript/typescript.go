@@ -42,6 +42,10 @@ func Register(r *rules.Registry) error {
 			Note: "expect(A).toBe/toEqual/toStrictEqual(A) and chai equal/eql forms, node:assert equal/deepEqual families, and constant truthiness assertions; .not chains are skipped"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "expect(...).resolves/.rejects chains used as a bare statement (neither awaited nor returned)"},
+		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
+			Note: "eslint-disable (a block up to an eslint-enable that turns its rules back on, else to the end of the file), eslint-disable-line, eslint-disable-next-line with their rules and -- description; @ts-ignore, @ts-expect-error (one line) and @ts-nocheck above the code (whole file); TSLint and Istanbul comments are not read"},
+		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
+			Note: "tsconfig*.json strict-family compilerOptions (strict, noImplicitAny, strictNullChecks and the others strict turns on) set to false; rules set to \"off\" or 0 in .eslintrc, .eslintrc.json and package.json eslintConfig, overrides included; node_modules, vendor and testdata are skipped"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language

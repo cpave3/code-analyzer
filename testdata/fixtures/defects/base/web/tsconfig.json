@@ -1,0 +1,7 @@
+{
+  // the project's own settings
+  "compilerOptions": {
+    "strict": true,
+    "jsx": "react-jsx",
+  },
+}

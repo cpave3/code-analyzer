@@ -13,3 +13,7 @@ C#: base is clean (using var, attributed test, awaited ThrowsAsync); bad fires e
 (unused variable, unreachable, unused private method, empty catch, catch returning null, tautological
 Assert.Equal, un-awaited Assert.ThrowsAsync, Domain -> Api dependency: Order calls OrdersController.Notify;
 a bare unused `using Shop.Api;` would not count, since an unused using is not a dependency).
+Guardrails: base has a `.golangci.yml` that only enables linters and a strict `web/tsconfig.json`; bad adds
+`//nolint:unused`, `eslint-disable-next-line no-console`, `#pragma warning disable CS0219`, a disabled
+errcheck in `.golangci.yml` (and dupl, under a `codeeval-ignore` comment), `strictNullChecks: false` and an
+ESLint `no-console: off`. All advisory: they never fail the gate.

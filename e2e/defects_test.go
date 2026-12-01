@@ -143,4 +143,43 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 var csharpGaps = map[string]bool{
 	"dead-code/unused-import": true, "dead-code/unused-export": true, "dependencies/unresolved-import": true,
 	"dependencies/undeclared-dependency": true, "dependencies/unused-dependency": true,
+	"guardrails/relaxed-analysis-config": true,
+}
+
+// Guardrail findings are advisory: a change that switches analysis off is
+// listed as introduced and resolved like any finding, but never fails by
+// default. codeeval-ignore works in a YAML config too.
+func TestDefectsGuardrails(t *testing.T) {
+	rep := defects(t, 0, "--base", "base", "--target", "bad", "--rule", "guardrails")
+	var got []string
+	for _, f := range rep.Findings {
+		if f.Severity != rules.Advisory || f.Change != "introduced" {
+			t.Errorf("an introduced advisory finding: %+v", f)
+		}
+		got = append(got, f.Language+" "+f.File+": "+f.Message)
+	}
+	want := []string{
+		"go .golangci.yml: golangci-lint config turns the linter errcheck off (linters.disable)",
+		"go internal/util/util.go: `//nolint` turns off golangci-lint linters unused for one line (reason: \"kept for the CLI\")",
+		"csharp svc/Domain/Order.cs: `#pragma warning disable` turns off compiler warnings CS0219 for a block (reason: \"the count is kept for the audit\")",
+		"typescript web/.eslintrc.json: ESLint config turns the rule no-console off",
+		"typescript web/src/lib/format.ts: `eslint-disable-next-line` turns off ESLint rules no-console for one line (reason: \"debugging the parser\")",
+		"typescript web/tsconfig.json: tsconfig sets compilerOptions.strictNullChecks to false: that strict type check is off",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("introduced:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(rep.Suppressed) != 1 || !strings.Contains(rep.Suppressed[0].Message, "linter dupl off") || !strings.Contains(rep.Suppressed[0].Message, "[suppressed: dupl reports the generated tables]") {
+		t.Errorf("codeeval-ignore in .golangci.yml: %+v", rep.Suppressed)
+	}
+	back := defects(t, 0, "--base", "bad", "--target", "base", "--rule", "guardrails")
+	if len(back.Findings) != 0 || len(back.Resolved) != len(want) {
+		t.Errorf("reverting resolves them: introduced %d, resolved %d", len(back.Findings), len(back.Resolved))
+	}
+	off := writeConfig(t, `{"configVersion": 1, "defects": {"disable": ["guardrails/suppression-directive"]}}`)
+	r := cli(t, "defects", "--repo", repos["defects"], "--config", off, "--base", "base", "--target", "bad", "--rule", "guardrails", "--format", "json", "--no-cache")
+	var some rules.Report
+	if err := json.Unmarshal([]byte(r.stdout), &some); err != nil || len(some.Findings) != 3 {
+		t.Errorf("with suppression-directive disabled, the 3 config findings are left: %v %+v", err, some.Findings)
+	}
 }

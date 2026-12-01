@@ -7,6 +7,7 @@ public sealed class Order
     public decimal Total(decimal[] lines)
     {
         decimal sum = 0;
+#pragma warning disable CS0219 // the count is kept for the audit
         var unusedCount = lines.Length;
         foreach (var line in lines)
         {

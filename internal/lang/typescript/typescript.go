@@ -448,8 +448,8 @@ var lineComment = regexp.MustCompile(`(?m)^\s*//.*$|([^:"'])//[^"\n]*$`)
 var blockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
 var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
 
-// jsonc decodes JSON with comments and trailing commas (tsconfig style).
-func jsonc(data []byte, v any) error {
+// JSONC decodes JSON with comments and trailing commas (tsconfig style).
+func JSONC(data []byte, v any) error {
 	s := blockComment.ReplaceAll(data, nil)
 	s = lineComment.ReplaceAll(s, []byte("$1"))
 	s = trailingComma.ReplaceAll(s, []byte("$1"))
@@ -470,7 +470,7 @@ func loadTSConfig(p string, read func(string) ([]byte, error), depth int) (baseD
 		return "", nil
 	}
 	var rc rawTSConfig
-	if jsonc(data, &rc) != nil {
+	if JSONC(data, &rc) != nil {
 		return "", nil
 	}
 	dir := path.Dir(p)

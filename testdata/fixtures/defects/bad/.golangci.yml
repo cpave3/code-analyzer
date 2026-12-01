@@ -1,0 +1,8 @@
+version: "2"
+linters:
+  enable:
+    - gosec
+  disable:
+    - errcheck
+    # codeeval-ignore guardrails/relaxed-analysis-config: dupl reports the generated tables
+    - dupl

@@ -23,6 +23,9 @@ const (
 
 	TautologicalAssertion = "test-oracle/tautological-assertion"
 	LostAsyncAssertion    = "test-oracle/lost-async-assertion"
+
+	SuppressionDirective  = "guardrails/suppression-directive"
+	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 )
 
 // Rules is the initial rule set.
@@ -70,6 +73,13 @@ var Rules = []rules.Rule{
 	{ID: LostAsyncAssertion, Category: rules.CatTestOracle, Severity: rules.Gate,
 		Summary: "An asynchronous assertion can be lost: a promise assertion that is neither awaited nor returned, or a fatal test assertion called from a goroutine.",
 		Limits:  []string{"syntactic: assertions passed through helper functions are not followed"}},
+
+	{ID: SuppressionDirective, Category: rules.CatGuardrails, Severity: rules.Advisory,
+		Summary: "A comment or pragma switches a linter, the type checker or compiler warnings off: its kind, scope (whole file, block, one line), the rules it names (or all) and its reason.",
+		Limits:  []string{"advisory: a bypass, not a defect; in change mode the comparison shows what a change newly switched off", "reports where analysis is off, not whether the silenced finding was real; no linter is run", "codeeval-ignore comments are listed in the suppressed findings instead"}},
+	{ID: RelaxedAnalysisConfig, Category: rules.CatGuardrails, Severity: rules.Advisory,
+		Summary: "Committed analysis configuration turns a check off: a strict-family TypeScript compiler option set to false, an ESLint rule set to off, a golangci-lint linter disabled.",
+		Limits:  []string{"advisory: a bypass, not a defect; in change mode the comparison shows what a change newly relaxed", "only explicit settings in the files themselves: inherited (extends) settings, presets and command-line flags are not resolved", "JavaScript and YAML ESLint configs (eslint.config.js, .eslintrc.yml) are not read"}},
 }
 
 // Define adds the catalog to a registry.

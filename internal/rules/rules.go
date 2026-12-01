@@ -1,6 +1,7 @@
 // Package rules is the defect-rule framework: concrete, provable defects
 // (dead code, lost errors, dependency integrity, architecture policy,
-// test-oracle defects), reported as findings rather than folded into a score.
+// test-oracle defects) and analysis bypasses (guardrails), reported as
+// findings rather than folded into a score.
 //
 // A Rule is defined once, language-neutrally (ID, category, severity,
 // summary, limits). Each language contributes its own Impl of a rule: a Check
@@ -54,6 +55,7 @@ const (
 	CatDependencies = "dependencies"
 	CatArchitecture = "architecture"
 	CatTestOracle   = "test-oracle"
+	CatGuardrails   = "guardrails"
 )
 
 // Rule is the language-neutral definition of a defect rule.

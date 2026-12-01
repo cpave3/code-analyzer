@@ -14,6 +14,7 @@ export function parse(raw: string): number {
     return check(Number(raw));
   } catch (e) {}
   return 0;
+  // eslint-disable-next-line no-console -- debugging the parser
   console.log("parsed", raw);
   function check(n: number): number {
     if (Number.isNaN(n)) throw new Error("NaN");

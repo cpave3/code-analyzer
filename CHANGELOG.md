@@ -22,6 +22,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
   does this change apply there too?"), in Go and TypeScript. When part of a
   fall in duplication debt is such copies, the report says so, beside the
   relocated-debt note. Neither changes a number or a verdict.
+- **Guardrail rules** (category `guardrails`, advisory): where analysis is
+  switched off, so change mode shows what a change newly bypassed.
+  `guardrails/suppression-directive` reads `//nolint`, ESLint and `@ts-`
+  comments and C# `#pragma warning disable`, each with its scope, rules and
+  reason; `guardrails/relaxed-analysis-config` reads `.golangci.yml`
+  `linters.disable`, strict-family `tsconfig` options set to false and ESLint
+  rules set to off. C# config is a recorded gap. A `codeeval-ignore` comment
+  now also works in config files that allow comments.
 
 ## 0.9.3-poc
 

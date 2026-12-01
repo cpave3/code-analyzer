@@ -291,16 +291,23 @@ func (res *Result) check(snap *index.Snapshot, cfg *config.Config, rule Rule, im
 	for _, f := range lf.files {
 		byPath[f.Path] = f
 	}
+	other := map[string]map[int][][]byte{} // manifests and config files, which may allow comments
 	for _, f := range ctx.findings {
 		if g := snap.Files[f.File]; g != nil && g.Class == model.ClassGenerated {
 			continue // generated code is context, not checked
 		}
+		lines, ok := other[f.File]
 		if file := byPath[f.File]; file != nil {
-			if reason, ok := suppressionAt(suppressionLines(file), f.Line, f.Rule); ok {
-				f.Message += " [suppressed: " + reason + "]"
-				res.Suppressed = append(res.Suppressed, f)
-				continue
-			}
+			lines = suppressionLines(file)
+		} else if !ok {
+			src, _ := snap.Content(f.File)
+			lines = ignoreLines(src)
+			other[f.File] = lines
+		}
+		if reason, ok := suppressionAt(lines, f.Line, f.Rule); ok {
+			f.Message += " [suppressed: " + reason + "]"
+			res.Suppressed = append(res.Suppressed, f)
+			continue
 		}
 		res.Findings = append(res.Findings, f)
 	}

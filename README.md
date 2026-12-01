@@ -21,7 +21,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
 | `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened. Exit 3 on failure | v2 |
 | `codeeval graph --rev R --output g.html` | Interactive offline debt graph (POC) | v2 |
-| `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
+| `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt, score, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
@@ -474,17 +474,33 @@ JSON report).
 | `architecture/import-policy` | gate | An edge that breaks a configured rule: `to` (forbidden) or the new `only` allow-list |
 | `test-oracle/tautological-assertion` | gate | An assertion comparing an expression with itself or two literals, or asserting a constant |
 | `test-oracle/lost-async-assertion` | gate | `expect(…).resolves/.rejects` neither awaited nor returned; `t.Fatal`/`FailNow`/`require.*` inside a goroutine |
+| `guardrails/suppression-directive` | advisory | A comment that switches analysis off: Go `//nolint`; TS `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`; C# `#pragma warning disable`. Each with its scope (whole file, block, one line), the rules it names (or all) and its reason. A file-wide one says so, and a blanket one (no rules named) too |
+| `guardrails/relaxed-analysis-config` | advisory | Committed config that turns a check off: Go linters under `linters.disable` in `.golangci.yml`; TS strict-family `compilerOptions` set to `false` in `tsconfig*.json`, ESLint rules set to `"off"` or `0` in `.eslintrc`, `.eslintrc.json` or `package.json` `eslintConfig` |
 
-- **C#** implements 8 of the 13:
+- **C#** implements 9 of the 15:
   - unused variable, unreachable code, unused private method, empty catch,
     and catch returning a constant;
   - tautological and un-awaited async assertions (xUnit, NUnit, MSTest,
     FluentAssertions);
-  - import policy.
+  - import policy;
+  - `#pragma warning disable`.
 
-  Unused usings, unused public API and the dependency rules are recorded
-  gaps: they need type resolution or `.csproj` package data. `codeeval
-  rules` lists each gap with its reason.
+  Unused usings, unused public API, the dependency rules and relaxed analysis
+  configuration are recorded gaps: they need type resolution, `.csproj`
+  package data or MSBuild evaluation. `codeeval rules` lists each gap.
+- **Guardrails** report where analysis is switched off, not defects, and run
+  no linter. In change mode the comparison shows what a change newly
+  bypassed (introduced) or restored (resolved). A comment's scope is where
+  the tool applies it: `//nolint` trailing code covers its line, above the
+  package clause the file, else the next declaration or statement;
+  `eslint-disable` and `#pragma warning disable` cover a block up to the
+  `eslint-enable` or `restore` that turns their rules back on, else the rest
+  of the file (the whole file when no code comes before them). Config files
+  are read as written: `extends`, presets, flat `eslint.config.js` and YAML
+  ESLint configs are not followed, and a `.golangci.yml` whose disable list
+  uses anchors, aliases or flow mappings is skipped with a diagnostic. Test
+  skips, assertion counts, type escapes (`as any`, `!`) and CI steps are out
+  of scope.
 - **Change mode:** findings are matched across revisions by rule, file and a
   line-independent key, so pre-existing defects never fail a change. A
   finding in a moved file counts as resolved plus introduced.
@@ -498,7 +514,8 @@ JSON report).
   It accepts a comma-separated list of rule IDs or categories, and the text
   after `:` is the reason. Suppressed findings are left out of counts and
   comparisons but listed in reports with their reason, so a suppression is
-  visible in review.
+  visible in review. It works in any file that allows comments, such as
+  `.golangci.yml` or a `tsconfig.json` (`# codeeval-ignore …`, `// codeeval-ignore …`).
 - **Configuration:** `"defects": {"disable": ["dead-code/unused-export"]}`
   turns off rules or whole categories. An architecture rule with
   `"only": ["web/src/shared/**"]` (and `"to": ""`) is an allow-list:
@@ -671,7 +688,7 @@ effects.
 |---|---|
 | Go | Supported: Tree-sitter adapter with symbols, complexity, fingerprints, package import graph (via the nearest `go.mod`) and name-based references |
 | TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) | Supported (since 0.2.0): Tree-sitter adapter (TSX grammar with TypeScript fallback) with functions, classes/methods, interfaces/types/enums and top-level arrow-function components/hooks; complexity; fingerprints; a directory-level import graph resolved via relative specifiers, `tsconfig` `paths` and workspace package names; name-based references |
-| C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 8 of 13 (see `codeeval rules`) |
+| C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 9 of 15 (see `codeeval rules`) |
 | JS, Kotlin, Rust, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
 
 The Go adapter does not type-check, resolve interface dispatch or build a call

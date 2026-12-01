@@ -65,6 +65,12 @@ coverage gaps are explicit and listed. Trees are parsed once per run and
 shared by all rules. Values shared across rules, such as the TS resolver,
 manifests and module lists, are memoised per language.
 
+Rules about files that are not source (manifests, `tsconfig.json`,
+`.golangci.yml`) belong to the language whose tools read them and find them
+through the context's paths and reader, as the dependency rules read
+`go.mod` and `package.json`. A `codeeval-ignore` comment in such a file
+applies to its findings like one in source.
+
 ### Judgement (`internal/judgement`)
 
 ```
