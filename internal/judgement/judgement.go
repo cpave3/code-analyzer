@@ -144,7 +144,7 @@ func Run(in Input) *Section {
 	s := &Section{Version: Version, Items: []Item{}}
 	cfg := in.Config.Judgement
 	for _, d := range order {
-		off := slices.Contains(cfg.Disable, d)
+		off := in.Config.JudgementOff(d)
 		s.Support = append(s.Support, Support{Detector: d, Languages: slices.Sorted(maps.Keys(grammars)), Disabled: off})
 		if off {
 			continue

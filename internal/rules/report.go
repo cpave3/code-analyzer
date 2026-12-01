@@ -23,6 +23,9 @@ const (
 // RuleSummary describes one rule in a report.
 type RuleSummary struct {
 	Rule
+	// DefaultSeverity is set when the configuration gave the rule another
+	// level (Severity); every finding of the rule then has that level.
+	DefaultSeverity Severity          `json:"defaultSeverity,omitempty"`
 	Implementations map[string]string `json:"implementations"` // language -> note
 	Findings        int               `json:"findings"`
 	Introduced      int               `json:"introduced,omitempty"`
@@ -98,6 +101,9 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 			continue
 		}
 		s := &RuleSummary{Rule: rule, Implementations: map[string]string{}}
+		if lvl, ok := after.levels[rule.ID]; ok {
+			s.DefaultSeverity, s.Severity = rule.Severity, lvl
+		}
 		for _, l := range reg.Languages(rule.ID) {
 			impl, _ := reg.Impl(rule.ID, l)
 			s.Implementations[l] = impl.Note
@@ -254,7 +260,11 @@ func WriteMarkdown(w io.Writer, r *Report) {
 		if r.Mode == "change" {
 			n = fmt.Sprintf("%d (+%d / −%d)", s.Findings, s.Introduced, s.Resolved)
 		}
-		fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", s.ID, s.Severity, strings.Join(langs, ", "), n)
+		sev := string(s.Severity)
+		if s.DefaultSeverity != "" {
+			sev += " (default " + string(s.DefaultSeverity) + ")"
+		}
+		fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", s.ID, sev, strings.Join(langs, ", "), n)
 	}
 	fmt.Fprintln(w)
 	title := "Findings"

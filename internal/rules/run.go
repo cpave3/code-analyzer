@@ -87,24 +87,50 @@ type Result struct {
 	Files       []LanguageFiles    `json:"files"`
 	Diagnostics []model.Diagnostic `json:"diagnostics,omitempty"`
 
-	mu sync.Mutex
+	// levels are the rules whose configured level is not their default
+	// severity, and that level: every finding of such a rule has it.
+	levels map[string]Severity
+	mu     sync.Mutex
 }
 
-func selected(id string, only, disabled []string) (bool, bool) {
-	for _, d := range disabled {
-		if id == d || strings.HasPrefix(id, d+"/") {
-			return false, true
-		}
-	}
+func selected(id string, only []string) bool {
 	if len(only) == 0 {
-		return true, false
+		return true
 	}
 	for _, o := range only {
 		if id == o || strings.HasPrefix(id, o+"/") {
-			return true, false
+			return true
 		}
 	}
-	return false, false
+	return false
+}
+
+// off records a rule's configured level when it is not the rule's default,
+// and reports whether it is off.
+func (res *Result) off(rule Rule, cfg *config.Config) bool {
+	switch lvl := cfg.Level(rule.ID, config.Level(rule.Severity)); lvl {
+	case config.Off:
+		return true
+	case config.Level(rule.Severity):
+	default:
+		if res.levels == nil {
+			res.levels = map[string]Severity{}
+		}
+		res.levels[rule.ID] = Severity(lvl)
+	}
+	return false
+}
+
+// relevel gives the findings of a rule set to another level that level:
+// promoted, all are gate; demoted, all are advisory.
+func (res *Result) relevel() {
+	for _, fs := range [][]Finding{res.Findings, res.Suppressed} {
+		for i := range fs {
+			if s, ok := res.levels[fs[i].Rule]; ok {
+				fs[i].Severity = s
+			}
+		}
+	}
 }
 
 type langFiles struct {
@@ -177,10 +203,6 @@ func (res *Result) diag(d model.Diagnostic) {
 // those facts.
 func Run(reg *Registry, snap *index.Snapshot, cfg *config.Config, langs *lang.Registry, opt Options) *Result {
 	res := &Result{}
-	var disabled []string
-	if cfg != nil {
-		disabled = cfg.Defects.Disable
-	}
 	type plan struct{ local, global []Impl }
 	plans := map[string]*plan{}
 	byLang := map[string]*langFiles{}
@@ -197,7 +219,7 @@ func Run(reg *Registry, snap *index.Snapshot, cfg *config.Config, langs *lang.Re
 		plans[ad.ID()] = &plan{}
 	}
 	for _, rule := range reg.Rules() {
-		run, off := selected(rule.ID, opt.Only, disabled)
+		run, off := selected(rule.ID, opt.Only), res.off(rule, cfg)
 		for _, ad := range langs.Adapters() {
 			cov := Coverage{Rule: rule.ID, Language: ad.ID()}
 			impl, ok := reg.Impl(rule.ID, ad.ID())
@@ -249,6 +271,7 @@ func Run(reg *Registry, snap *index.Snapshot, cfg *config.Config, langs *lang.Re
 	}
 	res.Findings = inScope(res.Findings, opt.InScope)
 	res.Suppressed = inScope(res.Suppressed, opt.InScope)
+	res.relevel()
 	SortFindings(res.Findings)
 	SortFindings(res.Suppressed)
 	return res

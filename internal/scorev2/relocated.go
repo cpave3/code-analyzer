@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/judgement"
 	"github.com/cameron/code-evaluator/internal/model"
 )
@@ -87,6 +88,9 @@ func (r *CheckReport) relocated(moves []judgement.Move) float64 {
 }
 
 func (r *CheckReport) debtOf(cognitive int) float64 {
+	if slices.Contains(r.DebtOff, config.DebtComplexity) {
+		return 0
+	}
 	return float64(max(0, cognitive-r.Thresholds.HotspotCognitive)) * r.Weights.CognitiveExcess
 }
 

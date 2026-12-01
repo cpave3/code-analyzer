@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/cameron/code-evaluator/internal/change"
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/model"
 	"github.com/cameron/code-evaluator/internal/report"
@@ -20,6 +21,10 @@ type Header struct {
 	Weights    Weights     `json:"weights"`
 	Thresholds Thresholds  `json:"thresholds"`
 	Notes      []string    `json:"notes"`
+	// DebtOff lists the debt components the configuration turned off.
+	DebtOff []string `json:"debtOff,omitempty"`
+	// Config says which configuration files were used (nil: the defaults).
+	Config *config.Used `json:"config,omitempty"`
 }
 
 // SnapshotReport is the absolute measurement of one revision.
@@ -169,7 +174,7 @@ func notes() []string {
 
 func header(schema, repo, cfgHash string, a *Analysis) Header {
 	return Header{Schema: schema, Scoring: Version, Tool: report.Tool{Name: "codeeval", Version: report.ToolVersion},
-		ConfigHash: cfgHash, Repository: repo, Weights: a.Weights, Thresholds: a.Thresholds, Notes: notes()}
+		ConfigHash: cfgHash, Repository: repo, Weights: a.Weights, Thresholds: a.Thresholds, Notes: notes(), DebtOff: a.Off}
 }
 
 func roundUnit(u Unit) Unit {

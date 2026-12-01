@@ -22,6 +22,11 @@
 //   - duplication debt: redundant tokens in structural clone groups / tokens-per-point
 //   - architecture debt: configured rule-violating edges and units in cycles
 //
+// A component the configuration turns off (debt/<component>: "off") is not
+// measured: its excess, clone groups or violations and cycles are left out of
+// every unit, so it is absent from totals, modules, deltas and factors alike,
+// and additivity and telescoping hold as before.
+//
 // Debt is the quantity to work on: adding simple code cannot dilute it, as
 // it could a size-normalised score. Debt per kLOC is reported for comparing
 // modules of different sizes. Weights are uncalibrated defaults and are
@@ -303,6 +308,8 @@ type Coverage struct {
 type Analysis struct {
 	Weights    Weights
 	Thresholds Thresholds
+	// Off lists the debt components the configuration turned off.
+	Off        []string
 	Coverage   Coverage
 	Codebase   Unit
 	Languages  []Unit // per-language totals (sum of that language's modules)
@@ -325,8 +332,9 @@ func (a *Analysis) callable(u *Unit, s *model.Symbol, language string) {
 	c.DecisionPoints += m.Decisions
 	cog, params, lines := max0(m.Cognitive-t.HotspotCognitive), max0(m.Params-t.MaxParameters), max0(m.Lines-t.MaxLines)
 	if cog > 0 {
-		c.Hotspots++
+		c.Hotspots++ // a measurement, kept when complexity debt is off
 	}
+	cog, params, lines = a.on(config.DebtComplexity, cog), a.on(config.DebtParameters, params), a.on(config.DebtLength, lines)
 	c.CognitiveExcess += cog
 	params *= params // quadratic: a helper that threads many locals costs more than a split saves
 	c.ParameterExcess += params
@@ -340,14 +348,29 @@ func (a *Analysis) callable(u *Unit, s *model.Symbol, language string) {
 	}
 }
 
+// on is excess, or 0 when the debt component is off.
+func (a *Analysis) on(component string, excess int) int {
+	if slices.Contains(a.Off, component) {
+		return 0
+	}
+	return excess
+}
+
 // Analyze measures a snapshot.
 func Analyze(snap *index.Snapshot, cfg *config.Config, w Weights) *Analysis {
 	m := &measurer{snap: snap, cfg: cfg, units: map[string]*Unit{}, a: &Analysis{Weights: w, Thresholds: Thresholds{
 		HotspotCognitive: cfg.Complexity.HotspotCognitive, MaxParameters: cfg.Complexity.MaxParameters,
 		MaxLines: cfg.Complexity.MaxLines, MinTokens: cfg.Duplication.MinTokens}}}
+	for _, c := range config.DebtComponents {
+		if cfg.DebtOff(c) {
+			m.a.Off = append(m.a.Off, c)
+		}
+	}
 	m.coverage()
 	m.callables()
-	m.duplication()
+	if !cfg.DebtOff(config.DebtDuplication) {
+		m.duplication()
+	}
 	m.architecture()
 	m.totals()
 	return m.a
@@ -491,12 +514,17 @@ func (m *measurer) cloneGroup(key string, g []*model.Symbol) CloneGroup {
 }
 
 // architecture adds each graph's internal edges, the edges that break a
-// configured rule (to the importing unit) and the units inside cycles.
+// configured rule (to the importing unit) and the units inside cycles; with
+// architecture debt off, only the edges.
 func (m *measurer) architecture() {
+	off := m.cfg.DebtOff(config.DebtArchitecture)
 	for _, gid := range sortedKeys(m.snap.Graphs) {
 		g := m.snap.Graphs[gid]
 		for _, from := range sortedKeys(g.Edges) {
-			m.edges(gid, from, g.Edges[from])
+			m.edges(gid, from, g.Edges[from], off)
+		}
+		if off {
+			continue
 		}
 		for _, comp := range sccs(g) {
 			m.a.Cycles = append(m.a.Cycles, comp)
@@ -507,13 +535,17 @@ func (m *measurer) architecture() {
 	}
 }
 
-// edges adds the edges out of one unit of graph gid, and its rule violations.
-func (m *measurer) edges(gid, from string, to map[string][]model.Location) {
+// edges adds the edges out of one unit of graph gid, and its rule
+// violations unless architecture debt is off.
+func (m *measurer) edges(gid, from string, to map[string][]model.Location, off bool) {
 	tos := sortedKeys(to)
 	u := m.unit(gid, from)
 	u.Components.InternalEdges += len(tos)
 	m.a.Codebase.Components.InternalEdges += len(tos)
 	for _, t := range tos {
+		if off {
+			break
+		}
 		for _, r := range m.cfg.Architecture.Rules {
 			if config.Match(r.From, from) && config.Match(r.To, t) {
 				u.Components.RuleViolations++

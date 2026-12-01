@@ -51,3 +51,18 @@ func TestParameterDebtIsQuadratic(t *testing.T) {
 		}
 	}
 }
+
+// A debt component the configuration turns off owes nothing; the
+// measurements behind it (a hotspot is still a hotspot) are kept.
+func TestDebtComponentOff(t *testing.T) {
+	a := &Analysis{Weights: DefaultWeights(), Thresholds: Thresholds{HotspotCognitive: 15, MaxParameters: 4, MaxLines: 80}, Off: []string{"complexity", "length"}}
+	u := &Unit{ID: "m"}
+	a.callable(u, &model.Symbol{Name: "wide", File: "m/a.go", Metrics: &model.Metrics{Cognitive: 20, Params: 8, Lines: 105}}, "go")
+	c := u.Components
+	if c.Hotspots != 1 || c.CognitiveExcess != 0 || c.LengthExcess != 0 || c.ParameterExcess != 16 {
+		t.Fatalf("components: %+v", c)
+	}
+	if len(a.Callables) != 1 || a.Callables[0].Debt != 16 || len(callableFactors(a.Callables[0], a.Thresholds, a.Weights)) != 1 {
+		t.Errorf("only parameter debt is owed: %+v", a.Callables)
+	}
+}
