@@ -4,6 +4,11 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`comments/change-narration` is off by default.** On real code it had
+  reported comments that describe behaviour ("no longer", "placeholder",
+  "now uses") and nothing else. Turn it on with
+  `"rules": {"comments/change-narration": "advisory"}`. A rule can now be
+  defined off by default (`defaultOff`); `codeeval rules` shows it.
 - Fix: `comments/change-narration` no longer reports "placeholder" or "no
   longer" used as description. "placeholder" needs a deferral context (it
   opens the comment, "this is a placeholder", or "until"/"for now" after

@@ -113,6 +113,7 @@ func (res *Result) off(rule Rule, cfg *config.Config) bool {
 	lvl, _, set := cfg.Setting(rule.ID)
 	switch {
 	case !set:
+		return rule.DefaultOff
 	case lvl == config.Off:
 		return true
 	default:

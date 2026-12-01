@@ -12,9 +12,9 @@ import (
 
 // slopFindings are the findings base → target introduced, as
 // "rule file:line".
-func slopFindings(t *testing.T, target string, rule string) []string {
+func slopFindings(t *testing.T, target string, rule string, extra ...string) []string {
 	t.Helper()
-	r := cli(t, "defects", "--repo", repos["slop"], "--base", "base", "--target", target, "--rule", rule, "--format", "json", "--no-cache")
+	r := cli(t, append([]string{"defects", "--repo", repos["slop"], "--base", "base", "--target", target, "--rule", rule, "--format", "json", "--no-cache"}, extra...)...)
 	var rep rules.Report
 	if err := json.Unmarshal([]byte(r.stdout), &rep); err != nil {
 		t.Fatalf("decode: %v\n%s", err, r.stdout)
@@ -34,10 +34,15 @@ func TestSlopComments(t *testing.T) {
 		"comments/restates-code order/order.go:20",
 		"comments/restates-code web/src/total.ts:13",
 	}
-	if got := slopFindings(t, "bad", "comments"); !slices.Equal(got, want) {
+	// change-narration is off unless the configuration turns it on.
+	if got := slopFindings(t, "bad", "comments"); !slices.Equal(got, want[2:]) {
+		t.Errorf("comment findings by default:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want[2:], "\n"))
+	}
+	on := writeConfig(t, `{"configVersion": 1, "rules": {"comments/change-narration": "advisory"}}`)
+	if got := slopFindings(t, "bad", "comments", "--config", on); !slices.Equal(got, want) {
 		t.Errorf("comment findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	r := cli(t, "analyze", "--repo", repos["slop"], "--base", "base", "--target", "bad", "--checks", "quick", "--actions", "0", "--no-cache")
+	r := cli(t, "analyze", "--repo", repos["slop"], "--base", "base", "--target", "bad", "--checks", "quick", "--actions", "0", "--no-cache", "--config", on)
 	head, _, _ := strings.Cut(r.stdout, "## Summary")
 	if r.code != 0 || strings.Count(head, ". Rewrite or delete the comment: ") != 4 {
 		t.Errorf("advisory, never failing; each comment is an action (exit %d):\n%s", r.code, head)

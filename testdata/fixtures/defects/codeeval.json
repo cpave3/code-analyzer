@@ -26,5 +26,8 @@
     "declarations": [
       ".env.example"
     ]
+  },
+  "rules": {
+    "comments/change-narration": "advisory"
   }
 }

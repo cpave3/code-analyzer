@@ -69,6 +69,9 @@ type Rule struct {
 	Severity Severity `json:"severity"` // default; an Impl may lower individual findings to advisory
 	Summary  string   `json:"summary"`
 	Limits   []string `json:"limits,omitempty"`
+	// DefaultOff: the rule runs only when the configuration sets a level for
+	// it (or its category); Severity is the level it then has by default.
+	DefaultOff bool `json:"defaultOff,omitempty"`
 }
 
 // Impl is one language's implementation of a rule.
@@ -173,7 +176,11 @@ func (r *Registry) Rules() []Rule {
 func (r *Registry) Checks() []config.Check {
 	var out []config.Check
 	for _, rule := range r.Rules() {
-		out = append(out, config.Check{Name: rule.ID, Default: config.Level(rule.Severity)})
+		def := config.Level(rule.Severity)
+		if rule.DefaultOff {
+			def = config.Off
+		}
+		out = append(out, config.Check{Name: rule.ID, Default: def})
 	}
 	return out
 }

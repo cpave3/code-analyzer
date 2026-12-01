@@ -93,7 +93,7 @@ var Rules = []rules.Rule{
 		Summary: "Committed analysis configuration turns a check off: a strict-family TypeScript compiler option set to false, an ESLint rule set to off, a golangci-lint linter disabled.",
 		Limits:  []string{"advisory: a bypass, not a defect; in change mode the comparison shows what a change newly relaxed", "only explicit settings in the files themselves: inherited (extends) settings, presets and command-line flags are not resolved", "JavaScript and YAML ESLint configs (eslint.config.js, .eslintrc.yml) are not read"}},
 
-	{ID: ChangeNarration, Category: rules.CatComments, Severity: rules.Advisory,
+	{ID: ChangeNarration, Category: rules.CatComments, Severity: rules.Advisory, DefaultOff: true,
 		Summary: "A comment narrates the change that wrote it (\"now uses\", \"changed to\", \"as requested\", \"refactored\") or defers the work (\"for now\", \"placeholder\", \"in a real implementation\") instead of describing the code.",
 		Limits: []string{"a fixed English lexicon, each phrase anchored against ordinary uses (\"returns the new value\", \"used to compute\", \"a temporary file\" do not match); narration in other words is missed",
 			"advisory: a reader decides whether the comment should describe the code or go"}},
