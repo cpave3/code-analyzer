@@ -101,30 +101,56 @@ func churnUnits(cs *change.Set, base, target *index.Snapshot) map[string]*churnU
 }
 
 // localGroups joins units of one language within two hops of each other in
-// the union of the base and target dependency graphs, largest group first,
-// then the group with the most units that changed behaviour first.
+// the union of the base and target dependency graphs: the group with the
+// most units that changed behaviour first, then the largest.
 func localGroups(units map[string]*churnUnit, base, target *index.Snapshot) [][]string {
-	adj := map[string]map[string]bool{}
-	link := func(a, b string) {
-		if adj[a] == nil {
-			adj[a] = map[string]bool{}
-		}
-		adj[a][b] = true
+	adj := undirected(base, target)
+	groups := joined(slices.Sorted(maps.Keys(units)), func(a, b string) bool {
+		return units[a].lang == units[b].lang && adj.near(a, b)
+	})
+	slices.SortFunc(groups, func(a, b []string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a[0], b[0])) })
+	behavioural := func(g []string) int {
+		return len(slices.DeleteFunc(slices.Clone(g), func(u string) bool { return !units[u].behavioural }))
 	}
-	for _, snap := range []*index.Snapshot{base, target} {
+	slices.SortStableFunc(groups, func(a, b []string) int { return cmp.Compare(behavioural(b), behavioural(a)) })
+	return groups
+}
+
+// adjacency is an undirected dependency graph between units.
+type adjacency map[string]map[string]bool
+
+// undirected is the union of the snapshots' dependency graphs, every edge
+// in both directions.
+func undirected(snaps ...*index.Snapshot) adjacency {
+	adj := adjacency{}
+	for _, snap := range snaps {
 		for _, g := range snap.Graphs {
 			for from, tos := range g.Edges {
 				for to := range tos {
-					link(from, to)
-					link(to, from)
+					adj.link(from, to)
+					adj.link(to, from)
 				}
 			}
 		}
 	}
-	near := func(a, b string) bool {
-		return adj[a][b] || slices.ContainsFunc(slices.Sorted(maps.Keys(adj[a])), func(m string) bool { return adj[m][b] })
+	return adj
+}
+
+func (adj adjacency) link(a, b string) {
+	if adj[a] == nil {
+		adj[a] = map[string]bool{}
 	}
-	names := slices.Sorted(maps.Keys(units))
+	adj[a][b] = true
+}
+
+// near: b is one or two hops from a.
+func (adj adjacency) near(a, b string) bool {
+	return adj[a][b] || slices.ContainsFunc(slices.Sorted(maps.Keys(adj[a])), func(m string) bool { return adj[m][b] })
+}
+
+// joined partitions names into the groups that related links, transitively
+// (union-find), each group in the order of names.
+func joined(names []string, related func(a, b string) bool) [][]string {
 	parent := map[string]string{}
 	var find func(string) string
 	find = func(x string) string {
@@ -136,7 +162,7 @@ func localGroups(units map[string]*churnUnit, base, target *index.Snapshot) [][]
 	}
 	for i, a := range names {
 		for _, b := range names[i+1:] {
-			if ra, rb := find(a), find(b); ra != rb && units[a].lang == units[b].lang && near(a, b) {
+			if ra, rb := find(a), find(b); ra != rb && related(a, b) {
 				parent[max(ra, rb)] = min(ra, rb)
 			}
 		}
@@ -145,11 +171,5 @@ func localGroups(units map[string]*churnUnit, base, target *index.Snapshot) [][]
 	for _, u := range names {
 		by[find(u)] = append(by[find(u)], u)
 	}
-	groups := slices.Collect(maps.Values(by))
-	slices.SortFunc(groups, func(a, b []string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a[0], b[0])) })
-	behavioural := func(g []string) int {
-		return len(slices.DeleteFunc(slices.Clone(g), func(u string) bool { return !units[u].behavioural }))
-	}
-	slices.SortStableFunc(groups, func(a, b []string) int { return cmp.Compare(behavioural(b), behavioural(a)) })
-	return groups
+	return slices.Collect(maps.Values(by))
 }

@@ -2,6 +2,7 @@ package scorev2
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"strings"
@@ -138,16 +139,25 @@ func (s *ChangeSize) addContext(cs *change.Set, target *index.Snapshot) {
 	sort.Strings(s.SyntaxErrorFiles)
 }
 
-// ContextText is the test churn, for the line that states the change.
-func (s ChangeSize) ContextText() string {
+// contextText is the test churn, for the line that states the change.
+func (s ChangeSize) contextText() string {
 	if s.ChangedTestFiles == 0 {
 		return ""
 	}
 	return fmt.Sprintf("; tests: %d file(s), %d changed lines (context, not evidence of correctness)", s.ChangedTestFiles, s.ChangedTestLines)
 }
 
-// SyntaxErrorText names the changed files with syntax errors, or "".
-func (s ChangeSize) SyntaxErrorText() string {
+// SizeRows writes the size of a change, with its test churn, and the
+// changed files with syntax errors as rows of a Markdown table.
+func (s ChangeSize) SizeRows(w io.Writer) {
+	fmt.Fprintf(w, "| Change size | %d changed supported source lines in %d files%s |\n", s.ChangedSupportedLines, s.ChangedSupportedFiles, s.contextText())
+	if t := s.syntaxErrorText(); t != "" {
+		fmt.Fprintf(w, "| Not reliably measured | %s |\n", t)
+	}
+}
+
+// syntaxErrorText names the changed files with syntax errors, or "".
+func (s ChangeSize) syntaxErrorText() string {
 	if len(s.SyntaxErrorFiles) == 0 {
 		return ""
 	}

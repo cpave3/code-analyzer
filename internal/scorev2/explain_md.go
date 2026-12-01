@@ -112,19 +112,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	fmt.Fprintf(w, "- **Fail on:** `%s`%s · scoring `%s` (experimental, uncalibrated)\n", r.FailOn, budgetNote(r), r.Scoring)
 	writeBlocking(w, r.Blocking)
 	writeConfig(w, r.Header)
-	fmt.Fprintf(w, "- **Change:** %d measured source file(s), %d changed lines", r.Size.ChangedSupportedFiles, r.Size.ChangedSupportedLines)
-	if len(r.Size.UnsupportedChangedFiles) > 0 {
-		var un []string
-		for l, n := range r.Size.UnsupportedChangedFiles {
-			un = append(un, fmt.Sprintf("%s %d", l, n))
-		}
-		fmt.Fprintf(w, "; not measured: %s", strings.Join(sortStrings(un), ", "))
-	}
-	fmt.Fprint(w, r.Size.ContextText())
-	fmt.Fprintln(w)
-	if t := r.Size.SyntaxErrorText(); t != "" {
-		fmt.Fprintf(w, "- **Not reliably measured:** %s\n", t)
-	}
+	writeChangeSize(w, r.Size)
 	l, c := r.Ledger, r.Changed
 	fmt.Fprintf(w, "- **Debt in scope:** %.2f → %.2f (%+.2f)\n", r.ScopeDebtBefore, r.ScopeDebtAfter, r.ScopeDebtAfter-r.ScopeDebtBefore)
 	if r.Relocated != nil {
@@ -176,4 +164,21 @@ func budgetNote(r *CheckReport) string {
 		return ""
 	}
 	return fmt.Sprintf(" (budget %g point(s): the change may add up to that much debt)", r.DebtBudget)
+}
+
+// writeChangeSize writes the line stating the change's size, what was not
+// measured and the test churn, and the line naming syntax-error files.
+func writeChangeSize(w io.Writer, s ChangeSize) {
+	fmt.Fprintf(w, "- **Change:** %d measured source file(s), %d changed lines", s.ChangedSupportedFiles, s.ChangedSupportedLines)
+	if len(s.UnsupportedChangedFiles) > 0 {
+		var un []string
+		for l, n := range s.UnsupportedChangedFiles {
+			un = append(un, fmt.Sprintf("%s %d", l, n))
+		}
+		fmt.Fprintf(w, "; not measured: %s", strings.Join(sortStrings(un), ", "))
+	}
+	fmt.Fprintln(w, s.contextText())
+	if t := s.syntaxErrorText(); t != "" {
+		fmt.Fprintf(w, "- **Not reliably measured:** %s\n", t)
+	}
 }

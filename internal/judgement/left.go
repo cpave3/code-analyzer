@@ -50,7 +50,7 @@ func leftUnused(r *run, _ config.Judgement) []found {
 	for _, u := range touchedUnits(r.in.Change.Files, r.in.Base, r.in.Target) {
 		before, after := refsOf(r.in.Base, u.unit, u.lang), refsOf(r.in.Target, u.unit, u.lang)
 		for _, b := range r.in.Base.Symbols {
-			if b.Package != u.unit || r.in.Base.Files[b.File].Language != u.lang || !leftCandidate(b) || before.prod[b.Name] == 0 {
+			if b.Package != u.unit || r.in.Base.Files[b.File].Language != u.lang || !b.Callable() || b.Exported || entryPoints[b.Name] || before.prod[b.Name] == 0 {
 				continue
 			}
 			t := target[b.Key]
@@ -65,11 +65,8 @@ func leftUnused(r *run, _ config.Judgement) []found {
 	return out
 }
 
-// leftCandidate: a non-exported production callable that is not an entry
-// point.
-func leftCandidate(s *model.Symbol) bool {
-	return s.Callable() && !s.Exported && s.Name != "main" && s.Name != "init" && s.Name != "_"
-}
+// entryPoints are callables called by the runtime, not by name.
+var entryPoints = map[string]bool{"main": true, "init": true, "_": true}
 
 // leftItem is the question about t, unless the dead-code rule already
 // reports it (a function nothing uses, tests included).

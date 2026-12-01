@@ -41,7 +41,8 @@ type DependencyChange struct {
 func apiChanges(cs *change.Set, base, target *index.Snapshot, scope Scope) []APIChange {
 	var out []APIChange
 	add := func(c string, s *model.Symbol, snap *index.Snapshot, a APIChange) {
-		if !scope.Match(s.File) || !isSourceSymbol(snap, s) {
+		f := snap.Files[s.File]
+		if !scope.Match(s.File) || f == nil || f.Class != model.ClassSource || !f.Supported() {
 			return
 		}
 		a.Change, a.Symbol = c, s.DisplayName()
@@ -61,11 +62,6 @@ func apiChanges(cs *change.Set, base, target *index.Snapshot, scope Scope) []API
 		}
 	}
 	return out
-}
-
-func isSourceSymbol(snap *index.Snapshot, s *model.Symbol) bool {
-	f := snap.Files[s.File]
-	return f != nil && f.Class == model.ClassSource && f.Supported()
 }
 
 // referencingFiles counts the files other than the declaring one that use
@@ -92,7 +88,6 @@ func referencingFiles(snap *index.Snapshot, s *model.Symbol) int {
 // dependencyChanges lists the internal edges in the target and not the
 // base (added) and the reverse (removed), from a unit in scope.
 func dependencyChanges(base, target *index.Snapshot, scope Scope) []DependencyChange {
-	var out []DependencyChange
 	ids := map[string]bool{}
 	for id := range base.Graphs {
 		ids[id] = true
@@ -100,30 +95,33 @@ func dependencyChanges(base, target *index.Snapshot, scope Scope) []DependencyCh
 	for id := range target.Graphs {
 		ids[id] = true
 	}
+	var out []DependencyChange
 	for _, id := range sortedKeys(ids) {
 		b, t := base.Graphs[id], target.Graphs[id]
-		out = append(out, edgeDiff("added", id, t, b, scope)...)
-		out = append(out, edgeDiff("removed", id, b, t, scope)...)
+		for _, d := range append(edgesOnlyIn(t, b, "added"), edgesOnlyIn(b, t, "removed")...) {
+			if scope.Match(d.Location.File) {
+				d.Language = id
+				out = append(out, d)
+			}
+		}
 	}
 	return out
 }
 
-// edgeDiff is the edges of g that other lacks, from units in scope, sorted.
-func edgeDiff(c, language string, g, other *lang.Graph, scope Scope) []DependencyChange {
+// edgesOnlyIn is the edges of g that other lacks, sorted, each with its
+// first import site.
+func edgesOnlyIn(g, other *lang.Graph, c string) []DependencyChange {
 	if g == nil {
 		return nil
 	}
 	var out []DependencyChange
 	for _, from := range sortedKeys(g.Edges) {
 		for _, to := range sortedKeys(g.Edges[from]) {
-			if other != nil && other.Edges[from][to] != nil {
-				continue
-			}
 			sites := g.Edges[from][to]
-			if len(sites) == 0 || !scope.Match(sites[0].File) {
+			if len(sites) == 0 || other != nil && other.Edges[from][to] != nil {
 				continue
 			}
-			out = append(out, DependencyChange{Change: c, Language: language, From: from, To: to, Location: Location{File: sites[0].File, StartLine: sites[0].Line}})
+			out = append(out, DependencyChange{Change: c, From: from, To: to, Location: Location{File: sites[0].File, StartLine: sites[0].Line}})
 		}
 	}
 	return out
