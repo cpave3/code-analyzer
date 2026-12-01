@@ -11,6 +11,12 @@ env:
   GOFLAGS: -mod=readonly
 
 tasks:
+  build:full:
+    cmds:
+      - task: web:install
+      - task: web:build
+      - task: build
+
   build:
     desc: Build bin/codeeval (also the binary the dogfood Stop hook runs)
     cmds:
