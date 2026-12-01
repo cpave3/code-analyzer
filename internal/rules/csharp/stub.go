@@ -10,34 +10,24 @@ import (
 
 var notImplemented = regexp.MustCompile(`^throw new (?:System\.)?NotImplementedException\b`)
 
+// stubThrow reports `throw new NotImplementedException()`, or a throw whose
+// message marks the body unimplemented.
+func stubThrow(f *rules.File, s *sitter.Node) bool {
+	return s.Kind() == "throw_statement" && (notImplemented.MatchString(f.Text(s)) || rules.MarkedLiteral(f, s, "string_literal", "verbatim_string_literal"))
+}
+
 // stubBody reports production methods whose whole body is
 // `throw new NotImplementedException()`, another exception with a
 // not-implemented message, or a TODO comment.
 func stubBody(c *rules.Context) {
-	for _, f := range c.Files {
-		if f.Test() {
-			continue
+	c.EachNode(true, []string{"method_declaration", "local_function_statement"}, func(f *rules.File, n *sitter.Node) {
+		body := n.ChildByFieldName("body")
+		if body == nil || body.Kind() != "block" {
+			return
 		}
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "method_declaration" && n.Kind() != "local_function_statement" {
-				return true
-			}
-			body := n.ChildByFieldName("body")
-			if body == nil || body.Kind() != "block" {
-				return true
-			}
-			var stmts []*sitter.Node
-			for _, s := range rules.Named(body) {
-				if s.Kind() != "comment" {
-					stmts = append(stmts, s)
-				}
-			}
-			stub := len(stmts) == 1 && stmts[0].Kind() == "throw_statement" &&
-				(notImplemented.MatchString(f.Text(stmts[0])) || rules.MarkedLiteral(f, stmts[0], "string_literal", "verbatim_string_literal"))
-			if stub || rules.TodoOnly(f, body, stmts) {
-				c.ReportStub(f, rules.Stub{Decl: n, Body: body, Stmts: stmts}, symbol(f, body))
-			}
-			return true
-		})
-	}
+		stmts := rules.Code(body)
+		if len(stmts) == 1 && stubThrow(f, stmts[0]) || rules.TodoOnly(f, body, stmts) {
+			c.ReportStub(f, rules.Stub{Decl: n, Body: body, Stmts: stmts}, symbol(f, body))
+		}
+	})
 }

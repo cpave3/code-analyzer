@@ -95,54 +95,40 @@ func failedCall(f *rules.File, ifs *sitter.Node, name string) string {
 	return "`" + call + "`"
 }
 
-// nextStatement reports whether a statement is followed by another in its
-// block.
-func nextStatement(n *sitter.Node) bool {
-	for s := n.NextNamedSibling(); s != nil; s = s.NextNamedSibling() {
-		if s.Kind() != "comment" {
-			return true
+// branchVerdict says what an `if err != nil` branch does after logging:
+// "" unless it only logs and more follows, or logs and returns a nil error.
+func branchVerdict(f *rules.File, n *sitter.Node, stmts []*sitter.Node) string {
+	logs := 0
+	for logs < len(stmts) && logCall(f, stmts[logs]) {
+		logs++
+	}
+	switch {
+	case logs == 0:
+		return ""
+	case logs == len(stmts) && rules.Followed(n):
+		return "execution continues"
+	case logs == len(stmts)-1 && nilReturn(f, stmts[logs]):
+		if fn := rules.Ancestor(n, "function_declaration", "method_declaration", "func_literal"); fn != nil && returnsError(f, fn) {
+			return "the function returns a nil error"
 		}
 	}
-	return false
+	return ""
 }
 
 // logAndContinue reports `if err != nil` branches that only log the error
 // and let execution continue, or log it and return nil as the error.
 func logAndContinue(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "if_statement" || n.ChildByFieldName("alternative") != nil {
-				return true
-			}
-			name := errNotNil(f, n.ChildByFieldName("condition"))
-			cons := n.ChildByFieldName("consequence")
-			if name == "" || cons == nil {
-				return true
-			}
-			stmts := statements(cons)
-			logs := 0
-			for logs < len(stmts) && logCall(f, stmts[logs]) {
-				logs++
-			}
-			var what string
-			switch {
-			case logs == 0:
-				return true
-			case logs == len(stmts) && nextStatement(n):
-				what = "execution continues"
-			case logs == len(stmts)-1 && nilReturn(f, stmts[logs]):
-				fn := rules.Ancestor(n, "function_declaration", "method_declaration", "func_literal")
-				if fn == nil || !returnsError(f, fn) {
-					return true
-				}
-				what = "the function returns a nil error"
-			default:
-				return true
-			}
-			sym := funcName(f, n)
-			c.At(f, n, sym, "logcont:"+name+"|"+rules.Norm(f.Text(cons)),
-				fmt.Sprintf("`if %s != nil` only logs: the error is logged and %s as if %s succeeded. Return or handle the error", name, what, failedCall(f, n, name)), "")
-			return true
-		})
-	}
+	c.EachNode(false, []string{"if_statement"}, func(f *rules.File, n *sitter.Node) {
+		name := errNotNil(f, n.ChildByFieldName("condition"))
+		cons := n.ChildByFieldName("consequence")
+		if name == "" || cons == nil || n.ChildByFieldName("alternative") != nil {
+			return
+		}
+		what := branchVerdict(f, n, statements(cons))
+		if what == "" {
+			return
+		}
+		c.At(f, n, funcName(f, n), "logcont:"+name+"|"+rules.Norm(f.Text(cons)),
+			fmt.Sprintf("`if %s != nil` only logs: the error is logged and %s as if %s succeeded. Return or handle the error", name, what, failedCall(f, n, name)), "")
+	})
 }

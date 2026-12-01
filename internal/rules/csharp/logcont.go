@@ -22,51 +22,47 @@ func logStatement(f *rules.File, s *sitter.Node) bool {
 
 var csConstant = map[string]bool{"null_literal": true, "boolean_literal": true, "integer_literal": true, "real_literal": true, "string_literal": true, "default_expression": true}
 
+// blockOf is a node's block child, or nil.
+func blockOf(n *sitter.Node) *sitter.Node {
+	for _, ch := range rules.Named(n) {
+		if ch.Kind() == "block" {
+			return ch
+		}
+	}
+	return nil
+}
+
+// catchVerdict says what a catch block does after logging: "" unless it
+// only logs and the code after the try carries on, or logs and returns a
+// constant.
+func catchVerdict(f *rules.File, try *sitter.Node, stmts []*sitter.Node) string {
+	logs := 0
+	for logs < len(stmts) && logStatement(f, stmts[logs]) {
+		logs++
+	}
+	switch {
+	case logs == 0:
+		return ""
+	case logs == len(stmts) && rules.Followed(try):
+		return "execution continues"
+	case logs == len(stmts)-1 && stmts[logs].Kind() == "return_statement":
+		if vals := rules.Named(stmts[logs]); len(vals) == 1 && csConstant[vals[0].Kind()] {
+			return "a constant (`" + rules.Norm(f.Text(vals[0])) + "`) is returned"
+		}
+	}
+	return ""
+}
+
 // logAndContinue reports catch blocks that only log the exception while the
 // code after the try carries on, or log it and return a constant.
 func logAndContinue(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "catch_clause" {
-				return true
-			}
-			var body *sitter.Node
-			for _, ch := range rules.Named(n) {
-				if ch.Kind() == "block" {
-					body = ch
-				}
-			}
-			try := n.Parent()
-			if body == nil || try == nil || try.Kind() != "try_statement" {
-				return true
-			}
-			var stmts []*sitter.Node
-			for _, s := range rules.Named(body) {
-				if s.Kind() != "comment" {
-					stmts = append(stmts, s)
-				}
-			}
-			logs := 0
-			for logs < len(stmts) && logStatement(f, stmts[logs]) {
-				logs++
-			}
-			var what string
-			switch {
-			case logs == 0:
-				return true
-			case logs == len(stmts) && try.NextNamedSibling() != nil && try.NextNamedSibling().Kind() != "comment":
-				what = "execution continues"
-			case logs == len(stmts)-1 && stmts[logs].Kind() == "return_statement":
-				vals := rules.Named(stmts[logs])
-				if len(vals) != 1 || !csConstant[vals[0].Kind()] {
-					return true
-				}
-				what = "a constant (`" + rules.Norm(f.Text(vals[0])) + "`) is returned"
-			default:
-				return true
-			}
+	c.EachNode(false, []string{"catch_clause"}, func(f *rules.File, n *sitter.Node) {
+		body, try := blockOf(n), n.Parent()
+		if body == nil || try == nil || try.Kind() != "try_statement" {
+			return
+		}
+		if what := catchVerdict(f, try, rules.Code(body)); what != "" {
 			at(c, f, n, "logcont:"+rules.Norm(f.Text(body)), fmt.Sprintf("the catch block only logs: the error is logged and %s as if the try block succeeded. Rethrow, return or handle the error", what), "")
-			return true
-		})
-	}
+		}
+	})
 }

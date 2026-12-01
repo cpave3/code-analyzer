@@ -16,6 +16,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 	"github.com/cameron/code-evaluator/internal/model"
+	"github.com/cameron/code-evaluator/internal/rules"
 )
 
 const islandCaveat = "References are matched by name: the same name in older code, even in a string or comment, hides an island, so one can be missed but not made up; " +
@@ -187,14 +188,7 @@ func defaultExport(n *sitter.Node, src []byte, spans []span) {
 	}
 }
 
-func hasChild(n *sitter.Node, kind string) bool {
-	for i := uint(0); i < n.ChildCount(); i++ {
-		if n.Child(i).Kind() == kind {
-			return true
-		}
-	}
-	return false
-}
+func hasChild(n *sitter.Node, kind string) bool { return rules.HasChild(n, kind) }
 
 // declaredName: n is the name a declaration declares, not a use of it. Only
 // declaration kinds count: a JSX tag, a generic or qualified type and an

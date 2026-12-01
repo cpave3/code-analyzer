@@ -25,46 +25,49 @@ type param struct {
 
 // paramList is a callable's parameters in order, the receiver left out.
 func (g *grammar) paramList(fn *sitter.Node, src []byte) []param {
-	var out []param
 	if g == goGrammar {
-		for _, p := range named(fn.ChildByFieldName("parameters")) {
-			names := fieldNodes(p, "name")
-			v := p.Kind() == "variadic_parameter_declaration"
-			if len(names) == 0 {
-				out = append(out, param{variadic: v})
-			}
-			for _, n := range names {
-				out = append(out, param{name: n.Utf8Text(src), variadic: v})
-			}
-		}
-		return out
+		return goParamList(fn, src)
 	}
-	ps := fn.ChildByFieldName("parameters")
-	if ps == nil {
-		if p := fn.ChildByFieldName("parameter"); p != nil {
-			return []param{{name: p.Utf8Text(src)}}
+	return tsParamList(fn, src)
+}
+
+func goParamList(fn *sitter.Node, src []byte) []param {
+	var out []param
+	for _, p := range named(fn.ChildByFieldName("parameters")) {
+		v := p.Kind() == "variadic_parameter_declaration"
+		names := fieldNodes(p, "name")
+		if len(names) == 0 {
+			out = append(out, param{variadic: v})
 		}
-		return nil
-	}
-	for _, p := range named(ps) {
-		if p.Kind() != "required_parameter" && p.Kind() != "optional_parameter" {
-			continue
+		for _, n := range names {
+			out = append(out, param{name: n.Utf8Text(src), variadic: v})
 		}
-		pat := p.ChildByFieldName("pattern")
-		pr := param{optional: p.Kind() == "optional_parameter" || p.ChildByFieldName("value") != nil}
-		switch {
-		case pat == nil:
-		case pat.Kind() == "identifier":
-			pr.name = pat.Utf8Text(src)
-		case pat.Kind() == "rest_pattern":
-			pr.variadic = true
-		}
-		if pr.name == "this" {
-			continue
-		}
-		out = append(out, pr)
 	}
 	return out
+}
+
+func tsParamList(fn *sitter.Node, src []byte) []param {
+	if p := fn.ChildByFieldName("parameter"); p != nil {
+		return []param{{name: p.Utf8Text(src)}}
+	}
+	var out []param
+	for _, p := range named(fn.ChildByFieldName("parameters")) {
+		if p.Kind() == "required_parameter" || p.Kind() == "optional_parameter" {
+			if pr := tsParam(p, src); pr.name != "this" {
+				out = append(out, pr)
+			}
+		}
+	}
+	return out
+}
+
+func tsParam(p *sitter.Node, src []byte) param {
+	pr := param{optional: p.Kind() == "optional_parameter" || p.ChildByFieldName("value") != nil}
+	if pat := p.ChildByFieldName("pattern"); pat != nil {
+		pr.name = map[bool]string{true: pat.Utf8Text(src)}[pat.Kind() == "identifier"]
+		pr.variadic = pat.Kind() == "rest_pattern"
+	}
+	return pr
 }
 
 // callSite is one call's arguments, in its caller's source.
@@ -73,52 +76,77 @@ type callSite struct {
 	src  []byte
 }
 
+// argsOf are a call's arguments, comments left out.
+func argsOf(call *sitter.Node) []*sitter.Node {
+	var out []*sitter.Node
+	for _, a := range named(call.ChildByFieldName("arguments")) {
+		if a.Kind() != "comment" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// callsOf are the calls of c in caller's body.
+func callsOf(c, caller *callable) []callSite {
+	var out []callSite
+	g := c.file.g
+	sitterutil.Walk(caller.body, func(n *sitter.Node) bool {
+		if n.Kind() == g.call {
+			if name, member := g.callee(n, caller.file.src); name == c.sym.Name && c.reachable(caller, call{name, member, 0}) {
+				out = append(out, callSite{argsOf(n), caller.file.src})
+			}
+		}
+		return true
+	})
+	return out
+}
+
 // callArgs are the argument lists of every call of a new function, found in
 // the changed code. ok is false unless every use of its name is one of
 // these calls (none as a value, at top level, from a test, or of a
 // same-named function).
 func (r *run) callArgs(c *callable) (sites []callSite, ok bool) {
-	g := c.file.g
 	for _, caller := range r.changed {
-		if caller == c || caller.file.g != g || caller.body == nil {
-			continue
+		if caller != c && caller.file.g == c.file.g && caller.body != nil {
+			sites = append(sites, callsOf(c, caller)...)
 		}
-		sitterutil.Walk(caller.body, func(n *sitter.Node) bool {
-			if n.Kind() != g.call {
-				return true
-			}
-			if name, member := g.callee(n, caller.file.src); name == c.sym.Name && c.reachable(caller, call{name, member, 0}) {
-				var args []*sitter.Node
-				for _, a := range named(n.ChildByFieldName("arguments")) {
-					if a.Kind() != "comment" {
-						args = append(args, a)
-					}
-				}
-				sites = append(sites, callSite{args, caller.file.src})
-			}
-			return true
-		})
 	}
 	ok = len(sites) > 0 && r.named(c.sym, model.ClassSource) == len(sites) && r.named(c.sym, model.ClassTest) == 0
 	return sites, ok
 }
 
+var literalKinds = map[string]bool{"true": true, "false": true, "nil": true, "null": true, "undefined": true, "int_literal": true, "float_literal": true,
+	"rune_literal": true, "interpreted_string_literal": true, "raw_string_literal": true, "number": true, "string": true}
+
 // literal is an argument's text when it is a literal, else "".
-func literal(g *grammar, n *sitter.Node, src []byte) string {
-	switch n.Kind() {
-	case "true", "false", "nil", "null", "undefined", "int_literal", "float_literal", "rune_literal",
-		"interpreted_string_literal", "raw_string_literal", "number", "string":
-		return n.Utf8Text(src)
-	case "identifier":
-		if g != goGrammar && n.Utf8Text(src) == "undefined" {
-			return "undefined"
-		}
-	case "template_string":
-		if !rules.Contains(n, "template_substitution") {
-			return n.Utf8Text(src)
-		}
+func literal(n *sitter.Node, src []byte) string {
+	text := n.Utf8Text(src)
+	switch {
+	case literalKinds[n.Kind()]:
+		return text
+	case n.Kind() == "identifier" && text == "undefined":
+		return text
+	case n.Kind() == "template_string" && !rules.Contains(n, "template_substitution"):
+		return text
 	}
 	return ""
+}
+
+// sameLiteral is the literal every site passes at position i, or "".
+func sameLiteral(sites []callSite, i int) string {
+	v := ""
+	for _, s := range sites {
+		lit := ""
+		if i < len(s.args) {
+			lit = literal(s.args[i], s.src)
+		}
+		if lit == "" || v != "" && lit != v {
+			return ""
+		}
+		v = lit
+	}
+	return v
 }
 
 // plainFunction reports a new function (not a method) to ask about.
@@ -126,47 +154,46 @@ func plainFunction(c *callable) bool {
 	return c.sym.Kind == model.KindFunction && c.body != nil && c.fn != nil
 }
 
+// askable reports a new plain function, private when that is required,
+// every use of which is a call in the change: its call sites.
+func (r *run) askable(c *callable, private bool) ([]callSite, bool) {
+	if !plainFunction(c) || private && !c.file.g.private(c.sym) {
+		return nil, false
+	}
+	return r.callArgs(c)
+}
+
 // constantArguments finds new private functions where every call (two or
 // more) passes the same literal for a parameter.
 func constantArguments(r *run, _ config.Judgement) []found {
 	var out []found
 	for _, c := range r.fresh {
-		g := c.file.g
-		if !plainFunction(c) || !g.private(c.sym) {
-			continue
-		}
-		sites, ok := r.callArgs(c)
+		sites, ok := r.askable(c, true)
 		if !ok || len(sites) < 2 {
 			continue // one caller passing a literal says little
 		}
-		var hits []string
-		var question string
-		for i, p := range g.paramList(c.fn, c.file.src) {
-			if p.variadic || p.name == "" || p.name == "_" {
-				continue
-			}
-			v := ""
-			for _, site := range sites {
-				lit := ""
-				if i < len(site.args) {
-					lit = literal(g, site.args[i], site.src)
-				}
-				if lit == "" || v != "" && lit != v {
-					v = ""
-					break
-				}
-				v = lit
-			}
-			if v != "" {
+		var hits, questions []string
+		for i, p := range c.file.g.paramList(c.fn, c.file.src) {
+			if v := sameLiteral(sites, i); v != "" && !p.variadic && p.name != "" && p.name != "_" {
 				hits = append(hits, fmt.Sprintf("`%s` for `%s`", v, p.name))
-				if question == "" {
-					question = fmt.Sprintf("Every caller passes `%s` for `%s`: is the parameter needed?", v, p.name)
-				}
+				questions = append(questions, fmt.Sprintf("Every caller passes `%s` for `%s`: is the parameter needed?", v, p.name))
 			}
 		}
 		if len(hits) > 0 {
-			out = append(out, found{c: c, question: question, caveat: speculativeCaveat,
+			out = append(out, found{c: c, question: questions[0], caveat: speculativeCaveat,
 				detail: fmt.Sprintf("new private function; its %d call(s) all pass %s", len(sites), strings.Join(hits, ", "))})
+		}
+	}
+	return out
+}
+
+// unpassed are the optional and variadic parameters no site passes.
+func unpassed(params []param, sites []callSite) []string {
+	var out []string
+	for i, p := range params {
+		passed := slices.ContainsFunc(sites, func(s callSite) bool { return len(s.args) > i })
+		if (p.optional || p.variadic) && !passed {
+			out = append(out, "`"+cmpOr(p.name, "...")+"`")
 		}
 	}
 	return out
@@ -177,28 +204,11 @@ func constantArguments(r *run, _ config.Judgement) []found {
 func unusedOptions(r *run, _ config.Judgement) []found {
 	var out []found
 	for _, c := range r.fresh {
-		if !plainFunction(c) {
-			continue
-		}
-		g := c.file.g
-		params := g.paramList(c.fn, c.file.src)
-		if !slices.ContainsFunc(params, func(p param) bool { return p.optional || p.variadic }) {
-			continue
-		}
-		sites, ok := r.callArgs(c)
+		sites, ok := r.askable(c, false)
 		if !ok {
 			continue
 		}
-		var unused []string
-		for i, p := range params {
-			if !p.optional && !p.variadic {
-				continue
-			}
-			if !slices.ContainsFunc(sites, func(s callSite) bool { return len(s.args) > i }) {
-				unused = append(unused, "`"+cmpOr(p.name, "...")+"`")
-			}
-		}
-		if len(unused) > 0 {
+		if unused := unpassed(c.file.g.paramList(c.fn, c.file.src), sites); len(unused) > 0 {
 			out = append(out, found{c: c, caveat: speculativeCaveat,
 				question: fmt.Sprintf("No caller passes %s: is the option needed yet?", strings.Join(unused, ", ")),
 				detail:   fmt.Sprintf("new function with an optional or variadic parameter that none of its %d call(s) passes: %s", len(sites), strings.Join(unused, ", "))})
@@ -214,33 +224,33 @@ func cmpOr(a, b string) string {
 	return b
 }
 
+// unread are the named parameters c's body never reads.
+func unread(c *callable) []string {
+	used := map[string]bool{}
+	sitterutil.Walk(c.body, func(n *sitter.Node) bool {
+		if n.Kind() == "identifier" || n.Kind() == "shorthand_property_identifier" {
+			used[n.Utf8Text(c.file.src)] = true
+		}
+		return true
+	})
+	var out []string
+	for _, p := range c.file.g.paramList(c.fn, c.file.src) {
+		if p.name != "" && !strings.HasPrefix(p.name, "_") && !used[p.name] {
+			out = append(out, "`"+p.name+"`")
+		}
+	}
+	return out
+}
+
 // unusedParameters finds new private functions, only ever called, with a
 // parameter their body never reads.
 func unusedParameters(r *run, _ config.Judgement) []found {
 	var out []found
 	for _, c := range r.fresh {
-		g := c.file.g
-		if !plainFunction(c) || !g.private(c.sym) {
+		if _, ok := r.askable(c, true); !ok {
 			continue
 		}
-		if _, ok := r.callArgs(c); !ok {
-			continue
-		}
-		used := map[string]bool{}
-		sitterutil.Walk(c.body, func(n *sitter.Node) bool {
-			switch n.Kind() {
-			case "identifier", "shorthand_property_identifier":
-				used[n.Utf8Text(c.file.src)] = true
-			}
-			return true
-		})
-		var unused []string
-		for _, p := range g.paramList(c.fn, c.file.src) {
-			if p.name != "" && p.name != "_" && !strings.HasPrefix(p.name, "_") && !used[p.name] {
-				unused = append(unused, "`"+p.name+"`")
-			}
-		}
-		if len(unused) > 0 {
+		if unused := unread(c); len(unused) > 0 {
 			out = append(out, found{c: c, caveat: speculativeCaveat,
 				question: fmt.Sprintf("The body never reads %s: drop the parameter?", strings.Join(unused, ", ")),
 				detail:   fmt.Sprintf("new private function whose body never reads %s, and every use of it is a call", strings.Join(unused, ", "))})
@@ -254,15 +264,11 @@ func unusedParameters(r *run, _ config.Judgement) []found {
 func declaration(f *file, s *model.Symbol, kinds ...string) *sitter.Node {
 	var out *sitter.Node
 	sitterutil.Walk(f.tree.RootNode(), func(n *sitter.Node) bool {
-		if out != nil {
-			return false
+		nm := n.ChildByFieldName("name")
+		if out == nil && slices.Contains(kinds, n.Kind()) && int(n.StartPosition().Row)+1 == s.StartLine && nm != nil && nm.Utf8Text(f.src) == s.Name {
+			out = n
 		}
-		if slices.Contains(kinds, n.Kind()) && int(n.StartPosition().Row)+1 == s.StartLine {
-			if nm := n.ChildByFieldName("name"); nm != nil && nm.Utf8Text(f.src) == s.Name {
-				out = n
-			}
-		}
-		return true
+		return out == nil
 	})
 	return out
 }
@@ -272,32 +278,28 @@ func declaration(f *file, s *model.Symbol, kinds ...string) *sitter.Node {
 // is not known here).
 func goInterfaceMethods(f *file, s *model.Symbol) ([]string, bool) {
 	spec := declaration(f, s, "type_spec")
-	if spec == nil {
-		return nil, false
-	}
-	it := spec.ChildByFieldName("type")
-	if it == nil || it.Kind() != "interface_type" {
+	if spec == nil || spec.ChildByFieldName("type") == nil || spec.ChildByFieldName("type").Kind() != "interface_type" {
 		return nil, false
 	}
 	var names []string
-	for _, m := range named(it) {
-		switch m.Kind() {
-		case "method_elem", "method_spec":
-			names = append(names, m.ChildByFieldName("name").Utf8Text(f.src))
-		case "comment":
-		default:
+	for _, m := range named(spec.ChildByFieldName("type")) {
+		if m.Kind() != "method_elem" && m.Kind() != "method_spec" && m.Kind() != "comment" {
 			return nil, false
+		}
+		if m.Kind() != "comment" {
+			names = append(names, m.ChildByFieldName("name").Utf8Text(f.src))
 		}
 	}
 	return names, len(names) > 0
 }
 
-// goImplementers counts the types with every named method, by receiver
-// type, in production files and in tests.
-func (r *run) goImplementers(methods []string) (source []string, tests int) {
-	type recv struct{ pkg, typ string }
-	have := map[recv]map[string]bool{}
-	inTest := map[recv]bool{}
+// recv is a Go receiver type in a package.
+type recv struct{ pkg, typ string }
+
+// goMethodSets are the method names of each receiver type, and whether a
+// test file declares any of them.
+func (r *run) goMethodSets() (map[recv]map[string]bool, map[recv]bool) {
+	have, inTest := map[recv]map[string]bool{}, map[recv]bool{}
 	for _, s := range r.in.Target.Symbols {
 		f := r.in.Target.Files[s.File]
 		if s.Kind != model.KindMethod || f == nil || f.Language != goGrammar.id {
@@ -310,17 +312,51 @@ func (r *run) goImplementers(methods []string) (source []string, tests int) {
 		have[k][s.Name] = true
 		inTest[k] = inTest[k] || f.Class == model.ClassTest
 	}
+	return have, inTest
+}
+
+// goImplementers counts the types with every named method, by receiver
+// type, in production files and in tests.
+func (r *run) goImplementers(methods []string) (source []string, tests int) {
+	have, inTest := r.goMethodSets()
 	for k, ms := range have {
-		if !slices.ContainsFunc(methods, func(m string) bool { return !ms[m] }) {
-			if inTest[k] {
-				tests++
-			} else {
-				source = append(source, k.typ)
-			}
+		switch {
+		case slices.ContainsFunc(methods, func(m string) bool { return !ms[m] }):
+		case inTest[k]:
+			tests++
+		default:
+			source = append(source, k.typ)
 		}
 	}
 	slices.Sort(source)
 	return source, tests
+}
+
+var classKinds = map[string]bool{"class_declaration": true, "abstract_class_declaration": true, "class": true}
+
+// extends reports whether a class node extends name.
+func extends(f *file, cls *sitter.Node, name string) bool {
+	for _, h := range named(cls) {
+		for _, ext := range named(h) {
+			v := ext.ChildByFieldName("value")
+			if h.Kind() == "class_heritage" && ext.Kind() == "extends_clause" && v != nil && v.Utf8Text(f.src) == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// subclassesIn names the classes in f that extend name.
+func subclassesIn(f *file, name string) []string {
+	var out []string
+	sitterutil.Walk(f.tree.RootNode(), func(n *sitter.Node) bool {
+		if classKinds[n.Kind()] && extends(f, n, name) {
+			out = append(out, n.ChildByFieldName("name").Utf8Text(f.src))
+		}
+		return true
+	})
+	return out
 }
 
 // tsSubclasses names the classes that extend an abstract class, in
@@ -335,31 +371,36 @@ func (r *run) tsSubclasses(name string) (source []string, tests int) {
 		if f == nil {
 			continue
 		}
-		sitterutil.Walk(f.tree.RootNode(), func(n *sitter.Node) bool {
-			if n.Kind() != "class_declaration" && n.Kind() != "abstract_class_declaration" && n.Kind() != "class" {
-				return true
-			}
-			for _, h := range named(n) {
-				if h.Kind() != "class_heritage" {
-					continue
-				}
-				for _, ext := range named(h) {
-					if ext.Kind() != "extends_clause" {
-						continue
-					}
-					if v := ext.ChildByFieldName("value"); v != nil && v.Utf8Text(f.src) == name {
-						if ix.Class == model.ClassTest {
-							tests++
-						} else {
-							source = append(source, n.ChildByFieldName("name").Utf8Text(f.src))
-						}
-					}
-				}
-			}
-			return true
-		})
+		subs := subclassesIn(f, name)
+		if ix.Class == model.ClassTest {
+			tests += len(subs)
+		} else {
+			source = append(source, subs...)
+		}
 	}
 	return source, tests
+}
+
+// implementations are a new abstraction's implementations in production
+// code and tests, with the detail to report; ok is false for anything that
+// is not an abstraction this detector reads.
+func (r *run) implementations(f *file, s *model.Symbol) (impls []string, tests int, detail string, ok bool) {
+	switch f.g {
+	case goGrammar:
+		methods, ok := goInterfaceMethods(f, s)
+		if !ok {
+			return nil, 0, "", false
+		}
+		impls, tests = r.goImplementers(methods)
+		return impls, tests, fmt.Sprintf("new interface with %d method(s); only `%%s` has them all (by name), and no test type does", len(methods)), true
+	case tsGrammar:
+		if declaration(f, s, "abstract_class_declaration") == nil {
+			return nil, 0, "", false
+		}
+		impls, tests = r.tsSubclasses(s.Name)
+		return impls, tests, "new abstract class; only `%s` extends it, and no test class does", true
+	}
+	return nil, 0, "", false
 }
 
 // singleImplementations finds new Go interfaces that exactly one type
@@ -376,31 +417,10 @@ func singleImplementations(r *run, _ config.Judgement) []found {
 		if f == nil {
 			continue
 		}
-		var impls []string
-		var tests int
-		what := ""
-		switch f.g {
-		case goGrammar:
-			methods, ok := goInterfaceMethods(f, s)
-			if !ok {
-				continue
-			}
-			impls, tests = r.goImplementers(methods)
-			what = fmt.Sprintf("new interface with %d method(s); only `%%s` has them all (by name), and no test type does", len(methods))
-		case tsGrammar:
-			if declaration(f, s, "abstract_class_declaration") == nil {
-				continue
-			}
-			impls, tests = r.tsSubclasses(s.Name)
-			what = "new abstract class; only `%s` extends it, and no test class does"
-		default:
-			continue
+		if impls, tests, detail, ok := r.implementations(f, s); ok && len(impls) == 1 && tests == 0 {
+			out = append(out, found{c: &callable{sym: s, file: f}, detail: fmt.Sprintf(detail, impls[0]),
+				caveat: "implementations are matched by method name (Go) or extends clause (TypeScript) across the repository; generated, vendored and unsupported files are not seen"})
 		}
-		if len(impls) != 1 || tests != 0 {
-			continue
-		}
-		out = append(out, found{c: &callable{sym: s, file: f}, detail: fmt.Sprintf(what, impls[0]),
-			caveat: "implementations are matched by method name (Go) or extends clause (TypeScript) across the repository; generated, vendored and unsupported files are not seen"})
 	}
 	return out
 }

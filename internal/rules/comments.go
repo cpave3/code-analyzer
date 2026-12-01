@@ -56,37 +56,41 @@ func declarationKind(kind string) bool {
 	return false
 }
 
+// lone reports a one-line comment on its own line, not part of a group.
+func lone(f *File, n *sitter.Node) bool {
+	row := n.StartPosition().Row
+	if n.EndPosition().Row != row || Inline(f, n) {
+		return false
+	}
+	prev := n.PrevNamedSibling()
+	return prev == nil || prev.Kind() != "comment" || prev.EndPosition().Row+1 != row || Inline(f, prev)
+}
+
+// statementBelow is the one-line statement directly below a lone comment
+// in a block (one of blocks), or nil.
+func statementBelow(f *File, n *sitter.Node, blocks map[string]bool) *sitter.Node {
+	if p := n.Parent(); p == nil || !blocks[p.Kind()] || !lone(f, n) {
+		return nil
+	}
+	row := n.StartPosition().Row
+	next := n.NextNamedSibling()
+	if next == nil || next.Kind() == "comment" || declarationKind(next.Kind()) || next.StartPosition().Row != row+1 || next.EndPosition().Row != row+1 {
+		return nil
+	}
+	return next
+}
+
 // RestatingComments reports a one-line comment, alone, directly above a
 // one-line statement in a block (one of blocks) whose content words all
 // occur in that statement: it says nothing the code does not.
 func RestatingComments(c *Context, blocks map[string]bool, symbol SymbolOf) {
-	for _, f := range c.Files {
-		Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "comment" {
-				return true
-			}
-			if p := n.Parent(); p == nil || !blocks[p.Kind()] {
-				return false
-			}
-			row := n.StartPosition().Row
-			if n.EndPosition().Row != row || Inline(f, n) {
-				return false
-			}
-			if prev := n.PrevNamedSibling(); prev != nil && prev.Kind() == "comment" && prev.EndPosition().Row+1 == row && !Inline(f, prev) {
-				return false // part of a longer comment
-			}
-			next := n.NextNamedSibling()
-			if next == nil || next.Kind() == "comment" || declarationKind(next.Kind()) ||
-				next.StartPosition().Row != row+1 || next.EndPosition().Row != row+1 {
-				return false
-			}
-			body := CommentBody(f.Text(n))
-			if Tooling(body) || !Restates(body, f.Text(next)) {
-				return false
-			}
-			c.At(f, n, symbol(f, n), "restates:"+Norm(body)+"|"+Norm(f.Text(next)),
-				fmt.Sprintf("comment %s restates the statement below it (`%s`): say why, or delete it", quote(body), Norm(f.Text(next))), "")
-			return false
-		})
-	}
+	c.EachNode(false, []string{"comment"}, func(f *File, n *sitter.Node) {
+		next := statementBelow(f, n, blocks)
+		body := CommentBody(f.Text(n))
+		if next == nil || Tooling(body) || !Restates(body, f.Text(next)) {
+			return
+		}
+		c.At(f, n, symbol(f, n), "restates:"+Norm(body)+"|"+Norm(f.Text(next)),
+			fmt.Sprintf("comment %s restates the statement below it (`%s`): say why, or delete it", quote(body), Norm(f.Text(next))), "")
+	})
 }

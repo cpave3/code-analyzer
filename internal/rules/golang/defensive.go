@@ -2,6 +2,7 @@ package golang
 
 import (
 	"fmt"
+	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
@@ -67,33 +68,54 @@ func neverNil(f *rules.File, v *sitter.Node) bool {
 func touches(f *rules.File, s *sitter.Node, name string) bool {
 	found := false
 	rules.Walk(s, func(n *sitter.Node) bool {
-		if found {
+		if n.Kind() == "func_literal" {
+			found = found || rules.CountIdents(f, n, map[string]bool{"identifier": true})[name] > 0
 			return false
 		}
-		switch n.Kind() {
-		case "assignment_statement", "short_var_declaration", "var_spec":
-			if l := n.ChildByFieldName("left"); l != nil && rules.CountIdents(f, l, map[string]bool{"identifier": true})[name] > 0 {
-				found = true
-			}
-			if nm := n.ChildByFieldName("name"); nm != nil && f.Text(nm) == name {
-				found = true
-			}
-		case "inc_dec_statement":
-			found = f.Text(rules.Named(n)[0]) == name
-		case "unary_expression":
-			if a := n.ChildByFieldName("operand"); f.Text(n.ChildByFieldName("operator")) == "&" && a != nil && f.Text(a) == name {
-				found = true
-			}
-		case "func_literal":
-			found = rules.CountIdents(f, n, map[string]bool{"identifier": true})[name] > 0
-			return false
-		}
+		found = found || assignsName(f, n, name) || addressOf(f, n, name)
 		return !found
 	})
 	return found
 }
 
+var idents = map[string]bool{"identifier": true}
+
+// assignsName reports an assignment, declaration or ++/-- of name.
+func assignsName(f *rules.File, n *sitter.Node, name string) bool {
+	switch n.Kind() {
+	case "assignment_statement", "short_var_declaration":
+		l := n.ChildByFieldName("left")
+		return l != nil && rules.CountIdents(f, l, idents)[name] > 0
+	case "var_spec":
+		return rules.CountIdents(f, n, idents)[name] > 0
+	case "inc_dec_statement":
+		return f.Text(rules.Named(n)[0]) == name
+	}
+	return false
+}
+
+// addressOf reports &name.
+func addressOf(f *rules.File, n *sitter.Node, name string) bool {
+	a := n.ChildByFieldName("operand")
+	return n.Kind() == "unary_expression" && f.Text(n.ChildByFieldName("operator")) == "&" && a != nil && f.Text(a) == name
+}
+
 var simple = map[string]bool{"expression_statement": true, "assignment_statement": true, "short_var_declaration": true, "inc_dec_statement": true, "send_statement": true}
+
+// dereferenced is the name n reads a field of, or dereferences with *.
+func dereferenced(f *rules.File, n *sitter.Node) string {
+	switch n.Kind() {
+	case "selector_expression":
+		if op := n.ChildByFieldName("operand"); op != nil && op.Kind() == "identifier" && !calledFunction(n) {
+			return f.Text(op)
+		}
+	case "unary_expression":
+		if a := n.ChildByFieldName("operand"); f.Text(n.ChildByFieldName("operator")) == "*" && a != nil && a.Kind() == "identifier" {
+			return f.Text(a)
+		}
+	}
+	return ""
+}
 
 // derefs lists names whose fields s reads, or that s dereferences with *,
 // unconditionally: not inside a closure or behind && / ||.
@@ -103,22 +125,11 @@ func derefs(f *rules.File, s *sitter.Node) []string {
 	}
 	var out []string
 	rules.Walk(s, func(n *sitter.Node) bool {
-		switch n.Kind() {
-		case "func_literal":
+		if o := f.Text(n.ChildByFieldName("operator")); n.Kind() == "func_literal" || n.Kind() == "binary_expression" && (o == "&&" || o == "||") {
 			return false
-		case "binary_expression":
-			if o := f.Text(n.ChildByFieldName("operator")); o == "&&" || o == "||" {
-				return false
-			}
-		case "selector_expression":
-			op := n.ChildByFieldName("operand")
-			if op != nil && op.Kind() == "identifier" && !calledFunction(n) {
-				out = append(out, f.Text(op))
-			}
-		case "unary_expression":
-			if a := n.ChildByFieldName("operand"); f.Text(n.ChildByFieldName("operator")) == "*" && a != nil && a.Kind() == "identifier" {
-				out = append(out, f.Text(a))
-			}
+		}
+		if name := dereferenced(f, n); name != "" {
+			out = append(out, name)
 		}
 		return true
 	})
@@ -128,74 +139,92 @@ func derefs(f *rules.File, s *sitter.Node) []string {
 // needlessCheck reports nil checks that an earlier statement of the same
 // block already settles.
 func needlessCheck(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(b *sitter.Node) bool {
-			if b.Kind() == "block" {
-				checkBlock(c, f, statements(b))
-			}
-			return true
-		})
-	}
+	c.EachBlock("block", statements, func(f *rules.File, stmts []*sitter.Node) { (&blockFacts{c, f, map[string]nilFact{}}).run(stmts) })
 }
 
-func checkBlock(c *rules.Context, f *rules.File, stmts []*sitter.Node) {
-	facts := map[string]nilFact{}
+// blockFacts is what the statements of a block so far establish.
+type blockFacts struct {
+	c     *rules.Context
+	f     *rules.File
+	facts map[string]nilFact
+}
+
+var barriers = map[string]bool{"for_statement": true, "select_statement": true, "labeled_statement": true}
+
+func (b *blockFacts) run(stmts []*sitter.Node) {
 	for _, s := range stmts {
-		if s.Kind() == "if_statement" && s.ChildByFieldName("initializer") == nil {
-			if name, op := nilCheck(f, s.ChildByFieldName("condition")); name != "" {
-				if fact, ok := facts[name]; ok {
-					reportCheck(c, f, s, name, op, fact)
-					delete(facts, name)
-					continue
-				}
-				if cons := s.ChildByFieldName("consequence"); op == "==" && cons != nil && s.ChildByFieldName("alternative") == nil && exits(f, cons) {
-					facts[name] = nilFact{"guarded", "if " + name + " == nil { " + rules.Norm(f.Text(statements(cons)[len(statements(cons))-1])) + " }"}
-					continue
-				}
-			}
+		b.step(s)
+	}
+}
+
+func (b *blockFacts) step(s *sitter.Node) {
+	if s.Kind() == "if_statement" && s.ChildByFieldName("initializer") == nil && b.ifStatement(s) {
+		return
+	}
+	if barriers[s.Kind()] {
+		clear(b.facts)
+		return
+	}
+	for name := range b.facts {
+		if touches(b.f, s, name) {
+			delete(b.facts, name)
 		}
-		switch s.Kind() {
-		case "for_statement", "select_statement", "labeled_statement":
-			clear(facts)
-			continue
+	}
+	b.learn(s)
+}
+
+// ifStatement reports a settled nil check, or learns a guard; it says
+// whether it did either.
+func (b *blockFacts) ifStatement(s *sitter.Node) bool {
+	name, op := nilCheck(b.f, s.ChildByFieldName("condition"))
+	if name == "" {
+		return false
+	}
+	if fact, ok := b.facts[name]; ok {
+		b.report(s, name+" "+op+" nil", fact)
+		delete(b.facts, name)
+		return true
+	}
+	cons := s.ChildByFieldName("consequence")
+	if op != "==" || cons == nil || s.ChildByFieldName("alternative") != nil || !exits(b.f, cons) {
+		return false
+	}
+	last := statements(cons)[len(statements(cons))-1]
+	b.facts[name] = nilFact{"guarded", "if " + name + " == nil { " + rules.Norm(b.f.Text(last)) + " }"}
+	return true
+}
+
+// learn records what s establishes: a value that cannot be nil, or a
+// dereference.
+func (b *blockFacts) learn(s *sitter.Node) {
+	if s.Kind() == "short_var_declaration" || s.Kind() == "assignment_statement" {
+		l, r := rules.Named(s.ChildByFieldName("left")), rules.Named(s.ChildByFieldName("right"))
+		if len(l) == 1 && len(r) == 1 && l[0].Kind() == "identifier" && neverNil(b.f, r[0]) {
+			b.facts[b.f.Text(l[0])] = nilFact{"bound", rules.Norm(b.f.Text(s))}
+			return
 		}
-		for name := range facts {
-			if touches(f, s, name) {
-				delete(facts, name)
-			}
-		}
-		if s.Kind() == "short_var_declaration" || s.Kind() == "assignment_statement" {
-			l, r := rules.Named(s.ChildByFieldName("left")), rules.Named(s.ChildByFieldName("right"))
-			if len(l) == 1 && len(r) == 1 && l[0].Kind() == "identifier" && neverNil(f, r[0]) {
-				facts[f.Text(l[0])] = nilFact{"bound", rules.Norm(f.Text(s))}
-				continue
-			}
-		}
-		for _, name := range derefs(f, s) {
-			if _, ok := facts[name]; !ok {
-				facts[name] = nilFact{"deref", rules.Norm(f.Text(s))}
-			}
+	}
+	for _, name := range derefs(b.f, s) {
+		if _, ok := b.facts[name]; !ok {
+			b.facts[name] = nilFact{"deref", rules.Norm(b.f.Text(s))}
 		}
 	}
 }
 
-func reportCheck(c *rules.Context, f *rules.File, s *sitter.Node, name, op string, fact nilFact) {
+var whyText = map[string]string{
+	"bound":   "`%s` cannot be nil",
+	"guarded": "the earlier `%s` in this block already returned when it was",
+	"deref":   "the earlier `%s` in this block would have panicked first if it were",
+}
+
+// report reports test (`x == nil`) as settled by fact.
+func (b *blockFacts) report(s *sitter.Node, test string, fact nilFact) {
 	verdict := "never true"
-	if op == "!=" {
+	if strings.Contains(test, "!=") {
 		verdict = "always true"
 	}
-	var why string
-	switch fact.kind {
-	case "bound":
-		why = fmt.Sprintf("`%s` cannot be nil", fact.what)
-	case "guarded":
-		why = fmt.Sprintf("the earlier `%s` in this block already returned when it was", fact.what)
-	default:
-		why = fmt.Sprintf("the earlier `%s` in this block would have panicked first if it were", fact.what)
-	}
-	sym := funcName(f, s)
-	c.At(f, s, sym, "defensive:"+name+" "+op+" nil|"+fact.kind+"|"+fact.what,
-		fmt.Sprintf("`%s %s nil` is %s here: %s. Remove the check", name, op, verdict, why), "")
+	b.c.At(b.f, s, funcName(b.f, s), "defensive:"+test+"|"+fact.kind+"|"+fact.what,
+		fmt.Sprintf("`%s` is %s here: %s. Remove the check", test, verdict, fmt.Sprintf(whyText[fact.kind], fact.what)), "")
 }
 
 // calledFunction reports whether n is the function a call calls (x.M in

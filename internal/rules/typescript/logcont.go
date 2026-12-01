@@ -16,6 +16,8 @@ var (
 	logMethod = map[string]bool{"log": true, "error": true, "warn": true, "warning": true, "info": true, "debug": true, "trace": true}
 )
 
+const continues = "execution continues"
+
 // logCall reports an expression that is only a logging call.
 func logCall(f *rules.File, e *sitter.Node) bool {
 	if e != nil && e.Kind() == "expression_statement" {
@@ -42,7 +44,7 @@ func handlerVerdict(f *rules.File, stmts []*sitter.Node) string {
 	case logs == 0:
 		return ""
 	case logs == len(stmts):
-		return "execution continues"
+		return continues
 	case logs == len(stmts)-1 && stmts[logs].Kind() == "return_statement":
 		if vals := rules.Named(stmts[logs]); len(vals) == 1 && constantValue(f, vals[0]) {
 			return "a constant (`" + rules.Norm(f.Text(vals[0])) + "`) is returned"
@@ -59,7 +61,7 @@ func handlerBody(fn *sitter.Node) []*sitter.Node {
 		return nil
 	}
 	if body.Kind() == "statement_block" {
-		return blockStatements(body)
+		return rules.Code(body)
 	}
 	return []*sitter.Node{body}
 }
@@ -78,74 +80,66 @@ func promiseUsed(call *sitter.Node) bool {
 		return false
 	}
 	if p.Kind() == "expression_statement" {
-		return awaited && nextStatement(p)
+		return awaited && rules.Followed(p)
 	}
 	return true
 }
 
-func nextStatement(n *sitter.Node) bool {
-	for s := n.NextNamedSibling(); s != nil; s = s.NextNamedSibling() {
-		if s.Kind() != "comment" {
-			return true
-		}
+// handler is a catch block (without finally) whose try has statements after
+// it: its statements, and what they treat as succeeded.
+func catchHandler(n *sitter.Node) ([]*sitter.Node, string, bool) {
+	body, try := n.ChildByFieldName("body"), n.Parent()
+	if body == nil || try == nil || try.ChildByFieldName("finalizer") != nil {
+		return nil, "", false
 	}
-	return false
+	return rules.Code(body), "the try block", rules.Followed(try)
+}
+
+var callbackKinds = map[string]bool{"arrow_function": true, "function_expression": true, "function": true}
+
+// rejection is the rejection callback of p.catch(cb) or p.then(ok, cb).
+func rejection(f *rules.File, call *sitter.Node) *sitter.Node {
+	fn := call.ChildByFieldName("function")
+	if fn == nil || fn.Kind() != "member_expression" {
+		return nil
+	}
+	args := rules.Named(call.ChildByFieldName("arguments"))
+	at := map[string]int{"catch": 0, "then": 1}[f.Text(fn.ChildByFieldName("property"))]
+	want := map[string]int{"catch": 1, "then": 2}[f.Text(fn.ChildByFieldName("property"))]
+	if want == 0 || len(args) != want || !callbackKinds[args[at].Kind()] {
+		return nil
+	}
+	return args[at]
+}
+
+// promiseHandler is a used promise's rejection callback: its statements,
+// and the promise it handles.
+func promiseHandler(f *rules.File, call *sitter.Node) ([]*sitter.Node, string, bool) {
+	cb := rejection(f, call)
+	if cb == nil || !promiseUsed(call) {
+		return nil, "", false
+	}
+	what := "`" + rules.Norm(f.Text(call.ChildByFieldName("function").ChildByFieldName("object"))) + "`"
+	if r := []rune(what); len(r) > 60 {
+		what = string(r[:56]) + "...`"
+	}
+	return handlerBody(cb), what, true
 }
 
 // logAndContinue reports catch blocks and .catch/.then rejection callbacks
 // that only log the error, or log it and return a constant, while the code
 // after them carries on.
 func logAndContinue(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			var stmts []*sitter.Node
-			var what string
-			switch n.Kind() {
-			case "catch_clause":
-				body := n.ChildByFieldName("body")
-				try := n.Parent()
-				if body == nil || try == nil || try.ChildByFieldName("finalizer") != nil {
-					return true
-				}
-				stmts, what = blockStatements(body), "the try block"
-				if v := handlerVerdict(f, stmts); v == "" || v == "execution continues" && !nextStatement(try) {
-					return true
-				}
-			case "call_expression":
-				fn := n.ChildByFieldName("function")
-				if fn == nil || fn.Kind() != "member_expression" {
-					return true
-				}
-				args := rules.Named(n.ChildByFieldName("arguments"))
-				var cb *sitter.Node
-				switch f.Text(fn.ChildByFieldName("property")) {
-				case "catch":
-					if len(args) == 1 {
-						cb = args[0]
-					}
-				case "then":
-					if len(args) == 2 {
-						cb = args[1]
-					}
-				}
-				if cb == nil || cb.Kind() != "arrow_function" && cb.Kind() != "function_expression" && cb.Kind() != "function" || !promiseUsed(n) {
-					return true
-				}
-				stmts, what = handlerBody(cb), "`"+rules.Norm(f.Text(fn.ChildByFieldName("object")))+"`"
-				if r := []rune(what); len(r) > 60 {
-					what = string(r[:56]) + "...`"
-				}
-			default:
-				return true
-			}
-			verdict := handlerVerdict(f, stmts)
-			if verdict == "" {
-				return true
-			}
-			sym := symbol(f, n)
-			c.At(f, n, sym, "logcont:"+rules.Norm(f.Text(n.ChildByFieldName("body"))+f.Text(n.ChildByFieldName("arguments"))),
-				fmt.Sprintf("the handler only logs: the error is logged and %s as if %s succeeded. Rethrow, return or handle the error", verdict, what), "")
-			return true
-		})
-	}
+	c.EachNode(false, []string{"catch_clause", "call_expression"}, func(f *rules.File, n *sitter.Node) {
+		stmts, what, followed := promiseHandler(f, n)
+		if n.Kind() == "catch_clause" {
+			stmts, what, followed = catchHandler(n)
+		}
+		verdict := handlerVerdict(f, stmts)
+		if verdict == "" || verdict == continues && !followed {
+			return
+		}
+		c.At(f, n, symbol(f, n), "logcont:"+rules.Norm(f.Text(n.ChildByFieldName("body"))+f.Text(n.ChildByFieldName("arguments"))),
+			fmt.Sprintf("the handler only logs: the error is logged and %s as if %s succeeded. Rethrow, return or handle the error", verdict, what), "")
+	})
 }

@@ -469,11 +469,4 @@ func (m *manifest) depLine(d string) int {
 	return 1
 }
 
-func isDefaultExport(st *sitter.Node) bool {
-	for i := uint(0); i < st.ChildCount(); i++ {
-		if st.Child(i).Kind() == "default" {
-			return true
-		}
-	}
-	return false
-}
+func isDefaultExport(st *sitter.Node) bool { return rules.HasChild(st, "default") }

@@ -135,3 +135,57 @@ func Tautology(a, b *sitter.Node, src []byte, literal func(*sitter.Node) bool, e
 	}
 	return ""
 }
+
+// EachNode calls fn for every node of one of kinds in the context's files,
+// test files left out when prod is set. It walks into matches too.
+func (c *Context) EachNode(prod bool, kinds []string, fn func(f *File, n *sitter.Node)) {
+	for _, f := range c.Files {
+		if prod && f.Test() {
+			continue
+		}
+		Walk(f.Root(), func(n *sitter.Node) bool {
+			if slices.Contains(kinds, n.Kind()) {
+				fn(f, n)
+			}
+			return true
+		})
+	}
+}
+
+// Followed reports whether a statement has another (not a comment) after it
+// in its block.
+func Followed(n *sitter.Node) bool {
+	for s := n.NextNamedSibling(); s != nil; s = s.NextNamedSibling() {
+		if s.Kind() != "comment" {
+			return true
+		}
+	}
+	return false
+}
+
+// Code is a block's statements, comments left out.
+func Code(block *sitter.Node) []*sitter.Node {
+	var out []*sitter.Node
+	for _, s := range Named(block) {
+		if s.Kind() != "comment" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// HasChild reports whether n has a direct child (named or not) of kind.
+func HasChild(n *sitter.Node, kind string) bool {
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if n.Child(i).Kind() == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// EachBlock calls fn with the statements of every node of kind, as
+// statements lists them.
+func (c *Context) EachBlock(kind string, statements func(*sitter.Node) []*sitter.Node, fn func(f *File, stmts []*sitter.Node)) {
+	c.EachNode(false, []string{kind}, func(f *File, n *sitter.Node) { fn(f, statements(n)) })
+}
