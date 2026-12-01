@@ -241,9 +241,7 @@ interface DeltaSpec {
 
 const DELTAS: DeltaSpec[] = [
   { label: "Debt", get: (x) => x.debt.total, d: 1, goodDown: true },
-  { label: "Score", get: (x) => x.score, d: 1, goodDown: false },
   { label: "Hotspots", get: (x) => x.hotspots, d: 0, goodDown: true },
-  { label: "Decision points", get: (x) => x.decisionPoints, d: 0, goodDown: true },
   { label: "Source lines", get: (x) => x.lines, d: 0, goodDown: null },
 ];
 
@@ -402,8 +400,7 @@ interface ChartSpec {
 
 const CHARTS: ChartSpec[] = [
   { title: "Debt by component", stack: true, d: 0, series: COMPONENTS.map((k) => ({ name: k, color: (t: Tokens) => t.components[k], get: (m: Metrics) => m.debt[k] })) },
-  { title: "Score (0–100, comparison only)", d: 1, series: [{ name: "score", color: (t) => t.good, get: (m) => m.score }] },
-  { title: "Debt per kLOC", d: 1, series: [{ name: "debt/kLOC", color: (t) => t.components.nesting, get: (m) => m.debtPerKLOC }] },
+  { title: "Debt per kLOC", d: 1, series: [{ name: "debt/kLOC", color: (t) => t.components.parameters, get: (m) => m.debtPerKLOC }] },
   {
     title: "Hotspots and source size",
     series: [
@@ -416,7 +413,7 @@ const CHARTS: ChartSpec[] = [
     needs: "defects",
     series: [
       { name: "gate", color: (t) => t.bad, get: (m) => m.gate },
-      { name: "advisory", color: (t) => t.components.nesting, get: (m) => m.advisory },
+      { name: "advisory", color: (t) => t.components.parameters, get: (m) => m.advisory },
     ],
   },
   {

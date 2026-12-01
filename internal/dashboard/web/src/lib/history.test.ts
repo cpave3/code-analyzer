@@ -1,9 +1,9 @@
 import type { Commit, Metrics } from "../core/api";
 import { change, clampWindow, dateWindow, debtChange, findCommits, groupRows, lastN, recentre, windowFor } from "./history";
 
-const debt = (t: number) => ({ complexity: t, nesting: 0, duplication: 0, architecture: 0, total: t });
+const debt = (t: number) => ({ complexity: t, parameters: 0, length: 0, duplication: 0, architecture: 0, total: t });
 const m = (t: number, extra: Partial<Metrics> = {}): Metrics =>
-  ({ done: true, stepDone: true, detail: false, detailStep: false, debt: debt(t), debtPerKLOC: 1, score: 50, lines: 1000, files: 1, callables: 1, hotspots: 1, decisionPoints: 1, clonedCallables: 0, ruleViolations: 0, cycleUnits: 0, changedLines: 10, ...extra }) as Metrics;
+  ({ done: true, stepDone: true, detail: false, detailStep: false, debt: debt(t), debtPerKLOC: 1, lines: 1000, files: 1, callables: 1, hotspots: 1, clonedCallables: 0, ruleViolations: 0, cycleUnits: 0, changedLines: 10, ...extra }) as Metrics;
 const commit = (i: number, model: string, time = "2026-11-01T10:00:00Z"): Commit => ({ index: i, sha: "s" + i, parent: "", subject: "", author: "", time, merge: false, provenance: [{ commit: "s" + i, model: [model], source: "trailer" }] });
 
 describe("step changes", () => {

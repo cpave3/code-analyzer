@@ -186,7 +186,7 @@ func suggest(r Row, def config.Level) (Suggestion, bool) {
 	}
 	if def == config.Advisory && config.Category(r.Check) != config.JudgementCategory && r.Raised >= PromoteRaised && r.Fixed == r.Raised {
 		return Suggestion{r.Check, rulesEntry(r.Check, config.Gate),
-			fmt.Sprintf("advisory by default, raised %d times and fixed every time (threshold %d): consider promoting it to gate", r.Raised, PromoteRaised)}, true
+			fmt.Sprintf("advisory by default, raised %d times and fixed every time (threshold %d)", r.Raised, PromoteRaised)}, true
 	}
 	return Suggestion{}, false
 }

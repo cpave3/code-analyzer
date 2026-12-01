@@ -31,9 +31,10 @@
   --warn-line: #f1d6c7;
   --ok-bg: #e3f4ea;
   --c1: #2b59c3; /* complexity */
-  --c2: #e08a1e; /* nesting */
+  --c2: #e08a1e; /* parameters */
   --c3: #4fb3a9; /* duplication */
   --c4: #b0306a; /* architecture */
+  --c5: #7d6bc2; /* length */
   --d0: #dbe6fb; /* debt per kLOC ramp, low → high */
   --d1: #b4c9f5;
   --d2: #8fb0ef;
@@ -64,6 +65,7 @@
     --c2: #f0a54a;
     --c3: #5cc8bd;
     --c4: #e06aa0;
+    --c5: #a99be8;
     --d0: #22304f;
     --d1: #2e4a86;
     --d2: #4f78d6;
@@ -92,6 +94,7 @@
   --c2: #f0a54a;
   --c3: #5cc8bd;
   --c4: #e06aa0;
+  --c5: #a99be8;
   --d0: #22304f;
   --d1: #2e4a86;
   --d2: #4f78d6;

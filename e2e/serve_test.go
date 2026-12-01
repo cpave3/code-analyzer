@@ -60,7 +60,7 @@ func TestServeDashboard(t *testing.T) {
 	if code, js := get(m[1]); code != 200 || len(js) < 1000 {
 		t.Errorf("script %s: %d (%d bytes)", m[1], code, len(js))
 	}
-	for _, route := range []string{"modules/internal", "changes", "graph"} {
+	for _, route := range []string{"modules/internal", "changes", "graph", "checks"} {
 		if code, b := get(route); code != 200 || !strings.Contains(string(b), `id="root"`) {
 			t.Errorf("route %s: %d", route, code)
 		}
@@ -87,6 +87,7 @@ func TestServeDashboard(t *testing.T) {
 		IntroGate *int     `json:"introducedGate"`
 		Near      *int     `json:"nearMisses"`
 		Score     *float64 `json:"score"`
+		Debt      map[string]float64
 	}
 	var series struct {
 		Done      int               `json:"done"`
@@ -114,7 +115,7 @@ func TestServeDashboard(t *testing.T) {
 		t.Errorf("default window (--last 50) should cover both commits: %v", series.Window)
 	}
 	base, bad := series.Metrics["0"], series.Metrics["1"]
-	if base.Error != "" || bad.Error != "" || base.Gate == nil || *base.Gate != 0 || bad.IntroGate == nil || *bad.IntroGate == 0 || bad.Near == nil || bad.Score == nil {
+	if base.Error != "" || bad.Error != "" || base.Gate == nil || *base.Gate != 0 || bad.IntroGate == nil || *bad.IntroGate == 0 || bad.Near == nil || bad.Score != nil || len(bad.Debt) != 6 {
 		t.Errorf("series: base %+v bad %+v", base, bad)
 	}
 	if code, g := get("api/graph?commit=" + meta.Commits[1].SHA); code != 200 || !strings.Contains(string(g), `"modules"`) {
@@ -185,5 +186,13 @@ func TestServeDashboard(t *testing.T) {
 	}
 	if code, _ := get("api/defects?commit=0000000&cached=1"); code != 404 {
 		t.Errorf("defects, unknown commit: %d", code)
+	}
+	// The tally, as codeeval votes reads it: none recorded in the fixture.
+	var tallied struct {
+		Schema string            `json:"schema"`
+		Checks []json.RawMessage `json:"checks"`
+	}
+	if code, b := get("api/checks"); code != 200 || json.Unmarshal(b, &tallied) != nil || tallied.Schema != "codeeval.votes/v1" || tallied.Checks == nil || len(tallied.Checks) != 0 {
+		t.Errorf("checks: %d %s", code, b)
 	}
 }

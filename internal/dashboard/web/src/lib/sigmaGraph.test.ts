@@ -6,16 +6,16 @@ import { depsGraph, edgeStyle, functionColour, mix, networkGraph, nodeStyle, rin
 
 const t: Tokens = {
   bg: "#000000", panel: "#111111", fg: "#ffffff", dim: "#777777", line: "#333333", track: "#222222", accent: "#0000ff", good: "#00ff00", bad: "#ff0000",
-  components: { complexity: "#000001", nesting: "#000002", duplication: "#000003", architecture: "#000004" },
+  components: { complexity: "#000001", parameters: "#000002", length: "#000005", duplication: "#000003", architecture: "#000004" },
   ramp: ["#100000", "#200000", "#300000", "#400000", "#500000"],
 };
-const mod = (id: string, lines: number, debt: number) => ({ id, lang: "go", group: "", lines, callables: 1, hotspots: 0, debt: { complexity: debt, nesting: 0, duplication: 0, architecture: 0, total: debt }, density: (debt * 1000) / lines, score: null });
+const mod = (id: string, lines: number, debt: number) => ({ id, lang: "go", group: "", lines, callables: 1, hotspots: 0, debt: { complexity: debt, parameters: 0, length: 0, duplication: 0, architecture: 0, total: debt }, density: (debt * 1000) / lines });
 const data: GraphData = {
   repository: "r",
   modules: [mod("go:a", 400, 40), mod("go:b", 300, 0), mod("go:tiny", 10, 0)],
   callables: [
-    { id: "a.go:1:big", module: "go:a", name: "big", file: "a.go", line: 1, cc: 30, nest: 3, lines: 80, debt: 21, cloneDebt: 0 },
-    { id: "a.go:9:small", module: "go:a", name: "small", file: "a.go", line: 9, cc: 11, nest: 2, lines: 20, debt: 2, cloneDebt: 0 },
+    { id: "a.go:1:big", module: "go:a", name: "big", file: "a.go", line: 1, cog: 30, params: 3, lines: 80, debt: 21, complexityDebt: 15, parameterDebt: 0, lengthDebt: 6, cloneDebt: 0 },
+    { id: "a.go:9:small", module: "go:a", name: "small", file: "a.go", line: 9, cog: 17, params: 2, lines: 20, debt: 2, complexityDebt: 2, parameterDebt: 0, lengthDebt: 0, cloneDebt: 0 },
   ],
   clones: [],
   imports: [{ from: "go:a", to: "go:b", count: 1 }, { from: "go:b", to: "go:a", count: 1, cycle: true }],

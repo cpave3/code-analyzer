@@ -1,7 +1,7 @@
 import type { GraphData, GraphModule } from "../core/api";
 import { buildDeps, components, groupKey } from "./deps";
 
-const mod = (path: string, lines = 100): GraphModule => ({ id: "go:" + path, lang: "go", group: "", lines, callables: 1, hotspots: 0, debt: { complexity: 0, nesting: 0, duplication: 0, architecture: 0, total: 0 }, density: 0, score: null });
+const mod = (path: string, lines = 100): GraphModule => ({ id: "go:" + path, lang: "go", group: "", lines, callables: 1, hotspots: 0, debt: { complexity: 0, parameters: 0, length: 0, duplication: 0, architecture: 0, total: 0 }, density: 0 });
 
 const data: GraphData = {
   repository: "r",

@@ -38,18 +38,22 @@ export function About({ onClose }: { onClose: () => void }) {
           <h3>Debt</h3>
           <ul>
             <li>
-              A function with cyclomatic complexity ≥ {t.cyclomatic} adds cc − {t.cyclomatic - 1} points × {w.cyclomaticExcessPoint}.
+              Complexity: a function whose cognitive complexity is above {t.hotspotCognitive} (a hotspot) adds {w.cognitiveExcessPoint} × (cognitive − {t.hotspotCognitive}). Each
+              branch counts more the deeper it is nested.
             </li>
             <li>
-              Nesting depth ≥ {t.nesting} adds {w.nestingExcessLevel} × (depth − {t.nesting - 1}).
+              Parameters: more than {t.maxParameters} parameters adds {w.parameterExcessSquaredPoint} × (parameters − {t.maxParameters})².
             </li>
             <li>
-              Copies in a structural clone group (≥ {t.minCloneTokens} tokens) add 1 point per {w.redundantTokensPerPoint} redundant tokens.
+              Length: more than {t.maxLines} lines adds {w.lengthExcessPer10Lines} per 10 lines above {t.maxLines}.
             </li>
             <li>
-              An import that breaks a configured rule adds {w.ruleViolationEdge}; a module in an import cycle adds {w.cycleUnit}.
+              Duplication: copies in a structural clone group (≥ {t.minCloneTokens} tokens) add 1 point per {w.redundantTokensPerPoint} redundant tokens.
             </li>
-            <li>The score is 100 × h ÷ (h + debt per 1,000 lines), h = {w.halfScoreDensity}. Use it to compare, not as a target.</li>
+            <li>
+              Architecture: an import that breaks a configured rule adds {w.ruleViolationEdge}; a module in an import cycle adds {w.cycleUnit}.
+            </li>
+            <li>There is no overall score: debt per 1,000 lines compares sizes, and none of these numbers is a target.</li>
           </ul>
         </section>
         <section>

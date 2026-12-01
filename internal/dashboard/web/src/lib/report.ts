@@ -1,5 +1,6 @@
 // Derivations for a folder report (an explain report for one path).
 import type { DefectFinding, Factor } from "../core/api";
+import { COMPONENTS, type Component } from "./history";
 
 export type Band = "critical" | "high" | "medium" | "low";
 export const BANDS: Band[] = ["critical", "high", "medium", "low"];
@@ -11,16 +12,16 @@ export function band(debt: number): Band {
 
 export const KIND_NAMES: Record<string, string> = {
   complexity: "complexity",
-  nesting: "nesting",
+  parameters: "parameters",
+  length: "length",
   duplication: "duplication",
   rule_violation: "rule violation",
   cycle: "import cycle",
 };
 
 // componentOf maps a factor kind to the debt component it adds to.
-export function componentOf(kind: string): "complexity" | "nesting" | "duplication" | "architecture" {
-  if (kind === "complexity" || kind === "nesting" || kind === "duplication") return kind;
-  return "architecture";
+export function componentOf(kind: string): Component {
+  return (COMPONENTS as readonly string[]).includes(kind) ? (kind as Component) : "architecture"; // rule_violation, cycle
 }
 
 // bySubfolder sums factor debt by the next path segment below path.
@@ -41,7 +42,7 @@ export interface FileRow {
   file: string;
   debt: number;
   items: number;
-  hotspots: number; // distinct callables with complexity or nesting debt
+  hotspots: number; // callables with complexity debt (cognitive complexity above the threshold)
   worst: string;
 }
 
@@ -49,14 +50,14 @@ export interface FileRow {
 // file that holds the import).
 export function byFile(factors: Factor[]): FileRow[] {
   const m = new Map<string, FileRow>();
-  const hot = new Set<string>(); // a callable over both thresholds has two factors
+  const hot = new Set<string>(); // one factor per callable and kind; counted once
   for (const f of factors) {
     const file = f.location.file || f.module;
     const r = m.get(file) ?? m.set(file, { file, debt: 0, items: 0, hotspots: 0, worst: "" }).get(file)!;
     r.debt += f.debt;
     r.items++;
     const callable = `${file}:${f.location.startLine}:${f.location.symbol ?? ""}`;
-    if ((f.kind === "complexity" || f.kind === "nesting") && !hot.has(callable)) {
+    if (f.kind === "complexity" && !hot.has(callable)) {
       hot.add(callable);
       r.hotspots++;
     }
@@ -102,9 +103,9 @@ export function groupFindings(findings: DefectFinding[]): DefectFinding[][] {
   return [...g.values()].sort((a, b) => rank(a) - rank(b) || b.length - a.length);
 }
 
-export type SortKey = "debt" | "cc" | "nest" | "lines" | "name";
+export type SortKey = "debt" | "cog" | "params" | "lines" | "name";
 
-const METRIC: Record<Exclude<SortKey, "debt" | "name">, string> = { cc: "cyclomatic", nest: "nesting", lines: "lines" };
+const METRIC: Record<Exclude<SortKey, "debt" | "name">, string> = { cog: "cognitive", params: "params", lines: "lines" };
 
 // sortedItems filters factors by symbol, file or kind and sorts them, largest
 // first (by name: alphabetically).

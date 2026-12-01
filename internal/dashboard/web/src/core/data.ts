@@ -90,6 +90,12 @@ export function useGraph(sha: string | undefined) {
   return useQuery({ queryKey: ["graph", sha], queryFn: () => api.graph(sha!), enabled: !!sha, staleTime: Infinity, retry: 1 });
 }
 
+// useChecks reads the tally (codeeval votes); it changes as hooks run and
+// agents vote, so it is read again now and then.
+export function useChecks() {
+  return useQuery({ queryKey: ["checks"], queryFn: api.checks, refetchInterval: 15000, retry: 1 });
+}
+
 export function useExplain(sha: string | undefined, path: string) {
   return useQuery({ queryKey: ["explain", sha, path], queryFn: () => api.explain(sha!, path), enabled: !!sha, staleTime: Infinity, retry: 1 });
 }

@@ -104,13 +104,13 @@ function NothingMeasurable({ commit, explain }: { commit: Commit; explain?: Expl
 }
 
 function Totals({ m, prev, explain }: { m: Metrics; prev?: Metrics; explain?: ExplainReport }) {
+  const hot = useMeta().data!.thresholds.hotspotCognitive;
   const d = usable(prev) ? m.debt.total - prev.debt.total : null;
   const cov = explain?.coverage;
   const items = [
     { label: "Debt", value: fmt(m.debt.total, 2), sub: d == null ? "first measured commit" : `${signed(d, 2)} since the previous commit` },
     { label: "Debt per kLOC", value: fmt(m.debtPerKLOC, 2), sub: `${fmt(m.lines)} source lines` },
-    { label: "Hotspots", value: fmt(m.hotspots), sub: `of ${fmt(m.callables)} callables` },
-    { label: "Score (experimental)", value: fmt(m.score, 2), sub: "0–100 · for comparison, not a target" },
+    { label: "Hotspots", value: fmt(m.hotspots), sub: `cognitive complexity above ${hot} · of ${fmt(m.callables)} callables` },
     { label: "Measured", value: cov ? pct(cov.supportedByteShare) : "…", sub: cov ? `of source bytes · ${fmt(cov.supportedSourceFiles)} of ${fmt(cov.sourceFiles)} files` : "reading coverage" },
   ];
   return (
@@ -158,11 +158,11 @@ function FixFirst({ explain, error, loading, retry }: { explain?: ExplainReport;
               <tr>
                 <th scope="col">Item</th>
                 <th scope="col">Module</th>
-                <th scope="col" className="r">
-                  cc
+                <th scope="col" className="r" title="cognitive complexity">
+                  cog
                 </th>
                 <th scope="col" className="r">
-                  nest
+                  lines
                 </th>
                 <th scope="col" style={{ width: 210 }}>
                   Debt
@@ -184,8 +184,8 @@ function FixFirst({ explain, error, loading, retry }: { explain?: ExplainReport;
                   <td className="mono dim" style={{ fontSize: 12 }}>
                     <Link to={{ pathname: "/modules/" + f.module, search: location.search }}>{f.module}</Link>
                   </td>
-                  <td className="r">{f.metrics?.cyclomatic ?? "–"}</td>
-                  <td className="r">{f.metrics?.nesting ?? "–"}</td>
+                  <td className="r">{f.metrics?.cognitive ?? "–"}</td>
+                  <td className="r">{f.metrics?.lines ?? "–"}</td>
                   <td>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <div className="meter">
@@ -208,10 +208,12 @@ function FixFirst({ explain, error, loading, retry }: { explain?: ExplainReport;
 
 function ByComponent({ m }: { m: Metrics }) {
   const { tokens } = useTheme();
+  const t = useMeta().data!.thresholds;
   const total = m.debt.total || 1;
   const raw: Record<string, string> = {
-    complexity: `${fmt(m.hotspots)} hotspots`,
-    nesting: "deep nesting",
+    complexity: `${fmt(m.hotspots)} hotspots (cognitive > ${t.hotspotCognitive})`,
+    parameters: `functions with more than ${t.maxParameters} parameters`,
+    length: `functions longer than ${t.maxLines} lines`,
     duplication: `${fmt(m.clonedCallables)} cloned callables`,
     architecture: `${fmt(m.ruleViolations)} rule edges, ${fmt(m.cycleUnits)} in cycles`,
   };

@@ -6,10 +6,10 @@ import { buildTree } from "./tree";
 
 const t = {
   bg: "#000000", panel: "#111111", fg: "#ffffff", dim: "#777777", line: "#333333", track: "#222222", accent: "#0000ff", good: "#00ff00", bad: "#ff0000",
-  components: { complexity: "#000001", nesting: "#000002", duplication: "#000003", architecture: "#000004" },
+  components: { complexity: "#000001", parameters: "#000002", length: "#000005", duplication: "#000003", architecture: "#000004" },
   ramp: ["#f0f0f0", "#c0c0c0", "#808080", "#404040", "#101010"],
 } as Tokens;
-const mod = (id: string, lang: string, debt: number, nesting = 0): GraphModule => ({ id, lang, group: "", lines: 1000, callables: 1, hotspots: 0, debt: { complexity: debt, nesting, duplication: 0, architecture: 0, total: debt + nesting }, density: debt + nesting, score: null });
+const mod = (id: string, lang: string, debt: number, length = 0): GraphModule => ({ id, lang, group: "", lines: 1000, callables: 1, hotspots: 0, debt: { complexity: debt, parameters: 0, length, duplication: 0, architecture: 0, total: debt + length }, density: debt + length });
 const g: GraphData = { repository: "r", modules: [mod("go:internal/a", "go", 10), mod("typescript:internal/b", "typescript", 0, 200), mod("go:cmd/x", "go", 0)], callables: [], clones: [], imports: [{ from: "go:internal/a", to: "go:cmd/x", cycle: true }] };
 const tree = buildTree(g.modules);
 const base = { sizeBy: "lines" as const, colourBy: "density" as const, lang: "", focus: "", marked: markedModules(g), cmp: null };
@@ -33,7 +33,7 @@ describe("treemap tiles", () => {
     expect(a.name).toBe("↻ a");
     expect(a.itemStyle.borderColor).toBe(t.bad);
     expect(b.itemStyle.borderColor).toBe(t.fg);
-    expect(b.itemStyle.color).toBe(t.components.nesting);
+    expect(b.itemStyle.color).toBe(t.components.length);
     expect(tileTooltip(a)).toContain("more debt than the previous commit");
   });
   it("picks readable label ink", () => {

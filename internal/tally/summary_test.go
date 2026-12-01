@@ -59,7 +59,7 @@ func TestSummarize(t *testing.T) {
 	}
 	wantSg := []string{
 		`debt/complexity: "rules": {"debt/complexity": "off"}: raised 10 times and never fixed (threshold 10)`,
-		`lost-errors/log-and-continue: "rules": {"lost-errors/log-and-continue": "gate"}: advisory by default, raised 5 times and fixed every time (threshold 5): consider promoting it to gate`,
+		`lost-errors/log-and-continue: "rules": {"lost-errors/log-and-continue": "gate"}: advisory by default, raised 5 times and fixed every time (threshold 5)`,
 		`judgement/thin-wrapper: "rules": {"judgement/thin-wrapper": "off"}: down votes from 3 sessions and no up votes (threshold 3)`,
 	}
 	if strings.Join(sg, "\n") != strings.Join(wantSg, "\n") {

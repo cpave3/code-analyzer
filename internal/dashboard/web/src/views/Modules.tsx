@@ -528,8 +528,8 @@ function ItemTable({ items, sort, setSort }: { items: Factor[]; sort: SortKey; s
       <div role="row" style={{ display: "grid", gridTemplateColumns: cols, gap: 8, padding: "8px 18px", borderBottom: "1px solid var(--line)" }}>
         <H k="name" label="Item" />
         <span className="dim">Kind</span>
-        <H k="cc" label="cc" right />
-        <H k="nest" label="nest" right />
+        <H k="cog" label="cog" right />
+        <H k="params" label="params" right />
         <H k="lines" label="lines" right />
         <H k="debt" label="debt" right />
       </div>
@@ -547,10 +547,10 @@ function ItemTable({ items, sort, setSort }: { items: Factor[]; sort: SortKey; s
                 </span>
                 <span className="dim">{KIND_NAMES[f.kind] ?? f.kind}</span>
                 <span className="num" style={{ textAlign: "right" }}>
-                  {f.metrics?.cyclomatic ?? "–"}
+                  {f.metrics?.cognitive ?? "–"}
                 </span>
                 <span className="num" style={{ textAlign: "right" }}>
-                  {f.metrics?.nesting ?? "–"}
+                  {f.metrics?.params ?? "–"}
                 </span>
                 <span className="num" style={{ textAlign: "right" }}>
                   {f.metrics?.lines ?? "–"}

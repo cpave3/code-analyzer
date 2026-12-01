@@ -21,7 +21,7 @@ export interface Tokens {
   accent: string;
   good: string;
   bad: string;
-  components: { complexity: string; nesting: string; duplication: string; architecture: string };
+  components: { complexity: string; parameters: string; length: string; duplication: string; architecture: string };
   ramp: string[];
 }
 
@@ -54,7 +54,7 @@ function readTokens(): Tokens {
     accent: v("--accent"),
     good: v("--good"),
     bad: v("--bad"),
-    components: { complexity: v("--c1"), nesting: v("--c2"), duplication: v("--c3"), architecture: v("--c4") },
+    components: { complexity: v("--c1"), parameters: v("--c2"), length: v("--c5"), duplication: v("--c3"), architecture: v("--c4") },
     ramp: [v("--d0"), v("--d1"), v("--d2"), v("--d3"), v("--d4")],
   };
 }

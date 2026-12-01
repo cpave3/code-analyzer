@@ -3,8 +3,8 @@ import { compare } from "./changes";
 
 const g = (mods: [string, number][], fns: [string, string, number][]): GraphData => ({
   repository: "r",
-  modules: mods.map(([id, d]) => ({ id, lang: "go", group: "", lines: 100, callables: 1, hotspots: 0, debt: { complexity: d, nesting: 0, duplication: 0, architecture: 0, total: d }, density: d * 10, score: null })),
-  callables: fns.map(([file, name, d], i) => ({ id: file + ":" + i + ":" + name, module: "", name, file, line: i * 10, cc: 12, nest: 2, lines: 30, debt: d, cloneDebt: 0 })),
+  modules: mods.map(([id, d]) => ({ id, lang: "go", group: "", lines: 100, callables: 1, hotspots: 0, debt: { complexity: d, parameters: 0, length: 0, duplication: 0, architecture: 0, total: d }, density: d * 10 })),
+  callables: fns.map(([file, name, d], i) => ({ id: file + ":" + i + ":" + name, module: "", name, file, line: i * 10, cog: 12, params: 2, lines: 30, debt: d, complexityDebt: d, parameterDebt: 0, lengthDebt: 0, cloneDebt: 0 })),
   clones: [],
   imports: [],
 });

@@ -4,6 +4,20 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Dashboard: the current model, and a Checks view.** The page no longer
+  shows the removed 0–100 score, cyclomatic complexity or nesting: debt is
+  in its five components (complexity, which is cognitive complexity above
+  the hotspot threshold, parameters, length, duplication, architecture),
+  hotspots and item tables use cognitive complexity, a function's detail
+  says what each component charges it, and About explains each from the
+  configured thresholds and weights. `internal/dashboard/legacy.go`, which
+  translated the API into the old shapes, is gone; the API serves the
+  model as it is (`debt` with all components, `thresholds` and `weights`
+  as configured, callables with `params` and debt by component) and no
+  `score` or `decisionPoints`. A new **Checks** view (`/api/checks`) shows
+  the `codeeval votes` tally with reasons on expand and the suggestions.
+  The page's build is regenerated and committed.
+
 - **The hooks mention voting, once.** The first block or judgement
   hand-over of a session (Claude Code) or execution (Legato) adds one
   paragraph: `codeeval vote <check> up|down --reason "..."` records whether

@@ -23,6 +23,8 @@ import (
 //	GET  /api/explain  ?commit=SHA&path=DIR: v2 debt factors for a path
 //	                   (codeeval explain --path), all factors
 //	GET  /api/defects  ?commit=SHA&path=DIR: defect findings for a path
+//	GET  /api/checks   the tally of what checks raised and how they were
+//	                   voted on (codeeval votes), read when asked
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	page, _ := fs.Sub(web, "web/dist")
@@ -33,6 +35,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/graph", s.handleGraph)
 	mux.HandleFunc("GET /api/explain", s.handleExplain)
 	mux.HandleFunc("GET /api/defects", s.handleDefects)
+	mux.HandleFunc("GET /api/checks", s.handleChecks)
 	return securityHeaders(mux)
 }
 
@@ -132,10 +135,11 @@ func (s *Server) graph(sha string, maxCallables int) ([]byte, error) {
 		s.evMu.Unlock()
 		return nil, err
 	}
-	d := viz.Build(s.ev.RepoName(), report.Revision{Ref: sha, Commit: sha, Tree: snap.Tree, CommitTime: s.ev.CommitTime(sha)}, snap, s.cfg, scorev2.Analyze(snap, s.cfg, scorev2.DefaultWeights()))
+	a := scorev2.Analyze(snap, s.cfg, scorev2.DefaultWeights())
+	d := viz.Build(s.ev.RepoName(), report.Revision{Ref: sha, Commit: sha, Tree: snap.Tree, CommitTime: s.ev.CommitTime(sha)}, snap, s.cfg, a)
 	s.evMu.Unlock()
 	d.Trim(maxCallables)
-	b, err := json.Marshal(legacyGraph(d))
+	b, err := json.Marshal(withCallableDebt(d, a))
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +239,7 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 		}
 		rev := report.Revision{Ref: sha, Commit: sha, Tree: snap.Tree, CommitTime: s.ev.CommitTime(sha)}
 		a := scorev2.Analyze(snap, s.cfg, scorev2.DefaultWeights())
-		return legacyExplain(scorev2.NewExplainReport(s.ev.RepoName(), s.cfg.Hash(), rev, snap, a, pathScope(path), 0)), nil
+		return scorev2.NewExplainReport(s.ev.RepoName(), s.cfg.Hash(), rev, snap, a, pathScope(path), 0), nil
 	})
 	s.serveJSON(w, b, err)
 }

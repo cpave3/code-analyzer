@@ -23,7 +23,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval graph --rev R --output g.html` | Interactive offline debt graph (POC) | v2 |
 | `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
-| `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt, score, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow) | v2 + `rules/v1` + `clones/v1` |
+| `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt by component, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow); the check tally (`codeeval votes`) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
 | `codeeval hook install --tool legato` | Give the quick check to every agent Legato starts, as a [Legato managed hook](#legato-managed-hook) (`uninstall` removes it) | – |
 | `codeeval rules` | Every named check (defect rules, `judgement/*`, `debt/*`) with its default and effective level and what set it, then the defect rules and which languages implement each ([Configuring rules](#configuring-rules)) | – |
@@ -958,15 +958,10 @@ codeeval serve --base v1.0 --target main --addr 127.0.0.1:8765
 It serves a page built into the binary (no external scripts, fonts or
 Node at run time) on a loopback address; other addresses are refused.
 
-**The page predates cognitive complexity.** Its build (`web/dist`) could not
-be regenerated offline here (the pnpm store lacks a test dependency), so it
-still speaks of cyclomatic complexity, nesting and a 0–100 score. Its API
-keeps the fields the page reads, filled from the current model
-(`internal/dashboard/legacy.go`): "complexity" debt is all callable debt
-(complexity, parameters, length), nesting debt is 0, a callable's "cc" is its
-cognitive complexity and the "cyclomatic" threshold is the hotspot threshold
-+ 1, so the page's arithmetic gives the cognitive excess; the score is
-computed for the page only. Rebuild the page to bring its labels in line. The **history strip** at the top
+The page shows the current model: debt in its five components
+(complexity, which is cognitive complexity above the hotspot threshold;
+parameters; length; duplication; architecture), hotspots by cognitive
+complexity, and no overall score. The **history strip** at the top
 lists every commit, which is cheap even for thousands. Only a **window** is
 measured: the newest 50 by default (`--last`, `--since`/`--until`). You can
 move it from the page by dragging across the strip, or with the "last N" and
@@ -987,14 +982,14 @@ phase runs. Metrics are computed in the background, **newest commit first**, so 
 ready first. That takes about 4 s per commit on this repository. A commit's
 step changes (changed lines, defects introduced and resolved) appear once
 its parent has been measured.
-The page has four views (tabs), all for the commit chosen in the header's
+The page has five views (tabs), the first four for the commit chosen in the header's
 **Commit** menu (searchable; picking a commit outside the window moves the
 window there). The commit is kept in the URL (`?commit=SHA`), so a view can
 be linked. ← and → step through commits and space plays, on every view.
 Light and dark themes follow the system, or the header's toggle.
 
 - **Overview:** the commit's totals (debt and its change, debt per kLOC,
-  hotspots, score, how much source was measured), the *Fix first* list of
+  hotspots, how much source was measured), the *Fix first* list of
   the largest debt items, debt by component, debt over the window, what
   changed in this commit (modules and functions whose debt rose, fell,
   appeared or went), languages not measured, and the modules with the most
@@ -1027,7 +1022,7 @@ Light and dark themes follow the system, or the header's toggle.
     previous commit, the stepper (◀ ▶, slider, Play) and the defect check.
   - **Debt change per commit**, stacked by component (the steps sum to the
     net change).
-  - **Metrics by commit:** v2 debt by component, score, debt/kLOC, hotspots
+  - **Metrics by commit:** v2 debt by component, debt/kLOC, hotspots
     and size (plus defect findings and near-duplication pairs with the flags
     above). Points are coloured by the provenance group chosen beside them.
 - **Graph:**
@@ -1042,8 +1037,9 @@ Light and dark themes follow the system, or the header's toggle.
   - **Network:** a force layout of modules and the functions with the most
     debt, pulled together by imports and clone links. Click a module for its
     debt by component, size, density, hotspots and costliest functions, or a
-    function for where its debt comes from (for example cc 17 ≥ 10 gives 8
-    points) and its clone partners. Hovering or selecting a node keeps only
+    function for where its debt comes from (for example cognitive complexity
+    22 > 15 gives 7 complexity points; 6 parameters > 4 gives 4) and its
+    clone partners. Hovering or selecting a node keeps only
     its imports and importers.
   - Functions keep their identity across commits by file and name, so a
     function that only moved is not shown as removed and added.
@@ -1053,7 +1049,13 @@ Light and dark themes follow the system, or the header's toggle.
   on a large repository, under a second on this one. Every folder report of
   that commit then filters the kept result instantly, and the commit panel
   shows the gate and advisory totals. The last 16 checked commits are kept.
-- **About** (the ⓘ button): versions, how debt and the score are computed
+- **Checks** (`/checks`): the repository's tally, as `codeeval votes`
+  reads it ([Votes](#votes-was-a-check-useful)): per check, items raised,
+  fixed, kept and suppressed (a bar), up and down votes and voting
+  sessions; click a check for its recent reasons and its suggestion; then
+  the suggestions, never applied, with their thresholds. It reads the two
+  files at each refresh and writes nothing.
+- **About** (the ⓘ button): versions, how each debt component is computed
   from the configured thresholds and weights, and the limits of the numbers.
 - **Group table:** step changes summed by provenance group (`--group-by` as
   checkboxes: model, harness and any `Agent-<Key>` metadata; model and harness by default). As with

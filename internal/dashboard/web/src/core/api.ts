@@ -1,8 +1,11 @@
 // Types and fetchers for the codeeval serve JSON API (internal/dashboard/api.go).
 
+// Debt by scoring/v2 component: complexity is cognitive complexity above
+// the hotspot threshold; parameters and length are the other callable debt.
 export interface Debt {
   complexity: number;
-  nesting: number;
+  parameters: number;
+  length: number;
   duplication: number;
   architecture: number;
   total: number;
@@ -38,8 +41,15 @@ export interface Meta {
   nearDuplication: boolean;
   groupFields: string[];
   notes: string[];
-  thresholds: { cyclomatic: number; nesting: number; minCloneTokens: number };
-  weights: Record<string, number>;
+  thresholds: { hotspotCognitive: number; maxParameters: number; maxLines: number; minCloneTokens: number };
+  weights: {
+    cognitiveExcessPoint: number;
+    parameterExcessSquaredPoint: number;
+    lengthExcessPer10Lines: number;
+    redundantTokensPerPoint: number;
+    ruleViolationEdge: number;
+    cycleUnit: number;
+  };
   commits: Commit[];
 }
 
@@ -48,12 +58,10 @@ export interface Metrics {
   error?: string;
   debt: Debt;
   debtPerKLOC: number | null;
-  score: number | null;
   lines: number;
   files: number;
   callables: number;
-  hotspots: number;
-  decisionPoints: number;
+  hotspots: number; // callables above the cognitive complexity threshold
   clonedCallables: number;
   ruleViolations: number;
   cycleUnits: number;
@@ -91,7 +99,6 @@ export interface GraphModule {
   hotspots: number;
   debt: Debt;
   density: number;
-  score: number | null;
 }
 
 export interface GraphCallable {
@@ -100,10 +107,13 @@ export interface GraphCallable {
   name: string;
   file: string;
   line: number;
-  cc: number;
-  nest: number;
+  cog: number; // cognitive complexity
+  params: number;
   lines: number;
-  debt: number;
+  debt: number; // complexityDebt + parameterDebt + lengthDebt
+  complexityDebt: number;
+  parameterDebt: number;
+  lengthDebt: number;
   cloneDebt: number;
 }
 
@@ -172,7 +182,6 @@ export interface ExplainReport {
     hotspots: number;
     debt: Debt;
     debtPerKLOC: number | null;
-    score: number | null;
     modules: string[];
   };
   factors: Factor[] | null;
@@ -195,6 +204,36 @@ export interface DefectReport {
   findings: DefectFinding[] | null;
   suppressed?: DefectFinding[] | null;
   totals: { gate: number; advisory: number };
+}
+
+// The tally of what checks raised and how they were voted on, as
+// `codeeval votes --format json` prints it (internal/tally).
+export interface CheckRow {
+  check: string;
+  raised: number;
+  fixed: number;
+  kept: number;
+  suppressed: number;
+  up: number;
+  down: number;
+  votingSessions: number;
+  recentReasons: string[];
+}
+
+export interface Suggestion {
+  check: string;
+  rules: string;
+  reason: string;
+}
+
+export interface Tally {
+  schema: string;
+  votesFile: string;
+  raisedFile: string;
+  skippedLines: { votes: number; raised: number };
+  thresholds: { offRaisedNeverFixed: number; offDownVoteSessions: number; promoteRaisedAlwaysFixed: number };
+  checks: CheckRow[];
+  suggestions: Suggestion[];
 }
 
 // normalizeGraph turns the lists Go encodes as null when empty (a commit
@@ -222,6 +261,7 @@ export const api = {
   meta: () => getJSON<Meta>("/api/meta"),
   metrics: () => getJSON<MetricsResponse>("/api/metrics"),
   graph: async (sha: string) => normalizeGraph(await getJSON<GraphData>(`/api/graph?commit=${sha}`)),
+  checks: () => getJSON<Tally>("/api/checks"),
   explain: (sha: string, path: string) => getJSON<ExplainReport>(`/api/explain?commit=${sha}&path=${encodeURIComponent(path)}`),
   // cached=true answers null (204) when the commit has not been checked yet,
   // so the page can offer the check instead of starting it.

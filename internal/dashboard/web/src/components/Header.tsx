@@ -12,6 +12,7 @@ const VIEWS = [
   { to: "/modules", label: "Modules", end: false },
   { to: "/changes", label: "Changes", end: false },
   { to: "/graph", label: "Graph", end: false },
+  { to: "/checks", label: "Checks", end: false },
 ];
 
 export function Header({ onAbout }: { onAbout: () => void }) {

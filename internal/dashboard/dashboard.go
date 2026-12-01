@@ -1,7 +1,9 @@
 // Package dashboard serves a local, read-only web dashboard of quality over
-// a repository's first-parent history: per-commit scoring/v2 debt, score,
-// hotspots, defect findings and near-duplication, the module graph of each
-// commit, and commit provenance (agent, harness, workflow ...).
+// a repository's first-parent history: per-commit scoring/v2 debt by
+// component, hotspots (cognitive complexity), defect findings and
+// near-duplication, the module graph of each commit, commit provenance
+// (agent, harness, workflow ...), and the tally of what checks raised and
+// how they were voted on (codeeval votes).
 //
 // Metrics are computed in the background, oldest commit first, and the page
 // polls for them; graphs are built on demand. Everything is derived from
@@ -62,20 +64,18 @@ type Commit struct {
 // Metrics are one commit's absolute measurements, plus step changes
 // against the previous commit in the history.
 type Metrics struct {
-	Done         bool       `json:"done"`
-	Error        string     `json:"error,omitempty"`
-	Debt         legacyDebt `json:"debt"`
-	DebtPerKLOC  *float64   `json:"debtPerKLOC"`
-	Score        *float64   `json:"score"`
-	Lines        int        `json:"lines"`
-	Files        int        `json:"files"`
-	Callables    int        `json:"callables"`
-	Hotspots     int        `json:"hotspots"`
-	Decisions    int        `json:"decisionPoints"`
-	Cloned       int        `json:"clonedCallables"`
-	Violations   int        `json:"ruleViolations"`
-	CycleUnits   int        `json:"cycleUnits"`
-	ChangedLines int        `json:"changedLines"` // vs previous commit
+	Done         bool         `json:"done"`
+	Error        string       `json:"error,omitempty"`
+	Debt         scorev2.Debt `json:"debt"`
+	DebtPerKLOC  *float64     `json:"debtPerKLOC"`
+	Lines        int          `json:"lines"`
+	Files        int          `json:"files"`
+	Callables    int          `json:"callables"`
+	Hotspots     int          `json:"hotspots"` // callables above the cognitive complexity threshold
+	Cloned       int          `json:"clonedCallables"`
+	Violations   int          `json:"ruleViolations"`
+	CycleUnits   int          `json:"cycleUnits"`
+	ChangedLines int          `json:"changedLines"` // vs previous commit
 	// StepDone is set once the changes against the previous commit
 	// (changed lines, defects introduced/resolved) are known.
 	StepDone bool `json:"stepDone"`
@@ -291,7 +291,7 @@ func (s *Server) describe() map[string]any {
 	}
 	sort.Strings(extra)
 	notes := []string{
-		"scoring/v2 debt and score are uncalibrated structural proxies; defects (rules/v1) and near-duplication (clones/v1) are findings, not scores",
+		"scoring/v2 debt is an uncalibrated structural proxy; defects (rules/v1) and near-duplication (clones/v1) are findings, not scores",
 		"provenance is self-reported text in commit messages and notes (or inferred from Co-Authored-By lines); comparisons between models or workflows are observational, not causal",
 		"each point is a first-parent commit; a merge step includes every commit it brings in",
 		"only the selected window is measured (each commit once, then cached); the history strip lists every commit",
@@ -299,9 +299,10 @@ func (s *Server) describe() map[string]any {
 	return map[string]any{
 		"repository": s.ev.RepoName(), "tool": report.ToolVersion, "scoring": scorev2.Version, "rules": rules.Version, "clones": clones.Version,
 		"defects": s.opts.Defects, "nearDuplication": s.opts.Clones, "groupFields": append(fields, extra...), "notes": notes,
-		"thresholds": legacyThresholds(s.cfg),
-		"weights":    legacyWeights(),
-		"commits":    s.commits,
+		"thresholds": map[string]int{"hotspotCognitive": s.cfg.Complexity.HotspotCognitive, "maxParameters": s.cfg.Complexity.MaxParameters,
+			"maxLines": s.cfg.Complexity.MaxLines, "minCloneTokens": s.cfg.Duplication.MinTokens},
+		"weights": scorev2.DefaultWeights(),
+		"commits": s.commits,
 	}
 }
 

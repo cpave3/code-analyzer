@@ -5,7 +5,7 @@ import { stepKey } from "./provenance";
 
 export type MetricsByIndex = (Metrics | undefined)[];
 
-export const COMPONENTS = ["complexity", "nesting", "duplication", "architecture"] as const;
+export const COMPONENTS = ["complexity", "parameters", "length", "duplication", "architecture"] as const;
 export type Component = (typeof COMPONENTS)[number];
 
 export function usable(m: Metrics | undefined): m is Metrics {
@@ -27,13 +27,9 @@ export function debtChange(ms: MetricsByIndex, i: number): Debt | null {
   const a = ms[i - 1],
     b = ms[i];
   if (!usable(a) || !usable(b)) return null;
-  return {
-    complexity: b.debt.complexity - a.debt.complexity,
-    nesting: b.debt.nesting - a.debt.nesting,
-    duplication: b.debt.duplication - a.debt.duplication,
-    architecture: b.debt.architecture - a.debt.architecture,
-    total: b.debt.total - a.debt.total,
-  };
+  const d = { total: b.debt.total - a.debt.total } as Debt;
+  for (const k of COMPONENTS) d[k] = b.debt[k] - a.debt[k];
+  return d;
 }
 
 export interface GroupRow {

@@ -374,7 +374,7 @@ function ModuleDetail({ data, cmp, mod, setPicked }: { data: GraphData; cmp: Com
           </tbody>
         </table>
         <div>
-          {fmt(mod.lines)} source lines · {mod.callables} functions, {mod.hotspots} hotspots (cc ≥ {t.cyclomatic} or depth ≥ {t.nesting}) · score {fmt(mod.score, 1)} · imports {out} module{out === 1 ? "" : "s"}, imported by {inn}
+          {fmt(mod.lines)} source lines · {mod.callables} functions, {mod.hotspots} hotspots (cognitive complexity above {t.hotspotCognitive}) · imports {out} module{out === 1 ? "" : "s"}, imported by {inn}
         </div>
         {fns.length > 0 && (
           <div>
@@ -399,8 +399,6 @@ function ModuleDetail({ data, cmp, mod, setPicked }: { data: GraphData; cmp: Com
 
 function FunctionDetail({ data, cmp, fn, setPicked }: { data: GraphData; cmp: Comparison | null; fn: GraphCallable; setPicked: (k: string) => void }) {
   const t = useMeta().data!.thresholds;
-    const cx = Math.max(0, fn.cc - t.cyclomatic + 1);
-    const nx = fn.nest >= t.nesting ? 2 * (fn.nest - t.nesting + 1) : 0;
     const partners = data.clones.filter((g) => g.members.includes(fn.id)).flatMap((g) => g.members.filter((m) => m !== fn.id));
     return (
       <>
@@ -418,17 +416,22 @@ function FunctionDetail({ data, cmp, fn, setPicked }: { data: GraphData; cmp: Co
           · <ChangeText cmp={cmp} k={functionKey(fn.file, fn.name)} />
         </div>
         <div>
-          Debt <b>{fmt(fn.debt + fn.cloneDebt, 1)}</b> · cc {fn.cc} · nesting {fn.nest} · {fmt(fn.lines)} lines
+          Debt <b>{fmt(fn.debt + fn.cloneDebt, 1)}</b> · cognitive complexity {fn.cog} · {fn.params} parameters · {fmt(fn.lines)} lines
         </div>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
-          {cx > 0 && (
+          {fn.complexityDebt > 0 && (
             <li>
-              cyclomatic complexity {fn.cc} ≥ {t.cyclomatic}: <b>{cx}</b> complexity point{cx === 1 ? "" : "s"}
+              cognitive complexity {fn.cog} &gt; {t.hotspotCognitive}: <b>{fmt(fn.complexityDebt, 1)}</b> complexity points
             </li>
           )}
-          {nx > 0 && (
+          {fn.parameterDebt > 0 && (
             <li>
-              nesting depth {fn.nest} ≥ {t.nesting}: <b>{nx}</b> nesting point{nx === 1 ? "" : "s"}
+              {fn.params} parameters &gt; {t.maxParameters}: <b>{fmt(fn.parameterDebt, 1)}</b> parameter points
+            </li>
+          )}
+          {fn.lengthDebt > 0 && (
+            <li>
+              {fmt(fn.lines)} lines &gt; {t.maxLines}: <b>{fmt(fn.lengthDebt, 1)}</b> length points
             </li>
           )}
           {fn.cloneDebt > 0 && (
@@ -436,7 +439,7 @@ function FunctionDetail({ data, cmp, fn, setPicked }: { data: GraphData; cmp: Co
               member of a structural clone group: <b>{fmt(fn.cloneDebt, 1)}</b> duplication points
             </li>
           )}
-          {!cx && !nx && !fn.cloneDebt && <li>below the hotspot thresholds</li>}
+          {!fn.debt && !fn.cloneDebt && <li>below the thresholds</li>}
         </ul>
         {partners.length > 0 && (
           <div>
@@ -450,7 +453,7 @@ function FunctionDetail({ data, cmp, fn, setPicked }: { data: GraphData; cmp: Co
             </div>
           </div>
         )}
-        <div className="dim">Reduce branching or nesting, or reuse one copy, to remove these points; do not reshape code only to lower the number.</div>
+        <div className="dim">Remove branches, call code that exists, or reuse one copy to remove these points; do not reshape code only to lower the number.</div>
       </>
     );
   }

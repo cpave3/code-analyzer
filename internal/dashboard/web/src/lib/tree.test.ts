@@ -8,9 +8,8 @@ const mod = (id: string, lines: number, debt: number): GraphModule => ({
   lines,
   callables: 1,
   hotspots: 0,
-  debt: { complexity: debt, nesting: 0, duplication: 0, architecture: 0, total: debt },
+  debt: { complexity: debt, parameters: 0, length: 0, duplication: 0, architecture: 0, total: debt },
   density: (debt * 1000) / lines,
-  score: null,
 });
 
 describe("buildTree", () => {

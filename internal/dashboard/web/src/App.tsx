@@ -11,6 +11,7 @@ import { Overview } from "./views/Overview";
 const Modules = lazy(() => import("./views/Modules"));
 const Changes = lazy(() => import("./views/Changes"));
 const GraphView = lazy(() => import("./views/Graph"));
+const Checks = lazy(() => import("./views/Checks"));
 
 export function App() {
   const meta = useMeta();
@@ -39,6 +40,7 @@ export function App() {
           <Route path="/modules/*" element={<Modules />} />
           <Route path="/changes" element={<Changes />} />
           <Route path="/graph" element={<GraphView />} />
+          <Route path="/checks" element={<Checks />} />
           <Route path="*" element={<Overview />} />
         </Routes>
       </Suspense>
