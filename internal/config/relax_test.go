@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -70,5 +71,45 @@ func TestRelaxationsFollowEffectiveLevels(t *testing.T) {
 		if strings.Join(got, "\n") != want {
 			t.Errorf("%s:\n%s\nwant %s", body, strings.Join(got, "\n"), want)
 		}
+	}
+}
+
+// A setting is located by its path, not the first occurrence of its key.
+func TestRelaxationLines(t *testing.T) {
+	data := []byte(`{"configVersion": 1,
+  "duplication": {"minTokens": 50},
+  "judgement": {"movedCode": {"minTokens": 30}, "disable": [
+    "moved-code"]},
+  "rules": {"dead-code/unused-import": "off"},
+  "exclude": ["a/**",
+    "gen/**"]
+}`)
+	for _, c := range []struct {
+		path  []string
+		value string
+		want  int
+	}{
+		{[]string{"duplication", "minTokens"}, "", 2},
+		{[]string{"judgement", "movedCode", "minTokens"}, "", 3},
+		{[]string{"judgement", "disable"}, "moved-code", 4},
+		{[]string{"rules", "dead-code/unused-import"}, "", 5},
+		{[]string{"exclude"}, "gen/**", 7},
+		{[]string{"complexity", "maxLines"}, "", 1},
+	} {
+		if got := Line(data, c.path, c.value); got != c.want {
+			t.Errorf("%v %q: line %d, want %d", c.path, c.value, got, c.want)
+		}
+	}
+	c, err := Build(layer(repo, string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, r := range c.Relaxations(testChecks) {
+		lines = append(lines, Line(data, r.Path, r.Value))
+	}
+	if fmt.Sprint(lines) != "[4 5 2 3 6 7]" { // disable, rules, the two minTokens, exclude
+
+		t.Errorf("relaxation lines %v", lines)
 	}
 }

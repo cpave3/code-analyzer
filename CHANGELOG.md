@@ -79,6 +79,10 @@ All versions are local proof-of-concept builds; there is no remote or release.
     off whose every rule is kept at its default by name (`"incomplete":
     "off", "incomplete/stub-body": "advisory"`) relaxes nothing; one that
     still decides some of its rules names those.
+  - Fix: a relaxation finding cites the setting's own line, found by its
+    JSON path (`judgement.movedCode.minTokens` is no longer reported at
+    `duplication.minTokens`), and a change's `.codeeval.json` is checked
+    against the 64 KiB limit before it is decoded.
 
 - **Speculative generality** (judgement, change mode, never fails), Go and
   TypeScript: `unused-parameter` (a new private function whose body never

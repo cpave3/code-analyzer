@@ -24,9 +24,10 @@ func relaxedCodeEvalConfig(c *rules.Context, checks []config.Check) {
 	if err != nil {
 		return // not in the snapshot: Run only calls this when it is
 	}
-	cfg, err := config.Build(config.Layer{Origin: config.Origin{Source: config.SourceRepository, Path: config.RepoFile}, Data: data})
-	if err == nil && len(data) > config.MaxRepoFileBytes {
-		err = fmt.Errorf("%d bytes; the limit is %d", len(data), config.MaxRepoFileBytes)
+	var cfg *config.Config
+	err = fmt.Errorf("%d bytes; the limit is %d", len(data), config.MaxRepoFileBytes)
+	if len(data) <= config.MaxRepoFileBytes { // checked before decoding, as when it is read
+		cfg, err = config.Build(config.Layer{Origin: config.Origin{Source: config.SourceRepository, Path: config.RepoFile}, Data: data})
 	}
 	if err == nil {
 		err = cfg.Validate(checks)
@@ -37,6 +38,6 @@ func relaxedCodeEvalConfig(c *rules.Context, checks []config.Check) {
 		return
 	}
 	for _, x := range cfg.Relaxations(checks) {
-		c.Report(rules.Finding{File: config.RepoFile, Line: rules.LineOf(data, x.Needle), Key: "codeeval:" + x.Key, Message: "CodeEval config " + x.Message})
+		c.Report(rules.Finding{File: config.RepoFile, Line: config.Line(data, x.Path, x.Value), Key: "codeeval:" + x.Key, Message: "CodeEval config " + x.Message})
 	}
 }

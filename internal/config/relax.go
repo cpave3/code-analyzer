@@ -1,7 +1,10 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -11,8 +14,10 @@ type Relaxation struct {
 	// Key names the setting and its value, never a line, so a change that
 	// relaxes a setting further shows a new relaxation.
 	Key string
-	// Needle is text to find the setting's line by.
-	Needle  string
+	// Path is where the setting is in the file (JSON object keys), and
+	// Value, when set, the string in the list at Path; see Line.
+	Path    []string
+	Value   string
 	Message string
 }
 
@@ -29,7 +34,7 @@ func (c *Config) Relaxations(checks []Check) []Relaxation {
 	}
 	out = append(out, c.relaxedThresholds()...)
 	for _, g := range c.Exclude {
-		out = append(out, Relaxation{"exclude|" + g, `"` + g + `"`, "excludes " + g + " from analysis (exclude)"})
+		out = append(out, Relaxation{"exclude|" + g, []string{"exclude"}, g, "excludes " + g + " from analysis (exclude)"})
 	}
 	for _, a := range c.Judgement.Accept {
 		out = append(out, a.relaxation())
@@ -50,7 +55,7 @@ func (a AcceptedPattern) relaxation() Relaxation {
 	if a.Symbol != "" {
 		where = append(where, "symbol "+a.Symbol)
 	}
-	return Relaxation{"accept|" + a.Detector + "|" + a.Path + "|" + a.Symbol, `"accept"`,
+	return Relaxation{"accept|" + a.Detector + "|" + a.Path + "|" + a.Symbol, []string{"judgement", "accept"}, "",
 		fmt.Sprintf("accepts %s matching %s (judgement.accept, reason: %q)", what, strings.Join(where, " and "), a.Reason)}
 }
 
@@ -89,9 +94,9 @@ func (c *Config) relaxed(e entry, checks []Check) (Relaxation, bool) {
 	if len(weakened) == 0 {
 		return Relaxation{}, false
 	}
-	needle := `"` + strings.TrimPrefix(e.name, JudgementCategory+"/") + `"`
+	path, value := strings.Split(e.from, "."), strings.TrimPrefix(e.name, JudgementCategory+"/") // a disable list
 	if e.from == "rules" {
-		needle = `"` + e.name + `"`
+		path, value = []string{"rules", e.name}, ""
 	}
 	which := ""
 	if !all {
@@ -101,7 +106,7 @@ func (c *Config) relaxed(e entry, checks []Check) (Relaxation, bool) {
 	if e.level != Off {
 		msg = fmt.Sprintf("lowers %s from %s to %s%s (%s)", e.name, def, e.level, which, e.from)
 	}
-	return Relaxation{e.from + "|" + e.name + "|" + string(e.level), needle, msg}, true
+	return Relaxation{e.from + "|" + e.name + "|" + string(e.level), path, value, msg}, true
 }
 
 // threshold is a configured value, its default, and which way reports less.
@@ -143,9 +148,60 @@ func (c *Config) relaxedThresholds() []Relaxation {
 		if !t.higherLess {
 			dir = "lowers"
 		}
-		name := t.name[strings.LastIndex(t.name, ".")+1:]
-		out = append(out, Relaxation{fmt.Sprintf("threshold|%s|%g", t.name, t.value), `"` + name + `"`,
+		out = append(out, Relaxation{fmt.Sprintf("threshold|%s|%g", t.name, t.value), strings.Split(t.name, "."), "",
 			fmt.Sprintf("%s %s from %g to %g, so less is reported", dir, t.name, t.def, t.value)})
 	}
 	return out
+}
+
+// Line is the 1-based line of a setting in a JSON document: of the key at
+// path, or with value, of that string in the list at path. It is 1 when
+// the document has no such setting or is not valid JSON.
+func Line(data []byte, path []string, value string) int {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if off, ok := find(dec, nil, path, value); ok {
+		return bytes.Count(data[:off], []byte("\n")) + 1
+	}
+	return 1
+}
+
+// find reads one JSON value at path cur and returns the offset just past
+// the wanted key or list string, if it is in that value.
+func find(dec *json.Decoder, cur, path []string, value string) (int64, bool) {
+	tok, err := dec.Token()
+	if err != nil {
+		return 0, false
+	}
+	switch tok {
+	case json.Delim('{'):
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return 0, false
+			}
+			at := append(slices.Clip(cur), fmt.Sprint(key))
+			if value == "" && slices.Equal(at, path) {
+				return dec.InputOffset(), true
+			}
+			if off, ok := find(dec, at, path, value); ok {
+				return off, true
+			}
+		}
+	case json.Delim('['):
+		for dec.More() {
+			if value != "" && slices.Equal(cur, path) {
+				if v, err := dec.Token(); err != nil || v == value {
+					return dec.InputOffset(), err == nil
+				}
+				continue
+			}
+			if off, ok := find(dec, cur, path, value); ok {
+				return off, true
+			}
+		}
+	default:
+		return 0, false
+	}
+	dec.Token() // the closing delimiter
+	return 0, false
 }

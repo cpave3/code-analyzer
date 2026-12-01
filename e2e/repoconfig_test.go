@@ -373,3 +373,20 @@ func TestRepoConfigRev(t *testing.T) {
 		t.Errorf("broken config revision: %s", r.stderr)
 	}
 }
+
+// A change's .codeeval.json over 64 KiB is reported by its size, before
+// any decoding: a large file that is also not JSON says so by size.
+func TestRelaxedConfigChecksTheSizeFirst(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	commit(t, dir, "go.mod", "module example.com/p\n\ngo 1.22\n", "init")
+	if err := os.WriteFile(filepath.Join(dir, ".codeeval.json"), []byte("{"+strings.Repeat(" ", 70<<10)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := cli(t, "defects", "--repo", dir, "--no-cache", "--base", "HEAD", "--working-tree", "--rule", "guardrails", "--format", "json")
+	var d rules.Report
+	if err := json.Unmarshal([]byte(r.stdout), &d); err != nil || len(d.Findings) != 1 ||
+		d.Findings[0].Message != "CodeEval config is not valid, so every check that reads it fails: 71681 bytes; the limit is 65536" {
+		t.Errorf("exit %d %v %+v", r.code, err, d.Findings)
+	}
+}
