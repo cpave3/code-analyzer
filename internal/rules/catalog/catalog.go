@@ -26,6 +26,8 @@ const (
 
 	SuppressionDirective  = "guardrails/suppression-directive"
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
+
+	UndeclaredKey = "config/undeclared-key"
 )
 
 // Rules is the initial rule set.
@@ -80,6 +82,13 @@ var Rules = []rules.Rule{
 	{ID: RelaxedAnalysisConfig, Category: rules.CatGuardrails, Severity: rules.Advisory,
 		Summary: "Committed analysis configuration turns a check off: a strict-family TypeScript compiler option set to false, an ESLint rule set to off, a golangci-lint linter disabled.",
 		Limits:  []string{"advisory: a bypass, not a defect; in change mode the comparison shows what a change newly relaxed", "only explicit settings in the files themselves: inherited (extends) settings, presets and command-line flags are not resolved", "JavaScript and YAML ESLint configs (eslint.config.js, .eslintrc.yml) are not read"}},
+
+	{ID: UndeclaredKey, Category: rules.CatConfig, Severity: rules.Advisory,
+		Summary: "Production code reads an environment variable by its literal name, and the declaration files the CodeEval config names (configKeys.declarations, dotenv format) do not declare it.",
+		Limits: []string{"unavailable, not passed, when no declaration file is configured or one is not in the snapshot",
+			"it does not prove the key is supplied in any deployment, nor that a declared key is",
+			"only literal names: a key built at run time, read through a wrapper or a config library is not seen",
+			"a commented-out assignment (# KEY=...) declares the key; a mention in docs or code comments does not"}},
 }
 
 // Define adds the catalog to a registry.

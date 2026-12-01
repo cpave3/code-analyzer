@@ -46,6 +46,8 @@ func Register(r *rules.Registry) error {
 			Note: "eslint-disable (a block up to an eslint-enable that turns its rules back on, else to the end of the file), eslint-disable-line, eslint-disable-next-line with their rules and -- description; @ts-ignore, @ts-expect-error (one line) and @ts-nocheck above the code (whole file); TSLint and Istanbul comments are not read"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
 			Note: "tsconfig*.json strict-family compilerOptions (strict, noImplicitAny, strictNullChecks and the others strict turns on) set to false; rules set to \"off\" or 0 in .eslintrc, .eslintrc.json and package.json eslintConfig, overrides included; node_modules, vendor and testdata are skipped"},
+		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
+			Note: "process.env.K, process.env[\"K\"] and import.meta.env.K with a literal key, in non-test files"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language

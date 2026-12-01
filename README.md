@@ -21,7 +21,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
 | `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened. Exit 3 on failure | v2 |
 | `codeeval graph --rev R --output g.html` | Interactive offline debt graph (POC) | v2 |
-| `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
+| `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt, score, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
@@ -489,14 +489,16 @@ JSON report).
 | `test-oracle/lost-async-assertion` | gate | `expect(…).resolves/.rejects` neither awaited nor returned; `t.Fatal`/`FailNow`/`require.*` inside a goroutine |
 | `guardrails/suppression-directive` | advisory | A comment that switches analysis off: Go `//nolint`; TS `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`; C# `#pragma warning disable`. Each with its scope (whole file, block, one line), the rules it names (or all) and its reason. A file-wide one says so, and a blanket one (no rules named) too |
 | `guardrails/relaxed-analysis-config` | advisory | Committed config that turns a check off: Go linters under `linters.disable` in `.golangci.yml`; TS strict-family `compilerOptions` set to `false` in `tsconfig*.json`, ESLint rules set to `"off"` or `0` in `.eslintrc`, `.eslintrc.json` or `package.json` `eslintConfig` |
+| `config/undeclared-key` | advisory | An environment variable read by its literal name (Go `os.Getenv`, `os.LookupEnv`; TS `process.env.K`, `process.env["K"]`, `import.meta.env.K`; C# `Environment.GetEnvironmentVariable`) in production code, and missing from the declaration files the CodeEval config names (`configKeys.declarations`) |
 
-- **C#** implements 9 of the 15:
+- **C#** implements 10 of the 16:
   - unused variable, unreachable code, unused private method, empty catch,
     and catch returning a constant;
   - tautological and un-awaited async assertions (xUnit, NUnit, MSTest,
     FluentAssertions);
   - import policy;
-  - `#pragma warning disable`.
+  - `#pragma warning disable`;
+  - undeclared configuration keys.
 
   Unused usings, unused public API, the dependency rules and relaxed analysis
   configuration are recorded gaps: they need type resolution, `.csproj`
@@ -514,6 +516,17 @@ JSON report).
   uses anchors, aliases or flow mappings is skipped with a diagnostic. Test
   skips, assertion counts, type escapes (`as any`, `!`) and CI steps are out
   of scope.
+- **Declared configuration keys:** the project marks a file complete in the
+  CodeEval config, never in the evaluated repository:
+  `"configKeys": {"declarations": [".env.example"]}`. Each file is
+  repository-relative, in dotenv format (`KEY=value`, optional `export`). A
+  commented-out assignment (`# KEY=value`) declares its key, since example
+  files list optional keys that way; any other comment, and a mention in docs
+  or code, does not. Without a declaration file, or when one is not in the
+  snapshot, the rule is *unavailable*: no findings, and the coverage says so
+  rather than that it passed. A finding does not prove the key is missing in
+  a deployment, and a declared key may still be unset there. Only literal
+  names are read.
 - **Change mode:** findings are matched across revisions by rule, file and a
   line-independent key, so pre-existing defects never fail a change. A
   finding in a moved file counts as resolved plus introduced.
@@ -701,7 +714,7 @@ effects.
 |---|---|
 | Go | Supported: Tree-sitter adapter with symbols, complexity, fingerprints, package import graph (via the nearest `go.mod`) and name-based references |
 | TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) | Supported (since 0.2.0): Tree-sitter adapter (TSX grammar with TypeScript fallback) with functions, classes/methods, interfaces/types/enums and top-level arrow-function components/hooks; complexity; fingerprints; a directory-level import graph resolved via relative specifiers, `tsconfig` `paths` and workspace package names; name-based references |
-| C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 9 of 15 (see `codeeval rules`) |
+| C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 10 of 16 (see `codeeval rules`) |
 | JS, Kotlin, Rust, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
 
 The Go adapter does not type-check, resolve interface dispatch or build a call
@@ -805,12 +818,13 @@ findings deterministically and adds the result to the report schema.
     {"name": "lib allow-list", "from": "web/src/lib/**", "to": "", "only": ["web/src/shared/**"]}
   ]},
   "scope": {"formattingOnlyChurnAt": 3},
-  "defects": {"disable": []}
+  "defects": {"disable": []},
+  "configKeys": {"declarations": [".env.example"]}
 }
 ```
 
 Each report records `configVersion`, a hash of the effective config and the
-`scoringVersion` (`scoring/v1`). The `defects` and
+`scoringVersion` (`scoring/v1`). The `defects`, `configKeys` and
 [`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged.

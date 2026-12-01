@@ -4,7 +4,7 @@ import { App } from "../app/main";
 import { helper } from "./missing";
 
 export function title(s: string): string {
-  const cleaned = slug(s);
+  const cleaned = slug(s) + (process.env.TITLE_SUFFIX ?? "") + (process.env.TITLE_LOCALE ?? "");
   const unused = cleaned.length;
   return cleaned.toUpperCase();
 }

@@ -25,6 +25,13 @@ type Adapter interface {
 // every path is readable (manifests, go.mod ...).
 func Run(t *testing.T, ad Adapter, register func(*rules.Registry) error, ruleID string, files map[string]string) []rules.Finding {
 	t.Helper()
+	return Check(t, ad, register, ruleID, files, config.Default()).Findings()
+}
+
+// Check is Run with a configuration, and returns the checked context (its
+// findings, and why the rule was unavailable if it was).
+func Check(t *testing.T, ad Adapter, register func(*rules.Registry) error, ruleID string, files map[string]string, cfg *config.Config) *rules.Context {
+	t.Helper()
 	reg := rules.NewRegistry()
 	if err := catalog.Define(reg); err != nil {
 		t.Fatal(err)
@@ -81,9 +88,9 @@ func Run(t *testing.T, ad Adapter, register func(*rules.Registry) error, ruleID 
 		}
 		return nil, &missing{p}
 	}
-	ctx := rules.NewContext(rule, ad.ID(), rf, paths, read, config.Default())
+	ctx := rules.NewContext(rule, ad.ID(), rf, paths, read, cfg)
 	impl.Check(ctx)
-	return ctx.Findings()
+	return ctx
 }
 
 type missing struct{ p string }

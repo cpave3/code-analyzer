@@ -146,6 +146,39 @@ var csharpGaps = map[string]bool{
 	"guardrails/relaxed-analysis-config": true,
 }
 
+// A key read in code and missing from the declared .env.example is reported;
+// without a declaration file the rule says it is unavailable, not that it
+// passed.
+func TestDefectsUndeclaredKey(t *testing.T) {
+	rep := defects(t, 0, "--base", "base", "--target", "bad", "--rule", "config")
+	var got []string
+	for _, f := range rep.Findings {
+		got = append(got, f.Language+" "+f.File+": "+f.Message)
+	}
+	want := []string{
+		"go internal/util/util.go: reads the configuration key TRIM_PREFIX, which .env.example does not declare",
+		"csharp svc/Domain/Order.cs: reads the configuration key AUDIT_TOPIC, which .env.example does not declare",
+		"typescript web/src/lib/format.ts: reads the configuration key TITLE_LOCALE, which .env.example does not declare",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") || rep.Failed {
+		t.Errorf("introduced:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, c := range rep.Coverage {
+		if c.Rule == catalog.UndeclaredKey && c.Status != "checked" {
+			t.Errorf("configured: %+v", c)
+		}
+	}
+	for name, cfg := range map[string]string{
+		"unconfigured": `{"configVersion": 1}`,
+		"missing file": `{"configVersion": 1, "configKeys": {"declarations": [".env.example", "deploy/app.env"]}}`,
+	} {
+		r := cli(t, "defects", "--repo", repos["defects"], "--config", writeConfig(t, cfg), "--rev", "bad", "--rule", "config", "--no-cache")
+		if r.code != 0 || !strings.Contains(r.stdout, "- `config/undeclared-key` for go: unavailable, not checked (") || strings.Contains(r.stdout, "| `config/undeclared-key` |") {
+			t.Errorf("%s: the rule is unavailable, not passed:\n%s", name, r.stdout)
+		}
+	}
+}
+
 // Guardrail findings are advisory: a change that switches analysis off is
 // listed as introduced and resolved like any finding, but never fails by
 // default. codeeval-ignore works in a YAML config too.

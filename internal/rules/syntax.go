@@ -48,6 +48,17 @@ func HasComment(n *sitter.Node) bool {
 	return false
 }
 
+// MemberCall reads a call of a member, obj.name(...): n is of kind call and
+// its function of kind member, with the object and name in those fields.
+// It returns the object's text and the member's name, or ok false.
+func MemberCall(f *File, n *sitter.Node, call, member, object, name string) (obj, method string, ok bool) {
+	fn := n.ChildByFieldName("function")
+	if n.Kind() != call || fn == nil || fn.Kind() != member {
+		return "", "", false
+	}
+	return f.Text(fn.ChildByFieldName(object)), f.Text(fn.ChildByFieldName(name)), true
+}
+
 // Ancestor returns the nearest ancestor whose kind is in kinds.
 func Ancestor(n *sitter.Node, kinds ...string) *sitter.Node {
 	for p := n.Parent(); p != nil; p = p.Parent() {

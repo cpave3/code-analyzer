@@ -36,6 +36,13 @@ All versions are local proof-of-concept builds; there is no remote or release.
   them. Entry points, library surface and new methods of existing types are
   wired by definition. References are matched by name, so an island can be
   missed but not made up; the item says so.
+- **`config/undeclared-key`** (advisory): production code that reads an
+  environment variable by its literal name (Go, TypeScript and C#) missing
+  from the declaration files named in the new `configKeys.declarations`
+  config section (dotenv files such as `.env.example`). Without a
+  declaration file the rule is reported as unavailable, a new coverage
+  status, never as passed. The section is left out of the config hash when
+  empty.
 
 ## 0.9.3-poc
 

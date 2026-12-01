@@ -164,7 +164,7 @@ func fileAmbient(f *rules.File) []string {
 }
 
 // prepare warms the per-file facts the cross-file rules read.
-func prepare(f *rules.File) { fileImports(f); fileExports(f); fileAmbient(f) }
+func prepare(f *rules.File) { fileImports(f); fileExports(f); fileAmbient(f); fileKeyReads(f) }
 
 func unusedExport(c *rules.Context) {
 	ix := buildImportIndex(c)

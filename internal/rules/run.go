@@ -48,11 +48,15 @@ const (
 // Deferred is the coverage status of a check that Options.Checks left out.
 const Deferred = "deferred"
 
+// Unavailable is the coverage status of a check that could not run on the
+// snapshot (Context.Unavailable); the coverage note says why.
+const Unavailable = "unavailable"
+
 // Coverage records what one language implementation of a rule checked.
 type Coverage struct {
 	Rule     string `json:"rule"`
 	Language string `json:"language"`
-	Status   string `json:"status"` // checked | not_implemented | disabled
+	Status   string `json:"status"` // checked | not_implemented | disabled | deferred | unavailable
 	Files    int    `json:"files"`
 	Note     string `json:"note,omitempty"`
 }
@@ -287,24 +291,15 @@ func (res *Result) check(snap *index.Snapshot, cfg *config.Config, rule Rule, im
 	if err := safeCheck(impl, ctx); err != nil {
 		res.diag(model.Diagnostic{Severity: model.SevError, Code: "rule_failed", Message: err.Error(), Analyzer: "rules:" + rule.ID, Language: impl.Language})
 	}
-	byPath := map[string]*File{}
-	for _, f := range lf.files {
-		byPath[f.Path] = f
+	if ctx.unavailable != "" {
+		res.unavailable(rule.ID, impl.Language, ctx.unavailable)
 	}
-	other := map[string]map[int][][]byte{} // manifests and config files, which may allow comments
+	ignores := ignoresOf(snap, lf)
 	for _, f := range ctx.findings {
 		if g := snap.Files[f.File]; g != nil && g.Class == model.ClassGenerated {
 			continue // generated code is context, not checked
 		}
-		lines, ok := other[f.File]
-		if file := byPath[f.File]; file != nil {
-			lines = suppressionLines(file)
-		} else if !ok {
-			src, _ := snap.Content(f.File)
-			lines = ignoreLines(src)
-			other[f.File] = lines
-		}
-		if reason, ok := suppressionAt(lines, f.Line, f.Rule); ok {
+		if reason, ok := suppressionAt(ignores(f.File), f.Line, f.Rule); ok {
 			f.Message += " [suppressed: " + reason + "]"
 			res.Suppressed = append(res.Suppressed, f)
 			continue
@@ -312,6 +307,37 @@ func (res *Result) check(snap *index.Snapshot, cfg *config.Config, rule Rule, im
 		res.Findings = append(res.Findings, f)
 	}
 	res.Diagnostics = append(res.Diagnostics, ctx.diags...)
+}
+
+// unavailable marks a rule's coverage for a language as unavailable.
+func (res *Result) unavailable(rule, language, reason string) {
+	for i, c := range res.Coverage {
+		if c.Rule == rule && c.Language == language {
+			res.Coverage[i].Status, res.Coverage[i].Files, res.Coverage[i].Note = Unavailable, 0, reason
+		}
+	}
+}
+
+// ignoresOf returns the codeeval-ignore comments of a file: a checked file's
+// cached ones, or those of any other file in the snapshot (a manifest or a
+// config file, which may allow comments), read once.
+func ignoresOf(snap *index.Snapshot, lf *langFiles) func(string) map[int][][]byte {
+	byPath := map[string]*File{}
+	for _, f := range lf.files {
+		byPath[f.Path] = f
+	}
+	other := map[string]map[int][][]byte{}
+	return func(p string) map[int][][]byte {
+		if file := byPath[p]; file != nil {
+			return suppressionLines(file)
+		}
+		if lines, ok := other[p]; ok {
+			return lines
+		}
+		src, _ := snap.Content(p)
+		other[p] = ignoreLines(src)
+		return other[p]
+	}
 }
 
 func inScope(fs []Finding, keep func(string) bool) []Finding {

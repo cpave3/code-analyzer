@@ -237,6 +237,8 @@ func WriteMarkdown(w io.Writer, r *Report) {
 				seen[c.Rule] = true
 				deferred = append(deferred, "`"+c.Rule+"`")
 			}
+		case c.Status == Unavailable:
+			fmt.Fprintf(w, "- `%s` for %s: unavailable, not checked (%s)\n", c.Rule, c.Language, c.Note)
 		case c.Status != "checked":
 			fmt.Fprintf(w, "- `%s` for %s: %s\n", c.Rule, c.Language, strings.ReplaceAll(c.Status, "_", " "))
 		}

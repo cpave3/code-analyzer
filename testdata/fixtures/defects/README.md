@@ -17,3 +17,6 @@ Guardrails: base has a `.golangci.yml` that only enables linters and a strict `w
 `//nolint:unused`, `eslint-disable-next-line no-console`, `#pragma warning disable CS0219`, a disabled
 errcheck in `.golangci.yml` (and dupl, under a `codeeval-ignore` comment), `strictNullChecks: false` and an
 ESLint `no-console: off`. All advisory: they never fail the gate.
+Config keys: codeeval.json declares `.env.example` complete. base reads TRIM_SUFFIX (declared); bad also reads
+TRIM_PREFIX (Go), TITLE_LOCALE (TypeScript) and AUDIT_TOPIC (C#), which it does not declare. TITLE_SUFFIX is
+declared by a commented-out assignment, so its read is not reported.

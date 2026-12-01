@@ -1,7 +1,7 @@
 // Package rules is the defect-rule framework: concrete, provable defects
 // (dead code, lost errors, dependency integrity, architecture policy,
-// test-oracle defects) and analysis bypasses (guardrails), reported as
-// findings rather than folded into a score.
+// test-oracle defects, undeclared configuration keys) and analysis bypasses
+// (guardrails), reported as findings rather than folded into a score.
 //
 // A Rule is defined once, language-neutrally (ID, category, severity,
 // summary, limits). Each language contributes its own Impl of a rule: a Check
@@ -56,6 +56,7 @@ const (
 	CatArchitecture = "architecture"
 	CatTestOracle   = "test-oracle"
 	CatGuardrails   = "guardrails"
+	CatConfig       = "config"
 )
 
 // Rule is the language-neutral definition of a defect rule.
@@ -291,10 +292,19 @@ type Context struct {
 	Graph    *lang.Graph // nil when the adapter builds none
 	Config   *config.Config
 
-	findings []Finding
-	diags    []model.Diagnostic
-	cache    map[string]any
+	findings    []Finding
+	diags       []model.Diagnostic
+	cache       map[string]any
+	unavailable string
 }
+
+// Unavailable records that the rule cannot check this snapshot, and why (it
+// is not configured, a file it needs is missing). Its coverage then says
+// so, rather than that the rule was checked and found nothing.
+func (c *Context) Unavailable(reason string) { c.unavailable = reason }
+
+// UnavailableReason is what Unavailable recorded ("" when the rule ran).
+func (c *Context) UnavailableReason() string { return c.unavailable }
 
 // Report records a finding. Rule, category, language and (when empty)
 // severity are filled in from the context.

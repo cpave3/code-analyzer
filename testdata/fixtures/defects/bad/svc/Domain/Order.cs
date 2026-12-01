@@ -21,5 +21,5 @@ public sealed class Order
 
     private static void LegacyRound(decimal value) { }
 
-    private static void Audit(decimal value) => OrdersController.Notify(value);
+    private static void Audit(decimal value) => OrdersController.Notify(value, System.Environment.GetEnvironmentVariable("AUDIT_TOPIC"));
 }

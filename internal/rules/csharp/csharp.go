@@ -40,6 +40,8 @@ func Register(r *rules.Registry) error {
 			Note: "Assert.*Async(...) and FluentAssertions .Should()...Async() assertions used as a bare statement (not awaited)"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,
 			Note: "#pragma warning disable with its warning codes and trailing comment: a block when a later #pragma warning restore turns its codes back on, else to the end of the file; [SuppressMessage] attributes and #nullable are not read"},
+		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
+			Note: "Environment.GetEnvironmentVariable(\"K\") (also System.Environment) with a string literal key, in non-test files; IConfiguration keys are not read"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language
@@ -47,7 +49,7 @@ func Register(r *rules.Registry) error {
 			return err
 		}
 	}
-	r.Prepare(Language, func(f *rules.File) { fileNames(f); filePrivate(f) })
+	r.Prepare(Language, func(f *rules.File) { fileNames(f); filePrivate(f); fileKeyReads(f) })
 	return nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"regexp"
 	"strings"
 	"sync"
@@ -38,6 +39,24 @@ type Config struct {
 	// Judgement configures the "Requires judgement" section of a check
 	// (internal/judgement). Omitted when empty, as Defects is.
 	Judgement Judgement `json:"judgement,omitzero"`
+	// ConfigKeys names the files that declare every configuration key the
+	// code may read (rule config/undeclared-key). Omitted when empty.
+	ConfigKeys ConfigKeys `json:"configKeys,omitzero"`
+}
+
+// ConfigKeys lists declaration files: repository-relative dotenv files
+// (KEY=value lines, as in .env.example) that the project keeps complete.
+type ConfigKeys struct {
+	Declarations []string `json:"declarations,omitempty"`
+}
+
+func (k ConfigKeys) validate() error {
+	for _, p := range k.Declarations {
+		if p == "" || path.IsAbs(p) || path.Clean(p) == ".." || strings.HasPrefix(path.Clean(p), "../") {
+			return fmt.Errorf("configKeys: declaration %q must be a path inside the repository", p)
+		}
+	}
+	return nil
 }
 
 // Defects configures the defect rules.
@@ -125,6 +144,9 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	if err := c.Judgement.validate(); err != nil {
+		return nil, fmt.Errorf("config %s: %w", path, err)
+	}
+	if err := c.ConfigKeys.validate(); err != nil {
 		return nil, fmt.Errorf("config %s: %w", path, err)
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {

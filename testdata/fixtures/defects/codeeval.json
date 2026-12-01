@@ -21,5 +21,10 @@
         "to": "svc/Api"
       }
     ]
+  },
+  "configKeys": {
+    "declarations": [
+      ".env.example"
+    ]
   }
 }

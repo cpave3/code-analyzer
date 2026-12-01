@@ -48,6 +48,8 @@ func Register(r *rules.Registry) error {
 			Note: "//nolint comments (golangci-lint), with their linter list and explanation; scope as golangci-lint applies it: the line it trails, the whole file above the package clause, else the next declaration or statement"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
 			Note: "linters listed under linters.disable in .golangci.yml/.golangci.yaml (block or one-line flow list); a file whose list uses anchors, aliases, tags or flow mappings is skipped with a diagnostic; disable-all/default: none and per-issue exclusions are not reported"},
+		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
+			Note: "os.Getenv and os.LookupEnv calls on the os package by that name, with a string literal key, in non-test files"},
 	}
 	for _, impl := range impls {
 		impl.Language = Language
@@ -55,7 +57,7 @@ func Register(r *rules.Registry) error {
 			return err
 		}
 	}
-	r.Prepare(Language, func(f *rules.File) { fileIdents(f); fileNames(f); fileFuncs(f); fileDirectives(f) })
+	r.Prepare(Language, func(f *rules.File) { fileIdents(f); fileNames(f); fileFuncs(f); fileDirectives(f); fileKeyReads(f) })
 	return nil
 }
 
