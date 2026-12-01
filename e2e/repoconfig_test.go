@@ -302,7 +302,7 @@ func TestRepoConfigRelaxationsAreReported(t *testing.T) {
 	}
 	var snap rules.Report
 	rc(t, 0, &snap, "defects", "--rev", "base", "--rule", "guardrails")
-	if got := messages(snap.Findings); !strings.Contains(got, "CodeEval config turns dead-code off (rules)") ||
+	if got := messages(snap.Findings); !strings.Contains(got, "CodeEval config turns dead-code off for dead-code/unused-export, dead-code/unused-import, dead-code/unused-private-function, dead-code/unused-variable (rules)") ||
 		!strings.Contains(got, "CodeEval config lowers dead-code/unreachable-code from gate to advisory (rules)") ||
 		!strings.Contains(got, "CodeEval config turns judgement/thin-wrapper off (rules)") || !strings.Contains(got, "CodeEval config turns debt/length off (rules)") {
 		t.Errorf("base's relaxations:\n%s", got)
