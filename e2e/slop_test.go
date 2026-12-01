@@ -51,7 +51,19 @@ func TestSlopStubs(t *testing.T) {
 	}
 	r := cli(t, "analyze", "--repo", repos["slop"], "--base", "base", "--target", "bad", "--checks", "quick", "--no-cache")
 	head, _, _ := strings.Cut(r.stdout, "## Summary")
-	if r.code != 0 || !strings.Contains(head, "1. Implement or remove: `Refund` is a stub") {
-		t.Errorf("a stub is an action, before comments, and never fails (exit %d):\n%s", r.code, head)
+	if r.code != 0 || !strings.Contains(head, "3. Implement or remove: `Refund` is a stub") {
+		t.Errorf("a stub is an action, after errors and before comments, and never fails (exit %d):\n%s", r.code, head)
+	}
+}
+
+func TestSlopLogAndContinue(t *testing.T) {
+	want := []string{"lost-errors/log-and-continue order/save.go:11", "lost-errors/log-and-continue web/src/save.ts:9"}
+	if got := slopFindings(t, "bad", "lost-errors"); !slices.Equal(got, want) {
+		t.Errorf("lost-error findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	r := cli(t, "analyze", "--repo", repos["slop"], "--base", "base", "--target", "bad", "--checks", "quick", "--no-cache")
+	head, _, _ := strings.Cut(r.stdout, "## Summary")
+	if r.code != 0 || !strings.Contains(head, "1. Handle or return the error: `if err != nil` only logs: the error is logged and execution continues as if `os.WriteFile` succeeded") {
+		t.Errorf("a logged-and-dropped error is the first action and never fails (exit %d):\n%s", r.code, head)
 	}
 }

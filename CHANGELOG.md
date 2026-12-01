@@ -4,6 +4,17 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`lost-errors/log-and-continue`** (advisory, file-local): an error
+  handler that only logs, so execution continues as if the operation
+  succeeded (Go `if err != nil { log.Printf(...) }` with more after it; a TS
+  `catch` or a used/awaited `.catch(cb)`; a C# catch), or logs and returns a
+  constant (Go: a nil error). It requires a logging call, so it never
+  reports the same handler as `error-to-success`. A handler that is the last
+  statement of its function, assigns, calls anything but a logger, rethrows,
+  returns the error or exits is not reported. "Do this first" lists it right
+  after dead code, as "Handle or return the error". No hits in this
+  repository's history; the one near candidate exits with `os.Exit(1)`.
+
 - **`incomplete/stub-body`** (advisory, file-local): a production callable
   whose whole body is a not-implemented marker (Go `panic("not
   implemented")` or a returned `errors.New`/`fmt.Errorf` saying so; TS

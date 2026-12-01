@@ -16,6 +16,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/clones"
 	"github.com/cameron/code-evaluator/internal/report"
 	"github.com/cameron/code-evaluator/internal/rules"
+	"github.com/cameron/code-evaluator/internal/rules/catalog"
 	"github.com/cameron/code-evaluator/internal/scorev2"
 )
 
@@ -250,13 +251,23 @@ var findingActions = map[string]struct{ kind, verb string }{
 	rules.CatComments:   {scorev2.ActComment, "Rewrite or delete the comment"},
 }
 
+// ruleActions are single rules that are one concrete action, where their
+// category as a whole is not.
+var ruleActions = map[string]struct{ kind, verb string }{
+	catalog.LogAndContinue: {scorev2.ActHandle, "Handle or return the error"},
+}
+
 // changeActions are what to do about a change, by what it is worth: reuse
 // existing code, delete dead code the change left, fix what the defect rules
 // found, then restructure.
 func changeActions(ck *scorev2.CheckReport, d *rules.Report) []scorev2.Action {
 	out := append([]scorev2.Action{}, ck.Actions...)
 	for _, f := range d.Findings {
-		if a, ok := findingActions[f.Category]; ok {
+		a, ok := ruleActions[f.Rule]
+		if !ok {
+			a, ok = findingActions[f.Category]
+		}
+		if ok {
 			out = append(out, scorev2.Action{Kind: a.kind, Location: scorev2.Location{File: f.File, StartLine: f.Line, Symbol: f.Symbol},
 				Text: fmt.Sprintf("%s: %s (%s:%d)", a.verb, f.Message, f.File, f.Line)})
 		}

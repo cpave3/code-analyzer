@@ -42,6 +42,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, csBlocks, symbol) },
 			Note: "comments in method bodies above a one-line statement"},
+		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,
+			Note: "catch blocks followed by more statements that only call Console.Write*, Debug/Trace or a log/logger member, or do that then return a constant"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "methods and local functions whose block body is only `throw new NotImplementedException()`, another exception with a not-implemented message, or a TODO/FIXME comment; expression-bodied members are not checked"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,

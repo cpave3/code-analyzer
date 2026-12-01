@@ -46,6 +46,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, tsBlocks, symbol) },
 			Note: "comments in function bodies above a one-line statement"},
+		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,
+			Note: "catch blocks (without finally) followed by more statements, and .catch(cb)/.then(_, cb) callbacks whose result is used or awaited before more statements, that only call console.* or a log/logger value's log/error/warn/info/debug/trace, or do that then return a constant"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "functions, methods and functions assigned to a variable whose body is only a thrown error whose message marks the body unimplemented or a TODO/FIXME comment; anonymous callbacks are not checked"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,

@@ -1,3 +1,5 @@
+using System;
+
 namespace Shop.Domain;
 
 public class Slop
@@ -12,4 +14,18 @@ public class Slop
     }
 
     public void Flush() { throw new System.NotImplementedException(); }
+
+    public int Load()
+    {
+        var n = 0;
+        try
+        {
+            n = int.Parse("1");
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e);
+        }
+        return n;
+    }
 }

@@ -535,6 +535,7 @@ JSON report).
 | `dead-code/unused-export` | advisory | Go: exported function under `internal/` never referenced. TS: export no file imports, in a module others import by name |
 | `lost-errors/empty-handler` | gate | Empty `if err != nil {}`, discarded `recover()`, `_ = err` (advisory); empty `catch {}`, empty `.catch()`/`.then(_, fn)` handler. Comment-only handlers are advisory |
 | `lost-errors/error-to-success` | advisory | `if err != nil { return …, nil }`; `catch { return null/[]/{} }`, `.catch(() => constant)` |
+| `lost-errors/log-and-continue` | advisory | A handler that only logs, so execution continues as if the operation succeeded: Go `if err != nil { log.Printf(...) }` with more statements after it, or logging then `return nil` (zero values and a nil error); TS a `catch` block, or a `.catch(cb)`/`.then(_, cb)` callback whose result is used or awaited before more statements, that only calls `console.*` or a log/logger value, or does that then returns a constant; C# a catch that only logs. Logging is recognised by name (log/slog/fmt print functions, `console`, methods of a value named log or logger). A handler that is the last statement of its function (logging at the top of a call chain, as in `main`), or that assigns, calls anything else, rethrows, returns the error, exits (`log.Fatal`, `os.Exit`) or stops, is not reported; neither is a `try` with `finally` |
 | `dependencies/unresolved-import` | gate | Import of repository code that resolves to nothing in the snapshot (TS alias/workspace misses are advisory) |
 | `dependencies/undeclared-dependency` | gate | External import not covered by `go.mod` requires / any `package.json` from the file up to the root |
 | `dependencies/unused-dependency` | advisory | Direct `go.mod` require or `package.json` dependency nothing imports or names |
@@ -548,7 +549,7 @@ JSON report).
 | `comments/restates-code` | advisory | A one-line comment directly above a one-line statement in a function body whose content words (at least two, after a small stop list and crude stemming) are all words of the statement's identifiers, keywords or operators: `// increment the counter` above `counter++`. Doc comments, comment groups, trailing comments and multi-line statements are not checked |
 | `incomplete/stub-body` | advisory | A production function or method whose whole body is a not-implemented marker: Go `panic("…not implemented…")` or a return of `errors.New`/`fmt.Errorf` with such a message; TS `throw new Error("not implemented")`; C# `throw new NotImplementedException()`; or only a TODO/FIXME comment. Messages match "not implemented", "not yet implemented", "unimplemented" or "TODO". Test files, interface and abstract declarations, closures and anonymous callbacks are not checked; a stub kept on purpose is reported too |
 
-- **C#** implements 13 of the 19 (the comment rules and stub bodies too):
+- **C#** implements 14 of the 20 (the comment rules, stub bodies and log-and-continue too):
   - unused variable, unreachable code, unused private method, empty catch,
     and catch returning a constant;
   - tautological and un-awaited async assertions (xUnit, NUnit, MSTest,

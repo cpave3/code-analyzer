@@ -28,6 +28,7 @@ const (
 	ChangeNarration       = "comments/change-narration"
 	RestatesCode          = "comments/restates-code"
 	StubBody              = "incomplete/stub-body"
+	LogAndContinue        = "lost-errors/log-and-continue"
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 
 	UndeclaredKey = "config/undeclared-key"
@@ -58,6 +59,11 @@ var Rules = []rules.Rule{
 		Summary: "A failure is converted into a success value without using the error (return nil / a default value from an error branch or catch).",
 		Limits:  []string{"advisory: some fallbacks are intended; review whether the caller can tell the operation failed"}},
 
+	{ID: LogAndContinue, Category: rules.CatLostErrors, Severity: rules.Advisory,
+		Summary: "An error handler that only logs: the error is logged and execution continues as if the operation succeeded, or the handler logs and then returns a constant (Go: a nil error).",
+		Limits: []string{"logging is recognised by name: the standard log/slog/fmt print functions, console, and methods of a value named log or logger; a project's own logging helper is not",
+			"a handler that is the last statement of its function (logging at the top of a call chain) is not reported; neither is one that assigns, calls anything but a logger, rethrows, returns the error or stops",
+			"TypeScript .catch/.then callbacks are reported only when the promise's value is used or awaited before more statements"}},
 	{ID: UnresolvedImport, Category: rules.CatDependencies, Severity: rules.Gate,
 		Summary: "An import of repository code resolves to no file or package in the snapshot.",
 		Limits:  []string{"files generated at build time and not committed are reported as unresolved", "TypeScript: package exports maps and node_modules are not read"}},
