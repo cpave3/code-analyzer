@@ -4,6 +4,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- Fix: `comments/change-narration` no longer reports "placeholder" or "no
+  longer" used as description. "placeholder" needs a deferral context (it
+  opens the comment, "this is a placeholder", or "until"/"for now" after
+  it); "no longer" needs to open a sentence about the code, or follow
+  "we". Both false positives (a detector's "name is a placeholder", a
+  mid-sentence "it no longer pays") are near-miss tests; at HEAD the rule
+  now reports nothing in this repository, where it reported exactly those two.
+
 - **Hook tests and docs for `structure`.** Hook tests whose fixtures relied
   on the net-debt budget now exercise `structure` (new functions above the
   bar), the budget keeps its own tests under

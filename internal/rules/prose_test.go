@@ -25,6 +25,8 @@ func TestNarration(t *testing.T) {
 		"In a real implementation this would hit the cache": "in a real implementation",
 		"placeholder until the API exists":                  "placeholder",
 		"This is just a placeholder":                        "placeholder",
+		"a placeholder value until the schema lands":        "placeholder",
+		"Retries once. This no longer waits between tries":  "no longer",
 		"simplified version of the parser":                  "simplified version",
 		"temporary fix for the flaky clock":                 "temporary",
 	}
@@ -34,15 +36,17 @@ func TestNarration(t *testing.T) {
 		}
 	}
 	for _, body := range []string{
-		"Now returns the current time.",                       // doc comment of a function named Now
-		"returns the new value",                               // describes the code
-		"used to compute the checksum",                        // "used to" as "employed to"
-		"keys no longer referenced are dropped",               // runtime state
-		"previously seen keys",                                // adjective
-		"removed entries are skipped",                         // adjective
-		"added items go to the end",                           // adjective
-		"writes to a temporary file",                          // a temp file
-		"the input's placeholder text",                        // UI placeholder
+		"Now returns the current time.",         // doc comment of a function named Now
+		"returns the new value",                 // describes the code
+		"used to compute the checksum",          // "used to" as "employed to"
+		"keys no longer referenced are dropped", // runtime state
+		"previously seen keys",                  // adjective
+		"removed entries are skipped",           // adjective
+		"added items go to the end",             // adjective
+		"writes to a temporary file",            // a temp file
+		"the input's placeholder text",          // UI placeholder
+		"weak reports whether a piece's name is a placeholder, or the original's name with a number.",            // a detector's subject
+		"nested block lowers the sum (it no longer pays its surroundings' nesting); cutting flat code does not.", // behaviour, mid-sentence
 		"%s placeholders are filled from args",                // format placeholders
 		"fixed-size buffer",                                   // adjective
 		"the refactored tree passes too",                      // a test scenario, not an edit

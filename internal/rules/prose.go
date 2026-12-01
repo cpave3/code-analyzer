@@ -18,7 +18,10 @@ var narration = []struct {
 	{"changed to", regexp.MustCompile(`^(?:changed|updated|switched) (?:to|this|it|the)\b`)},
 	{"previously", regexp.MustCompile(`^previously[,:]|^previously (?:this|it|we|the|used|called|returned|was)\b|\b(?:this|it|we|the code) previously\b`)},
 	{"used to", regexp.MustCompile(`\b(?:this|it|we|the code|the function|the method) used to\b`)},
-	{"no longer", regexp.MustCompile(`\b(?:this|it|we|the code|the function|the method) no longer\b`)},
+	// "no longer" narrates an edit when it opens a sentence about the code
+	// ("This no longer retries") or says "we"; mid-sentence it describes
+	// behaviour ("lowers the sum (it no longer pays its nesting)").
+	{"no longer", regexp.MustCompile(`(?:^|[.;!?]\s+)(?:this|it|the code|the function|the method) no longer\b|\bwe no longer\b`)},
 	{"instead of the old", regexp.MustCompile(`\binstead of the (?:old|previous|original)\b`)},
 	{"the new implementation", regexp.MustCompile(`\bthe new (?:implementation|approach|version|logic|code)\b`)},
 	{"refactored", regexp.MustCompile(`^refactored\b|\b(?:was|been|has|have|we|i) refactored\b`)},
@@ -29,7 +32,11 @@ var narration = []struct {
 	{"added/removed", regexp.MustCompile(`^(?:added|removed|replaced) (?:the|a|an|this|that|these|support|handling|logic|check|checks|call|calls|code|unused|extra|old|new)\b`)},
 	{"for now", regexp.MustCompile(`\bfor now\b`)},
 	{"in a real implementation", regexp.MustCompile(`\bin a real (?:implementation|app|application|system|project|world|scenario)\b`)},
-	{"placeholder", regexp.MustCompile(`^placeholder\b|\b(?:is a|is just a|as a|simple|temporary) placeholder\b`)},
+	// "placeholder" defers work when it opens the comment, when the comment
+	// says the code is one ("this is a placeholder"), or with a deferral
+	// after it ("placeholder until ..."); a detector's "is a placeholder"
+	// and "the input's placeholder" are about something else.
+	{"placeholder", regexp.MustCompile(`^placeholder\b|^(?:this|it) is (?:just |only )?a placeholder\b|\b(?:temporary|simple|dummy) placeholder\b|\bplaceholder\b.*\b(?:until|for now)\b`)},
 	{"simplified version", regexp.MustCompile(`\bsimplified (?:version|implementation|logic)\b`)},
 	{"temporary", regexp.MustCompile(`\btemporary (?:fix|hack|workaround|solution|implementation|code|stub|measure)\b`)},
 }
