@@ -83,6 +83,11 @@ type Impl struct {
 	// cached by content, so unchanged files are not re-checked.
 	FileLocal bool
 	Check     func(*Context)
+	// Path makes the implementation language-neutral: it checks this one
+	// file at the repository root (its Language names it, as "codeeval"
+	// names CodeEval's own configuration). It runs like a single-file
+	// check, and has a coverage row only in a snapshot that has the file.
+	Path string
 }
 
 // Registry holds rule definitions and their language implementations.
@@ -90,6 +95,7 @@ type Registry struct {
 	rules []Rule
 	byID  map[string]int
 	impls map[string]map[string]Impl // rule -> language -> impl
+	files map[string][]Impl          // rule -> implementations that check one root file (Impl.Path)
 	prep  map[string][]func(*File)   // language -> per-file fact builders
 }
 
@@ -136,6 +142,13 @@ func (r *Registry) Implement(impl Impl) error {
 	if impl.Language == "" || impl.Check == nil {
 		return fmt.Errorf("rule %q: implementation needs a language and a check", impl.Rule)
 	}
+	if impl.Path != "" {
+		if r.files == nil {
+			r.files = map[string][]Impl{}
+		}
+		r.files[impl.Rule] = append(r.files[impl.Rule], impl)
+		return nil
+	}
 	m := r.impls[impl.Rule]
 	if m == nil {
 		m = map[string]Impl{}
@@ -179,6 +192,9 @@ func (r *Registry) Impl(rule, language string) (Impl, bool) {
 	impl, ok := r.impls[rule][language]
 	return impl, ok
 }
+
+// FileImpls returns a rule's implementations that check one root file.
+func (r *Registry) FileImpls(rule string) []Impl { return r.files[rule] }
 
 // Languages returns the languages implementing a rule, sorted.
 func (r *Registry) Languages(rule string) []string {

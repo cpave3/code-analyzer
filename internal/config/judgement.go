@@ -43,8 +43,14 @@ type ThinWrapper struct {
 
 // Tiny reports whether a body is small enough.
 func (t ThinWrapper) Tiny(statements, tokens int) bool {
-	return statements <= cmp.Or(t.MaxStatements, 2) && tokens <= cmp.Or(t.MaxTokens, 50)
+	return statements <= t.Statements() && tokens <= t.Tokens()
 }
+
+// Statements is MaxStatements or its default.
+func (t ThinWrapper) Statements() int { return cmp.Or(t.MaxStatements, 2) }
+
+// Tokens is MaxTokens or its default.
+func (t ThinWrapper) Tokens() int { return cmp.Or(t.MaxTokens, 50) }
 
 // UnrelatedTuple: the fewest values, errors aside, a tuple has.
 type UnrelatedTuple struct {

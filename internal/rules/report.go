@@ -93,11 +93,12 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		beforeFindings, afterFindings = without(before.Findings, skip), without(after.Findings, skip)
 	}
 	counts := map[string]*RuleSummary{}
-	checked := map[string]bool{}
+	checked, rows := map[string]bool{}, map[string]bool{}
 	for _, c := range r.Coverage {
 		if c.Status == "checked" {
 			checked[c.Rule] = true
 		}
+		rows[c.Rule+"\x00"+c.Language] = true
 	}
 	for _, rule := range reg.Rules() {
 		if !checked[rule.ID] {
@@ -110,6 +111,11 @@ func NewReport(reg *Registry, before, after *Result, failOn string) *Report {
 		for _, l := range reg.Languages(rule.ID) {
 			impl, _ := reg.Impl(rule.ID, l)
 			s.Implementations[l] = impl.Note
+		}
+		for _, impl := range reg.FileImpls(rule.ID) {
+			if rows[rule.ID+"\x00"+impl.Language] { // the snapshot has its file
+				s.Implementations[impl.Language] = impl.Note
+			}
 		}
 		counts[rule.ID] = s
 	}
@@ -358,6 +364,9 @@ func WriteCatalog(w io.Writer, reg *Registry, languages []string) {
 			} else {
 				fmt.Fprintf(w, "    - %-11s not implemented\n", l)
 			}
+		}
+		for _, impl := range reg.FileImpls(rule.ID) {
+			fmt.Fprintf(w, "    + %-11s %s\n", impl.Language, impl.Note)
 		}
 		for _, lim := range rule.Limits {
 			fmt.Fprintf(w, "    ! %s\n", lim)

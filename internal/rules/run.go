@@ -243,6 +243,11 @@ func Run(reg *Registry, snap *index.Snapshot, cfg *config.Config, langs *lang.Re
 			}
 			res.Coverage = append(res.Coverage, cov)
 		}
+		if run {
+			for _, impl := range reg.files[rule.ID] {
+				res.checkRootFile(snap, cfg, rule, impl, opt, off)
+			}
+		}
 	}
 	for _, ad := range langs.Adapters() {
 		lf, p := byLang[ad.ID()], plans[ad.ID()]
@@ -275,6 +280,31 @@ func Run(reg *Registry, snap *index.Snapshot, cfg *config.Config, langs *lang.Re
 	SortFindings(res.Findings)
 	SortFindings(res.Suppressed)
 	return res
+}
+
+// checkRootFile runs an implementation that checks one file at the
+// repository root (Impl.Path), as a single-file check: it is deferred in a
+// cross-file run and skipped for an unchanged file when opt.Files limits
+// the run. Without the file there is nothing to check and no coverage row.
+func (res *Result) checkRootFile(snap *index.Snapshot, cfg *config.Config, rule Rule, impl Impl, opt Options, off bool) {
+	if snap.Files[impl.Path] == nil {
+		return
+	}
+	cov := Coverage{Rule: rule.ID, Language: impl.Language, Status: "checked", Files: 1, Note: impl.Note}
+	switch {
+	case off:
+		cov = Coverage{Rule: rule.ID, Language: impl.Language, Status: "disabled"}
+	case opt.Checks == ChecksCrossFile:
+		cov.Status, cov.Files = Deferred, 0
+	case opt.Files == nil || opt.Files(impl.Path):
+		ctx := &Context{Rule: rule, Language: impl.Language, AllPaths: snap.Paths, ReadFile: snap.Content, Config: cfg, cache: map[string]any{}}
+		if err := safeCheck(impl, ctx); err != nil {
+			res.diag(model.Diagnostic{Severity: model.SevError, Code: "rule_failed", Message: err.Error(), Analyzer: "rules:" + rule.ID, Language: impl.Language, File: impl.Path})
+		}
+		res.Findings = append(res.Findings, ctx.findings...)
+		res.Diagnostics = append(res.Diagnostics, ctx.diags...)
+	}
+	res.Coverage = append(res.Coverage, cov)
 }
 
 // fileResult is a file-local check's outcome for one file content.

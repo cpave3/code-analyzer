@@ -51,7 +51,7 @@ func coverageOf(r *rules.Report, rule string) string {
 // unreachable-code; relax's own file turns log-and-continue off.
 func TestRepoConfigSnapshotLevels(t *testing.T) {
 	var bad rules.Report
-	rc(t, 3, &bad, "defects", "--rev", "bad", "--fail-on", "gate")
+	rc(t, 3, &bad, "defects", "--rev", "bad", "--fail-on", "gate", "--rule", "lost-errors,dead-code")
 	got := strings.Join(byRule(bad.Findings), ", ")
 	if got != "lost-errors/log-and-continue gate, dead-code/unreachable-code advisory" {
 		t.Errorf("findings: %s", got)
@@ -73,7 +73,7 @@ func TestRepoConfigSnapshotLevels(t *testing.T) {
 	if got := strings.Join(byRule(relax.Findings), ", "); got != "dead-code/unreachable-code advisory" {
 		t.Errorf("relax reads its own file: %s", got)
 	}
-	md := rc(t, 3, nil, "defects", "--rev", "bad", "--fail-on", "gate", "--format", "md")
+	md := rc(t, 3, nil, "defects", "--rev", "bad", "--fail-on", "gate", "--rule", "lost-errors,dead-code", "--format", "md")
 	if !strings.Contains(md.stdout, "**Configuration:** built-in defaults, then `.codeeval.json` from `"+refs["repo-config"]["bad"][:12]+"`") ||
 		!strings.Contains(md.stdout, "| `lost-errors/log-and-continue` | gate (default advisory) |") {
 		t.Errorf("markdown:\n%s", md.stdout)
@@ -272,5 +272,71 @@ func TestNoConfigChangesNothing(t *testing.T) {
 	}
 	if !strings.Contains(plain.stdout, `"configHash": "a656fa0ae8e4c954"`) {
 		t.Error("the defaults' configuration hash changed")
+	}
+}
+
+// guardrails/relaxed-analysis-config reads .codeeval.json too: a change that
+// relaxes it shows each new relaxation as introduced, keyed by the setting
+// (not the line), in the quick tier as well; the base's own relaxations are
+// unchanged.
+func TestRepoConfigRelaxationsAreReported(t *testing.T) {
+	const rule = "guardrails/relaxed-analysis-config"
+	messages := func(fs []rules.Finding) string {
+		var out []string
+		for _, f := range fs {
+			if f.Rule == rule {
+				out = append(out, f.Language+" "+f.File+": "+f.Message)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	var d rules.Report
+	rc(t, 0, &d, "defects", "--base", "base", "--target", "relax", "--rule", "guardrails")
+	want := strings.Join([]string{
+		"codeeval .codeeval.json: CodeEval config turns lost-errors/log-and-continue off (rules)",
+		"codeeval .codeeval.json: CodeEval config raises complexity.hotspotCognitive from 15 to 30, so less is reported",
+		"codeeval .codeeval.json: CodeEval config excludes gen/** from analysis (exclude)",
+	}, "\n")
+	if got := messages(d.Findings); got != want || d.Persisting != 4 {
+		t.Errorf("introduced (persisting %d):\n%s\nwant:\n%s", d.Persisting, got, want)
+	}
+	var snap rules.Report
+	rc(t, 0, &snap, "defects", "--rev", "base", "--rule", "guardrails")
+	if got := messages(snap.Findings); !strings.Contains(got, "CodeEval config turns dead-code off (rules)") ||
+		!strings.Contains(got, "CodeEval config lowers dead-code/unreachable-code from gate to advisory (rules)") ||
+		!strings.Contains(got, "CodeEval config turns judgement/thin-wrapper off (rules)") || !strings.Contains(got, "CodeEval config turns debt/length off (rules)") {
+		t.Errorf("base's relaxations:\n%s", got)
+	}
+	// Promoted to gate in a --config file, it fails the quick check.
+	gate := writeConfig(t, `{"configVersion": 1, "rules": {"guardrails/relaxed-analysis-config": "gate", "lost-errors/log-and-continue": "advisory"}}`)
+	var quick struct{ Defects rules.Report }
+	rc(t, 3, &quick, "analyze", "--base", "base", "--target", "relax", "--checks", "quick", "--config", gate)
+	if got := messages(quick.Defects.Findings); got != want || quick.Defects.Totals.Gate != 3 {
+		t.Errorf("quick, gate: %d gate\n%s", quick.Defects.Totals.Gate, got)
+	}
+	// The broad tier defers it; off, it is disabled.
+	var broad struct{ Defects rules.Report }
+	rc(t, 0, &broad, "analyze", "--base", "base", "--target", "relax", "--checks", "broad")
+	off := writeConfig(t, `{"configVersion": 1, "rules": {"guardrails": "off"}}`)
+	var none rules.Report
+	rc(t, 3, &none, "defects", "--base", "base", "--target", "relax", "--config", off)
+	for _, c := range []struct {
+		r    *rules.Report
+		want string
+	}{{&broad.Defects, rules.Deferred}, {&none, "disabled"}} {
+		status := ""
+		for _, cov := range c.r.Coverage {
+			if cov.Rule == rule && cov.Language == "codeeval" {
+				status = cov.Status
+			}
+		}
+		if status != c.want || messages(c.r.Findings) != "" {
+			t.Errorf("coverage %q, want %q; findings %s", status, c.want, messages(c.r.Findings))
+		}
+	}
+	// A change that commits an invalid file is told so, by its base's rules.
+	rc(t, 0, &d, "defects", "--base", "base", "--target", "broken", "--rule", "guardrails")
+	if got := messages(d.Findings); !strings.HasPrefix(got, "codeeval .codeeval.json: CodeEval config is not valid, so every check that reads it fails: ") {
+		t.Errorf("broken: %s", got)
 	}
 }

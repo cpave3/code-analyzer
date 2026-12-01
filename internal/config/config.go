@@ -81,8 +81,11 @@ type Origin struct {
 }
 
 func (o Origin) String() string {
-	if o.Source == SourceRepository {
+	if o.Source == SourceRepository && o.Commit != "" {
 		return fmt.Sprintf("repository config %s at %.12s", o.Path, o.Commit)
+	}
+	if o.Source == SourceRepository {
+		return "repository config " + o.Path
 	}
 	return "config " + o.Path
 }

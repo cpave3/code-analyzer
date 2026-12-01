@@ -13,8 +13,12 @@ import (
 )
 
 // Register implements the graph-based rules for each adapter with a
-// dependency graph.
+// dependency graph, and the rules that check CodeEval's own configuration
+// file in the repository.
 func Register(r *rules.Registry, langs *lang.Registry) error {
+	if err := r.Implement(codeEvalConfig(r)); err != nil {
+		return err
+	}
 	for _, ad := range langs.Adapters() {
 		if !lang.Has(ad, lang.CapDependencies) {
 			continue
