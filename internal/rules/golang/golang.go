@@ -54,6 +54,8 @@ func Register(r *rules.Registry) error {
 			Note: "// comments in function bodies above a one-line statement"},
 		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,
 			Note: "`if err != nil` branches without else whose statements are only log.Print*, slog.*, fmt.Print*, fmt.Fprint* to os.Stderr/os.Stdout or a log/logger value's Debug/Info/Warn/Error/Print/Log calls, followed by more statements; or such calls then `return nil` / zero values and a nil error in a function returning error"},
+		{Rule: catalog.NeedlessCheck, FileLocal: true, Check: needlessCheck,
+			Note: "`if x == nil` / `if x != nil` (no initializer) after `x := &T{}`, make, new or a slice/map literal; after an `if x == nil { return/panic/continue/break }` guard; or after a field read or *x of x in an earlier simple statement of the same block"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "functions and methods whose body is only a panic or a returned errors.New/fmt.Errorf whose message marks the body unimplemented, or a TODO/FIXME comment; closures are not checked"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,

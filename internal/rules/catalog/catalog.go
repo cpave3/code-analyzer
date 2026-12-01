@@ -29,6 +29,7 @@ const (
 	RestatesCode          = "comments/restates-code"
 	StubBody              = "incomplete/stub-body"
 	LogAndContinue        = "lost-errors/log-and-continue"
+	NeedlessCheck         = "defensive/needless-check"
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 
 	UndeclaredKey = "config/undeclared-key"
@@ -105,6 +106,12 @@ var Rules = []rules.Rule{
 		Summary: "A production callable whose whole body is a not-implemented marker (a panic, thrown error or returned error whose message says it is unimplemented, not yet implemented or TODO; C# NotImplementedException) or only a TODO/FIXME comment.",
 		Limits: []string{"test files are skipped; a stub kept on purpose (an unsupported operation of an interface) is reported too, and is advisory",
 			"only whole bodies: a stubbed branch inside a real body is not reported"}},
+
+	{ID: NeedlessCheck, Category: rules.CatDefensive, Severity: rules.Advisory,
+		Summary: "A nil/null check that an earlier statement of the same block already settles: the name was just bound to a value that cannot be nil (&T{}, make, new, a literal, new T()); an earlier early-exit guard already excluded nil; or an earlier statement already dereferenced it unconditionally.",
+		Limits: []string{"syntactic and name-based, within one block's direct statements: a loop, switch or try between the two sites, a closure that references the name, its address being taken, or any reassignment cancels what was known",
+			"Go: a method call is not a dereference (methods may accept a nil receiver); only field reads and *x are",
+			"TypeScript: after a member read only null/undefined checks are reported, never !x (an empty string or 0 is falsy); a bound value must be const"}},
 
 	{ID: UndeclaredKey, Category: rules.CatConfig, Severity: rules.Advisory,
 		Summary: "Production code reads an environment variable by its literal name, and the declaration files the CodeEval config names (configKeys.declarations, dotenv format) do not declare it.",

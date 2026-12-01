@@ -20,6 +20,15 @@ async function load(): Promise<number> {
   return n;
 }
 
+function size(): number {
+  const seen = new Map<string, number>();
+  if (!seen) {
+    return 0;
+  }
+  return seen.size;
+}
+
 console.log(run());
+console.log(size());
 flush();
 load().then((n) => console.log(n));

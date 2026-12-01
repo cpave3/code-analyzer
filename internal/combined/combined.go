@@ -248,6 +248,7 @@ func (r *Report) CapActions(n int) { r.actionCap = n }
 var findingActions = map[string]struct{ kind, verb string }{
 	rules.CatDeadCode:   {scorev2.ActDelete, "Delete"},
 	rules.CatIncomplete: {scorev2.ActStub, "Implement or remove"},
+	rules.CatDefensive:  {scorev2.ActCheck, "Remove the check"},
 	rules.CatComments:   {scorev2.ActComment, "Rewrite or delete the comment"},
 }
 

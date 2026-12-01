@@ -12,6 +12,7 @@ func main() {
 	total++
 	println(total)
 	save()
+	println(newBox().n)
 	flush()
 }
 
@@ -22,4 +23,14 @@ func save() {
 		log.Printf("save: %v", err)
 	}
 	println("saved")
+}
+
+type box struct{ n int }
+
+func newBox() *box {
+	b := &box{n: 1}
+	if b == nil {
+		return nil
+	}
+	return b
 }

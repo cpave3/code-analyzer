@@ -143,7 +143,7 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 var csharpGaps = map[string]bool{
 	"dead-code/unused-import": true, "dead-code/unused-export": true, "dependencies/unresolved-import": true,
 	"dependencies/undeclared-dependency": true, "dependencies/unused-dependency": true,
-	"guardrails/relaxed-analysis-config": true,
+	"guardrails/relaxed-analysis-config": true, "defensive/needless-check": true,
 }
 
 // A key read in code and missing from the declared .env.example is reported;

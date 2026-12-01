@@ -15,6 +15,7 @@ var knownGaps = map[string]map[string]string{
 	"dependencies/unresolved-import":     {"csharp": "external namespaces cannot be told from missing ones without .csproj PackageReference and package metadata"},
 	"dependencies/undeclared-dependency": {"csharp": "needs .csproj PackageReference and a namespace-to-package mapping"},
 	"dependencies/unused-dependency":     {"csharp": "needs .csproj PackageReference and a namespace-to-package mapping"},
+	"defensive/needless-check":           {"csharp": "C# nullability is mostly declared (nullable reference types) and checked by the compiler; a syntactic version would duplicate its warnings"},
 	"guardrails/relaxed-analysis-config": {"csharp": "C# analysis settings live in .editorconfig severities and MSBuild properties (NoWarn, Nullable, TreatWarningsAsErrors) across imported .props files; normalising them needs MSBuild evaluation"},
 }
 

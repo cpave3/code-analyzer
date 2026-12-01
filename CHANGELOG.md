@@ -4,6 +4,16 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **`defensive/needless-check`** (advisory, file-local, new category
+  `defensive`), Go and TypeScript: a nil/null check that an earlier
+  statement of the same block already settles, because the name was just
+  bound to a value that cannot be nil, an earlier early-exit guard excluded
+  it, or an earlier statement dereferenced it unconditionally. Purely
+  syntactic and name-based within one block; loops, closures, address-of
+  and reassignment cancel it. "Do this first" lists it after stubs, as
+  "Remove the check". No hits in this repository's history. C# is a
+  recorded gap.
+
 - **`lost-errors/log-and-continue`** (advisory, file-local): an error
   handler that only logs, so execution continues as if the operation
   succeeded (Go `if err != nil { log.Printf(...) }` with more after it; a TS
