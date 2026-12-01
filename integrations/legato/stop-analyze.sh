@@ -29,9 +29,10 @@
 # It differs from codeeval-stop-analyze.sh (the Claude Code hook) in that:
 #   - state (fingerprints shown, block count, cache) is in
 #     $LEGATO_HOOK_STATE_DIR, per execution; nothing goes in the repository
-#     but the tally line (--tally: codeeval/raised.jsonl in the common git
-#     directory, which no check reads; a sandbox that cannot write there
-#     loses the line, never the check);
+#     but, when the configuration turns the tally on, the tally line
+#     (--tally: codeeval/raised.jsonl in the common git directory, which no
+#     check reads; a sandbox that cannot write there loses the line, never
+#     the check);
 #   - it re-checks when stop_hook_active is set: Legato caps the blocks;
 #   - there is no background check: Legato kills the hook's process group;
 #   - Legato turns it on and off, not CODEEVAL_HOOK.
@@ -178,9 +179,16 @@ unasked() {
 }
 json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
 # hint: once per execution, the first block or hand-over says the agent can
-# vote on a check (codeeval votes shows the tally to the owner).
+# vote on a check (codeeval votes shows the tally to the owner), when the
+# tally is on at the configuration's revision. want_hint asks codeeval (vote
+# --enabled) only while the hint has not been shown.
 hint=""
-[ -f "$state/vote-hint" ] || hint="Was a check here useful, or noise? \`codeeval vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+want_hint() {
+  local q=(vote --enabled --repo "$work" --config-rev "$cfgrev")
+  [ -f "$state/vote-hint" ] && return
+  [ -n "${CODEEVAL_CONFIG:-}" ] && q+=(--config "$CODEEVAL_CONFIG")
+  "$bin" "${q[@]}" >/dev/null 2>&1 && hint="Was a check here useful, or noise? \`codeeval vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+}
 hinted() { [ -z "$hint" ] || : > "$state/vote-hint"; }
 # offer: a stop that passes hands the new items over as context, not a block.
 offer() {
@@ -189,6 +197,7 @@ offer() {
   [ -n "$new" ] && ! approved || return 0
   ask "$new"
   printf '%s\n' "${asked[@]}" >> "$judged"
+  want_hint
   printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request${hint:+$'\n\n'$hint}")"
   hinted
 }
@@ -211,6 +220,7 @@ if [ -n "$judge" ]; then
   ask "$judge"
   printf '%s\n' "${asked[@]}" | tee -a "$listed" >> "$judged"
 fi
+want_hint
 
 msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified. Work down \"Do this first\": reuse existing code before deleting dead code, and both before restructuring.
 Base: ${base:0:12} ($why), compared with the working tree.

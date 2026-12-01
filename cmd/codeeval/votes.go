@@ -15,7 +15,9 @@ import (
 func votesCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("votes", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	repo := fs.String("repo", ".", "repository whose tally to read")
+	var k conn
+	fs.StringVar(&k.repo, "repo", ".", "repository whose tally to read")
+	k.configFlags(fs)
 	format := fs.String("format", "md", "md or json")
 	since := fs.String("since", "", "only votes and runs from this date (YYYY-MM-DD, UTC, or RFC 3339)")
 	if err := fs.Parse(args); err != nil {
@@ -27,10 +29,14 @@ func votesCmd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() > 0 || *format != "md" && *format != "json" {
-		fmt.Fprintln(stderr, "usage: codeeval votes [--repo PATH] [--format md|json] [--since DATE]")
+		fmt.Fprintln(stderr, "usage: codeeval votes [--repo PATH] [--format md|json] [--since DATE] [--config FILE] [--no-repo-config] [--config-rev REV]")
 		return 2
 	}
-	dir, err := tally.Dir(*repo)
+	cfg, err := k.tallyConfig()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	dir, err := tally.Dir(k.repo)
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -38,6 +44,7 @@ func votesCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	s.Enabled = cfg.Tally.Enabled
 	var md bytes.Buffer
 	tally.WriteMarkdown(&md, s)
 	o := out{format: *format}

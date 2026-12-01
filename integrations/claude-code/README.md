@@ -169,15 +169,19 @@ checked too:
     `codeeval-ignore <rule>: <reason>` comment, which reports list.
 - **Untracked files:** they are checked by default (`--untracked`), except
   those Git ignores.
-- **Voting:** the first block or hand-over of a session adds one paragraph:
+- **Voting:** when the tally is on (`"tally": {"enabled": true}` in the
+  configuration the hook reads; off by default), the first block or
+  hand-over of a session adds one paragraph:
   the agent can record whether a check was useful with
   `codeeval vote <check> up|down --reason "..."`, which changes nothing by
   itself and which the owner reads (`codeeval votes`). Later stops of the
   session do not repeat it.
-- **Tally:** the foreground check passes `--tally <session_id>`, which
-  appends what it raised to `codeeval/raised.jsonl` in the common git
-  directory, for `codeeval votes` ([Votes](../../README.md#votes-was-a-check-useful)).
-  No check reads it.
+- **Tally:** the foreground check passes `--tally <session_id>`; with the
+  tally on it appends what it raised to `codeeval/raised.jsonl` in the
+  common git directory, for `codeeval votes`
+  ([Votes](../../README.md#votes-was-a-check-useful)), and off it writes
+  nothing. No check reads it. The hook asks `codeeval vote --enabled` (with
+  its configuration revision) only while it has not mentioned voting.
 
 This repository uses both hooks on itself: see `.claude/settings.json` and
 `.claude/hooks/dogfood-stop.sh`. The dogfood script uses the existing

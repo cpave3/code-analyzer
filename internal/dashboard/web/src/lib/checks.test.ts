@@ -5,6 +5,7 @@ const row = (check: string, raised: number, fixed: number, kept: number, suppres
 
 const tally: Tally = {
   schema: "codeeval.votes/v1",
+  enabled: true,
   votesFile: "v",
   raisedFile: "r",
   skippedLines: { votes: 0, raised: 0 },

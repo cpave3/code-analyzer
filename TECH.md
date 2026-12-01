@@ -197,6 +197,12 @@ the grammar what a node is, so a language is supported once it has a grammar.
   is that a broken file on the default branch blocks every agent until a
   person fixes it, which is the point. What this cannot stop is stated in
   the README: once on the default branch, a relaxation applies.
+- **The tally is opt-in.** Writing into `.git` from a check, however
+  small, is a change to what a check does to a repository, so it happens
+  only when the project's configuration says so (`tally.enabled`), read
+  from the same revision as every other setting: for the hooks, the
+  default branch. The hooks do not parse configuration; they ask
+  `codeeval vote --enabled`, and only until they have mentioned voting.
 - **Votes are kept beside the repository, and read by no check.** A vote
   is an opinion; letting it change a level would let an agent vote a check
   off. So `vote` appends to `<common git dir>/codeeval/votes.jsonl` (shared

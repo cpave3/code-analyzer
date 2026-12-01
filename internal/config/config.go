@@ -49,6 +49,10 @@ type Config struct {
 	// ConfigKeys names the files that declare every configuration key the
 	// code may read (rule config/undeclared-key). Omitted when empty.
 	ConfigKeys ConfigKeys `json:"configKeys,omitzero"`
+	// Tally turns on recording what checks raise and votes on them
+	// (codeeval vote, analyze --tally). Off by default; omitted when off,
+	// so configuration hashes without it are unchanged.
+	Tally Tally `json:"tally,omitzero"`
 	// Rules sets the level of named checks: defect rules and their
 	// categories, judgement/<detector> and debt/<component> (see Level).
 	// Omitted when empty, so existing configuration hashes are unchanged.
@@ -100,6 +104,12 @@ type Layer struct {
 // Files returns the configuration files laid over the defaults, bottom
 // first (none: the built-in defaults alone).
 func (c *Config) Files() []Origin { return c.files }
+
+// Tally says whether the tally is kept: with it off, analyze --tally and
+// codeeval vote write nothing.
+type Tally struct {
+	Enabled bool `json:"enabled,omitempty"`
+}
 
 // ConfigKeys lists declaration files: repository-relative dotenv files
 // (KEY=value lines, as in .env.example) that the project keeps complete.

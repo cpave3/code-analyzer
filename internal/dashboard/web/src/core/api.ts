@@ -229,6 +229,7 @@ export interface Suggestion {
 
 export interface Tally {
   schema: string;
+  enabled: boolean; // the served configuration turns the tally on
   votesFile: string;
   raisedFile: string;
   skippedLines: { votes: number; raised: number };

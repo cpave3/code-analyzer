@@ -16,6 +16,14 @@ export default function Checks() {
         <h1>Checks</h1>
         <span className="dim">What each check raised in the hooks' runs, what became of it, and how agents voted. Nothing here changes a check: a level changes only in .codeeval.json.</span>
       </div>
+      {q.data && !q.data.enabled && (
+        <div className="banner" role="status">
+          <div style={{ flex: 1, fontSize: 13 }}>
+            The tally is off for this repository: the hooks and <span className="mono">codeeval vote</span> record nothing. Turn it on with{" "}
+            <span className="mono">"tally": {"{"}"enabled": true{"}"}</span> in .codeeval.json (the hooks read it from the default branch). What was recorded before is shown below.
+          </div>
+        </div>
+      )}
       {q.isPending ? (
         <Skeleton height={320} />
       ) : q.isError ? (

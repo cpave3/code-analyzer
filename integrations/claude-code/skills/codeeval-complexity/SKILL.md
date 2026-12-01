@@ -123,7 +123,8 @@ whatever the score.
 
 ## Voting on a check
 
-When a finding was useful, or noise, say so:
+When the repository keeps a tally (`codeeval vote --enabled` exits 0; the
+hooks mention it) and a finding was useful, or noise, say so:
 `codeeval vote <check> up|down --reason "one line" [--finding j-1a2b3c4d]`
 (the check's name as the report gives it). A vote changes nothing by
 itself: no check reads it, and the repository's owner reads the tally

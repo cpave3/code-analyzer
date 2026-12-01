@@ -21,6 +21,13 @@ func TestConfigKeys(t *testing.T) {
 	if data, _ := json.Marshal(Default()); strings.Contains(string(data), "configKeys") {
 		t.Errorf("an empty configKeys is hashed: %s", data)
 	}
+	// The tally is off by default and, off, not hashed; on, it is.
+	if c, err := load(`{"configVersion": 1, "tally": {"enabled": false}}`); err != nil || c.Tally.Enabled || c.Hash() != Default().Hash() {
+		t.Errorf("tally off: %+v %v", c.Tally, err)
+	}
+	if c, err := load(`{"configVersion": 1, "tally": {"enabled": true}}`); err != nil || !c.Tally.Enabled || c.Hash() == Default().Hash() || len(c.Relaxations(nil)) != 0 {
+		t.Errorf("tally on: %+v %v", c.Tally, err)
+	}
 	// An old complexity threshold gets a pointer to the new one.
 	if _, err := load(`{"configVersion": 1, "complexity": {"hotspotCyclomatic": 12}}`); err == nil || !strings.Contains(err.Error(), "hotspotCognitive") {
 		t.Errorf("hotspotCyclomatic: %v", err)

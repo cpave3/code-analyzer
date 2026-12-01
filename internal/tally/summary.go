@@ -64,8 +64,11 @@ type Suggestion struct {
 
 // Summary is the output of `codeeval votes`.
 type Summary struct {
-	Schema      string       `json:"schema"`
-	Tool        report.Tool  `json:"tool"`
+	Schema string      `json:"schema"`
+	Tool   report.Tool `json:"tool"`
+	// Enabled is whether the configuration turns the tally on; off, nothing
+	// new is recorded, and what the files hold is still shown.
+	Enabled     bool         `json:"enabled"`
 	Votes       string       `json:"votesFile"`
 	Raised      string       `json:"raisedFile"`
 	Since       string       `json:"since,omitempty"`
@@ -226,6 +229,10 @@ func WriteMarkdown(w io.Writer, s *Summary) {
 		since = ", since " + s.Since
 	}
 	fmt.Fprintf(w, "From `%s` and `%s`%s. Votes and outcomes change nothing by themselves: they are for a person deciding on levels in `.codeeval.json`.\n\n", s.Votes, s.Raised, since)
+	if !s.Enabled {
+		fmt.Fprintln(w, "The tally is off for this repository: the hooks and `codeeval vote` record nothing. Turn it on with `\"tally\": {\"enabled\": true}` in .codeeval.json (the hooks read it from the default branch).")
+		fmt.Fprintln(w)
+	}
 	if s.Skipped.Votes+s.Skipped.Raised > 0 {
 		fmt.Fprintf(w, "Skipped lines that are not valid records: %d in votes, %d in raised.\n\n", s.Skipped.Votes, s.Skipped.Raised)
 	}

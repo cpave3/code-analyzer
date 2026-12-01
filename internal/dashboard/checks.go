@@ -24,6 +24,7 @@ func (s *Server) handleChecks(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	sum.Enabled = s.cfg.Tally.Enabled // the served configuration's
 	writeJSON(w, sum)
 }
 

@@ -180,10 +180,18 @@ unasked() {
 }
 json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
 # hint: once per session, the first block or hand-over says the agent can
-# vote on a check (codeeval votes shows the tally to the owner).
+# vote on a check (codeeval votes shows the tally to the owner), when the
+# tally is on at the configuration's revision. want_hint asks codeeval (vote
+# --enabled) only while the hint has not been shown.
 vcmd=codeeval; [ "$bin" = codeeval ] || vcmd=$bin
 hint=""
-[ -f "$dir/vote-hint" ] || hint="Was a check here useful, or noise? \`$vcmd vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+want_hint() {
+  local q=(vote --enabled --repo "$repo")
+  [ -f "$dir/vote-hint" ] && return
+  [ -n "$cfgrev" ] && q+=(--config-rev "$cfgrev")
+  [ -n "${CODEEVAL_CONFIG:-}" ] && q+=(--config "$CODEEVAL_CONFIG")
+  "$bin" "${q[@]}" >/dev/null 2>&1 && hint="Was a check here useful, or noise? \`$vcmd vote <check> up|down --reason \"...\"\` records it (check names as in the report: lost-errors/log-and-continue, judgement/thin-wrapper, debt/complexity ...). A vote changes nothing by itself; the repository's owner reads the tally."
+}
 hinted() { [ -z "$hint" ] || : > "$dir/vote-hint"; }
 # offer: a stop that passes hands the new items over as context, not a block.
 offer() {
@@ -193,6 +201,7 @@ offer() {
   ask "$new"
   printf '%s\n' "${asked[@]}" >> "$judged"
   pending "$(unasked "$judge" "$judged")"
+  want_hint
   printf '{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": %s}}\n' "$(json "$request${hint:+$'\n\n'$hint}")"
   hinted
 }
@@ -285,6 +294,7 @@ if [ -n "$new" ]; then
   printf '%s\n' "${asked[@]}" >> "$judged"
 fi
 pending "$(unasked "$judge" "$judged")"
+want_hint
 {
   echo "codeeval analyze (base ${base:0:12}, $basewhy → working tree) failed: fix what this change introduced, or explain in your reply why it is justified. Work down \"Do this first\": reuse existing code before deleting dead code, and both before restructuring."
   echo "This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code."

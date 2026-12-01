@@ -4,6 +4,19 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **The tally is off by default.** `"tally": {"enabled": true}` in
+  `.codeeval.json` or `--config` turns it on (not a relaxation; left out of
+  the hash while off). Off, `analyze --tally` writes nothing and creates no
+  folder, `codeeval vote` records nothing and exits 1 with one line saying
+  how to turn it on, and the hooks do not mention voting; `codeeval votes`
+  and the dashboard still read what the files hold and say the tally is
+  off. `vote` and `votes` take `--config`, `--no-repo-config` and
+  `--config-rev` and read `.codeeval.json` at `HEAD` by default; `analyze`
+  goes by the configuration the run uses, so for the hooks the default
+  branch's. `codeeval vote --enabled` exits 0 when it is on, 1 when off, 4
+  when the repository's configuration is not valid; the hooks ask it, with
+  their configuration revision, only while they have not mentioned voting.
+
 - **Dashboard: the current model, and a Checks view.** The page no longer
   shows the removed 0–100 score, cyclomatic complexity or nesting: debt is
   in its five components (complexity, which is cognitive complexity above

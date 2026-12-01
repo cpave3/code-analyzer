@@ -39,7 +39,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	top := fs.Int("top", 50, "debt factors and defect findings listed per section (0 = all)")
 	actions := fs.Int("actions", scorev2.DefaultActions, "change mode: "+actionsUsage)
 	detailed := fs.Int("detailed", 5, "debt factors with full remediation text (snapshot mode)")
-	session := fs.String("tally", "", "change mode, all or quick: record what this run raised, for SESSION, in <git common dir>/codeeval/raised.jsonl (the hooks pass their session id; read by `codeeval votes`, never by a check)")
+	session := fs.String("tally", "", "change mode, all or quick: when the configuration turns the tally on (\"tally\": {\"enabled\": true}), record what this run raised, for SESSION, in <git common dir>/codeeval/raised.jsonl (the hooks pass their session id; read by `codeeval votes`, never by a check); off, nothing is written")
 	checks := fs.String("checks", "all", "change mode: all; quick (v2 debt and single-file defect rules on the changed files; for agent hooks); broad (cross-file defect rules and near-duplication; never fails on debt)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -70,7 +70,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	defer ev.Close()
 	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
 	a.reg = all.Default(a.langs)
-	if *session != "" {
+	if *session != "" && cfg.Tally.Enabled { // off, --tally records nothing
 		a.raised = &tally.Run{Session: *session, Time: time.Now().UTC().Format(time.RFC3339)}
 	}
 	var out *combined.Report

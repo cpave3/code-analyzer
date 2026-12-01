@@ -55,7 +55,8 @@ func votesIn(t *testing.T, common string) []tally.Vote {
 func TestVoteIsRecordedInTheCommonGitDir(t *testing.T) {
 	dir := t.TempDir()
 	git(t, dir, "init", "-q", "-b", "main")
-	head := commit(t, dir, "a.go", "package a\n", "init")
+	commit(t, dir, "a.go", "package a\n", "init")
+	head := commit(t, dir, ".codeeval.json", tallyOnJSON, "tally on") // read from HEAD
 	wt := filepath.Join(t.TempDir(), "wt")
 	git(t, dir, "worktree", "add", "-q", "-b", "side", wt)
 	before := git(t, dir, "status", "--porcelain")

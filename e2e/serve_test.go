@@ -189,10 +189,11 @@ func TestServeDashboard(t *testing.T) {
 	}
 	// The tally, as codeeval votes reads it: none recorded in the fixture.
 	var tallied struct {
-		Schema string            `json:"schema"`
-		Checks []json.RawMessage `json:"checks"`
+		Schema  string            `json:"schema"`
+		Enabled bool              `json:"enabled"`
+		Checks  []json.RawMessage `json:"checks"`
 	}
-	if code, b := get("api/checks"); code != 200 || json.Unmarshal(b, &tallied) != nil || tallied.Schema != "codeeval.votes/v1" || tallied.Checks == nil || len(tallied.Checks) != 0 {
+	if code, b := get("api/checks"); code != 200 || json.Unmarshal(b, &tallied) != nil || tallied.Schema != "codeeval.votes/v1" || tallied.Enabled || tallied.Checks == nil || len(tallied.Checks) != 0 {
 		t.Errorf("checks: %d %s", code, b)
 	}
 }

@@ -172,13 +172,15 @@ The e2e tests fingerprint refs, status, stash, worktrees and every file
 (content and mtime) before and after each run.
 
 These guarantees are about evaluating. Writing is explicit, and says where:
-`hook install` writes the hooks (in `.claude/` or Legato's folder); `vote`
-appends to `codeeval/votes.jsonl`, and `analyze --tally SESSION` (which
-the hooks pass) to `codeeval/raised.jsonl`, both in the repository's common
-git directory (`git rev-parse --git-common-dir`, inside `.git`, never
-tracked). Without `--tally`, `analyze` writes nothing there. Nothing in
-either file is read by any check: they feed a tally a person reads
-([Votes](#votes-was-a-check-useful)).
+`hook install` writes the hooks (in `.claude/` or Legato's folder). The
+tally is **off by default**, and then no check writes anything to the
+repository: `analyze --tally` (which the hooks pass) is a no-op and `vote`
+refuses. A project turns it on with `"tally": {"enabled": true}` in its
+configuration; then `vote` appends to `codeeval/votes.jsonl` and `analyze
+--tally SESSION` to `codeeval/raised.jsonl`, both in the repository's
+common git directory (`git rev-parse --git-common-dir`, inside `.git`,
+never tracked). Nothing in either file is read by any check: they feed a
+tally a person reads ([Votes](#votes-was-a-check-useful)).
 
 ## What it measures
 
@@ -479,9 +481,10 @@ codeeval hook uninstall --tool legato [--dir DIR]
   which and why (`seed`, `merge-base: main merged in`, `merge-base: history
   rewritten …`). Work already on the default branch, such as commits the agent
   pushed straight to it, is not measured.
-- **Voting:** the first block or hand-over of an execution says, in one
-  paragraph, that the agent can vote on a check
-  ([Votes](#votes-was-a-check-useful)); later stops do not repeat it. The
+- **Voting:** with the tally on ([Votes](#votes-was-a-check-useful)), the
+  first block or hand-over of an execution says, in one paragraph, that the
+  agent can vote on a check; later stops do not repeat it. With it off
+  (the default), nothing is said and nothing recorded. The
   agent needs `codeeval` on its own `PATH` to vote: the path `HOOK.yaml`
   requires is mounted for the hook only.
 - **Judgement items:** a stop that passes hands each [judgement
@@ -504,8 +507,8 @@ How it differs from the Claude Code hook
 |---|---|---|
 | Where | one project's `.claude/` | every agent Legato starts |
 | Base | `SessionStart` script, moved at each passing stop, or the merge-base if later | Legato's seed, fixed for the execution, or the merge-base if later |
-| State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR`; nothing in the repository but the tally line |
-| Tally (`codeeval/raised.jsonl` in the common git dir) | under the session id | under `LEGATO_EXECUTION_ID`; a sandbox that cannot write there loses the line, never the check |
+| State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR`; nothing in the repository but the tally line, when it is on |
+| Tally (`codeeval/raised.jsonl` in the common git dir), only when the configuration turns it on | under the session id | under `LEGATO_EXECUTION_ID`; a sandbox that cannot write there loses the line, never the check |
 | A stop after a block (`stop_hook_active`) | passes | is checked again; Legato caps blocks at 3 per turn and 20 per session |
 | Checks | quick, and broad in the background | quick only: Legato kills a hook's processes |
 | Off switch | `CODEEVAL_HOOK=off` | Legato's Settings > Agents > Managed hooks |
@@ -692,7 +695,8 @@ level and what set it (`default`, the repository's file at a commit, or a
   "duplication": {"minTokens": 50},
   "exclude": ["gen/**"],
   "architecture": {"rules": [{"name": "store must not depend on cli", "from": "internal/store/**", "to": "internal/cli/**"}]},
-  "configKeys": {"declarations": [".env.example"]}
+  "configKeys": {"declarations": [".env.example"]},
+  "tally": {"enabled": true}
 }
 ```
 
@@ -820,8 +824,27 @@ hand with `--base` uses the base's file unless given `--config-rev`.
 ## Votes: was a check useful?
 
 ```bash
-codeeval vote [--repo PATH] <check> up|down --reason "text" [--finding REF]
+codeeval vote [--repo PATH] [--config FILE] [--no-repo-config] [--config-rev REV] <check> up|down --reason "text" [--finding REF]
+codeeval vote --enabled [--repo PATH] [config flags]   # exit 0 when the tally is on, 1 when off
 ```
+
+**The tally is off unless the configuration turns it on:**
+
+```json
+{"configVersion": 1, "tally": {"enabled": true}}
+```
+
+in `.codeeval.json` or a `--config` file. Turning it on is not a
+relaxation, and the section is left out of the configuration hash while it
+is off. Off, `vote` records nothing and exits 1 with one line saying so and
+how to turn it on, `analyze --tally` writes nothing and creates no folder,
+and the hooks do not mention voting; `codeeval votes` and the dashboard
+still show whatever the files hold, and say that the tally is off. Which
+configuration decides: for `analyze`, the one the run uses (the hooks'
+`--config-rev`, so for them the default branch's file); for `vote` and
+`votes`, `.codeeval.json` at `HEAD` (or `--config-rev`) and `--config`, as
+for `codeeval rules`. The hooks ask `codeeval vote --enabled` with their
+configuration revision, and only while they have not yet mentioned voting.
 
 An agent (or a person) records whether a check helped: `up` when it found
 something worth fixing, `down` when it was noise. A vote **changes nothing
@@ -1222,7 +1245,8 @@ findings deterministically and adds the result to the report schema.
   ]},
   "scope": {"formattingOnlyChurnAt": 3},
   "defects": {"disable": []},
-  "configKeys": {"declarations": [".env.example"]}
+  "configKeys": {"declarations": [".env.example"]},
+  "tally": {"enabled": false}
 }
 ```
 
