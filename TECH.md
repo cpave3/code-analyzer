@@ -235,6 +235,17 @@ the grammar what a node is, so a language is supported once it has a grammar.
   which drops committed items from later runs; that is read as *kept*, not
   *fixed*, which is the more conservative reading for a tally whose purpose
   is to find checks nobody acts on.
+- **The hooks block on structure, not on a debt budget.** A budget on net
+  debt is a meter, and agents optimised for the meter: they reshaped code
+  until the number fell under it. `fail-on structure` blocks only on what a
+  person would also stop for: an existing function made worse as a hotspot
+  (lineage-aware, so a rename is not a new function), a new function far
+  above the threshold (twice it by default, so a modest new hotspot is
+  advice, not a wall), a new structural clone, a new dependency violation
+  or cycle. Everything else stays in "Do this first" as guidance, and flat
+  splits are a judgement question rather than a block or a reward. The
+  debt model, its numbers and every other fail mode are unchanged; only the
+  hooks' default moved.
 - **Levels are applied after checking, not inside rules.** A defect rule
   set to another level gives that level to every finding of the rule once
   the run is done, so findings cached per file content stay valid under any

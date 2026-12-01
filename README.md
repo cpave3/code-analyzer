@@ -1397,7 +1397,7 @@ Deferred:
 - **Stop:** runs the existing `bin/codeeval analyze` (it does not rebuild)
   from the session base to the working tree: the quick tier at every stop,
   the broad tier in the background, reported at the next stop. It blocks
-  the stop on new gate defects or a debt rise.
+  the stop on new gate defects or on structure (the hooks' default).
 
 The same file sets `AGENT_MODEL` and `AGENT_HARNESS`, and `.git/hooks/post-commit`
 (a link to `integrations/git/post-commit`, local and not tracked) records

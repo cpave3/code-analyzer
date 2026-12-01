@@ -4,6 +4,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Hook tests and docs for `structure`.** Hook tests whose fixtures relied
+  on the net-debt budget now exercise `structure` (new functions above the
+  bar), the budget keeps its own tests under
+  `CODEEVAL_DEBT_FAIL_ON=net-debt`, and a Legato test checks that a block
+  names its case. The README (fail modes, hooks sections, "Requires
+  judgement"), TECH, the skill and the hook READMEs describe the new
+  default; `codeeval rules` lists `judgement/flat-split`.
+
 - **Invariants of `structure`** (`e2e/invariants_test.go`, five new
   variants of the invariants fixture): de-nesting a hotspot passes and is
   asked about by nothing; a well-formed flat split passes as one flat-split

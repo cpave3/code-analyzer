@@ -34,10 +34,11 @@ Run from the repository root (outputs must go outside the repository, e.g. `/tmp
 ```bash
 # PR / branch check: factors this change introduced or worsened (exit 3 = fails)
 codeeval check --repo . --base "$(git merge-base HEAD origin/main)" --working-tree \
-  --fail-on net-debt --top 15 --format md
+  --fail-on structure --top 15 --format md
 # (use --target <sha> instead of --working-tree for a committed range;
-#  --fail-on new-debt is stricter: any new or worsened factor fails;
-#  --debt-budget N lets the change add up to N points, as the Stop hook does)
+#  --fail-on structure is what the Stop hooks block on: a grown hotspot, a
+#  new function above 30, a new clone, a new dependency violation or cycle;
+#  --fail-on net-debt --debt-budget N fails on the debt total instead)
 
 # Before you push or open a PR: the Stop hook's quick check, so a finding
 # never arrives after review (the session's start prints it with its settings)

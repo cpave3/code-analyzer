@@ -196,6 +196,7 @@ func TestRepoConfigLayering(t *testing.T) {
 		"  judgement/thin-wrapper                 advisory  off       repository config",
 		"  debt/length                            on        off       repository config",
 		"  debt/complexity                        on        on        default",
+		"  judgement/flat-split                   advisory  advisory  default",
 		"lost-errors/log-and-continue  [advisory]", // the catalog keeps the defaults
 	} {
 		if !strings.Contains(list.stdout, want) {

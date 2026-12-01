@@ -107,14 +107,16 @@ checked too:
     start of the same session and clears its result. A result left when a
     session ends is never reported.
 - **When it blocks:** on introduced gate defects (`CODEEVAL_DEFECTS_FAIL_ON`,
-  default `gate`) or a debt rise (`CODEEVAL_DEBT_FAIL_ON`, default
-  `net-debt`) of more than `CODEEVAL_DEBT_BUDGET` points (default 10).
-  scoring/v2 is uncalibrated and a safety check always adds branches, so a
-  change may add a little debt; one new hotspot at cognitive complexity 25
-  is 10 points, a helper at 16 is 1. The budget of 10 was checked against
-  this repository's history under cognitive complexity: small changes rose
-  by at most 10 points, about a fifth of commits rose by more, much as
-  under the earlier cyclomatic measure.
+  default `gate`) or on structure (`CODEEVAL_DEBT_FAIL_ON`, default
+  `structure`): (a) an existing function that grew as a hotspot, (b) a new
+  function above `complexity.blockNewAbove` (default 30), (c) a new
+  structural clone, (d) a new dependency rule violation or cycle
+  ([fail modes](../../README.md#debt-factor-reports-and-pr-checks-for-fixing-by-people-or-agents)).
+  Everything else (debt totals, a new function a little above 15, parameter
+  and length debt) is guidance in "Do this first", never a block: blocking
+  on a debt budget made agents reshape code to get under the meter.
+  `CODEEVAL_DEBT_FAIL_ON=net-debt` brings the budget back
+  (`CODEEVAL_DEBT_BUDGET`, default 10).
 - **What Claude reads first:** the report opens with "Do this first": one
   action per item, reuse before deleting dead code, both before
   restructuring, with the bar for extraction (a narrow interface lowers debt;

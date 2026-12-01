@@ -201,6 +201,13 @@ func TestLegatoStopDebtBudget(t *testing.T) {
 	a.want(a.stop(false, "CODEEVAL_DEBT_FAIL_ON=net-debt"), 0, "cognitive 20 within the default budget")
 	a.want(a.stop(false, "CODEEVAL_DEBT_FAIL_ON=net-debt", "CODEEVAL_DEBT_BUDGET=0"), 2, "cognitive 20 with no budget")
 	a.want(a.stop(false, "CODEEVAL_DEBT_BUDGET=0"), 0, "cognitive 20 under structure, whatever the budget")
+	b := newLegatoAgent(t) // a fresh execution: the same factor already blocked a's
+	b.write("b.go", "package m\n"+branchy("Twenty", 31))
+	r := b.stop(false)
+	b.want(r, 2, "cognitive 31, new: structure (b)")
+	if !strings.Contains(r.stderr, "FAIL: debt: fail-on structure: b: `Twenty` (new callable far above the threshold)") || !strings.Contains(r.stderr, "**Blocking** (fail-on structure)") {
+		t.Errorf("the block names the case:\n%s", r.stderr)
+	}
 }
 
 func TestLegatoStopCutsTheReport(t *testing.T) {
