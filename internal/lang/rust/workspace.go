@@ -319,11 +319,16 @@ type Resolution struct {
 
 // Resolve follows a path (crate::a::B, super::x, serde::Deserialize, a
 // name imported by a use) from a file to the module file that declares what
-// it names, through pub use re-exports and glob re-exports. ok is false
-// when the path cannot be placed: an unknown first name, or a file no target
-// reaches.
+// it names, through re-exports (named and glob, each hop's visibility
+// checked from the module that names the path). ok is false when the path
+// cannot be placed: an unknown first name, or a file no target reaches.
+//
+// Whenever what a name is cannot be decided (two globs bring it in, two
+// enum globs might, a re-export cycle), the path stops at the module whose
+// re-export left it open: a true, less precise edge. It never guesses a
+// target, so no edge, rule violation or cycle rests on a guess.
 func (w *Workspace) Resolve(from string, segs []string) (Resolution, bool) {
-	r, _, ok := w.trace(from, segs, map[string]bool{})
+	r, _, ok := w.trace(from, segs, place{file: from}, map[string]bool{})
 	return r, ok
 }
 
@@ -339,10 +344,10 @@ func (h hop) key() string {
 	return h.at.file + "\x00" + strings.Join(h.at.inline, "::") + "\x00" + h.item
 }
 
-// trace resolves a path and also returns what it ends at, so a re-export of
-// it is known to be a module or an item. seen holds the re-exports being
-// followed, so a re-export cycle ends.
-func (w *Workspace) trace(from string, segs []string, seen map[string]bool) (Resolution, hop, bool) {
+// trace resolves a path named in module viewer and also returns what it
+// ends at, so a re-export of it is known to be a module or an item. seen
+// holds the re-exports being followed, so a re-export cycle ends.
+func (w *Workspace) trace(from string, segs []string, viewer place, seen map[string]bool) (Resolution, hop, bool) {
 	if len(segs) == 0 {
 		return Resolution{}, hop{}, false
 	}
@@ -352,10 +357,10 @@ func (w *Workspace) trace(from string, segs []string, seen map[string]bool) (Res
 		if cur == "" {
 			return Resolution{}, hop{}, false
 		}
-		r, end := w.walkPath(place{file: cur}, rest, seen)
+		r, end := w.walkPath(place{file: cur}, rest, viewer, seen)
 		return r, end, true
 	}
-	return w.named(from, segs, seen)
+	return w.named(from, segs, viewer, seen)
 }
 
 // anchor is the module file a path through crate, self or super starts
@@ -384,19 +389,19 @@ func (w *Workspace) anchor(from string, segs []string) (string, []string) {
 
 // named resolves a path that starts with a name: a child module, a name a
 // use brought in, a workspace library, or an external crate.
-func (w *Workspace) named(from string, segs []string, seen map[string]bool) (Resolution, hop, bool) {
+func (w *Workspace) named(from string, segs []string, viewer place, seen map[string]bool) (Resolution, hop, bool) {
 	head, rest := segs[0], segs[1:]
 	if child, isChild := w.step(place{file: from}, head); isChild {
-		r, end := w.walkPath(child, rest, seen)
+		r, end := w.walkPath(child, rest, viewer, seen)
 		return r, end, true
 	}
 	if p, imported := w.imported(from, head); imported && !slices.Equal(p, segs[:1]) && !seen["use\x00"+from+"\x00"+head] {
 		seen["use\x00"+from+"\x00"+head] = true
-		return w.trace(from, append(append([]string{}, p...), rest...), seen)
+		return w.trace(from, append(append([]string{}, p...), rest...), viewer, seen)
 	}
 	if c := w.crateNamed(from, head); c != nil {
 		if _, walked := w.modules[c.Root]; walked {
-			r, end := w.walkPath(place{file: c.Root}, rest, seen)
+			r, end := w.walkPath(place{file: c.Root}, rest, viewer, seen)
 			return r, end, true
 		}
 	}
@@ -407,17 +412,15 @@ func (w *Workspace) named(from string, segs []string, seen map[string]bool) (Res
 }
 
 // walkPath follows names from a module, one rule per name: what the name is
-// in the current module (lookup) decides; a module is entered and the walk
-// goes on, an item ends it in the file that declares the item, and a name
-// not found ends it where it is. A name is a child module, an item the
-// module declares, or what a pub use or glob re-export brings in, followed
-// to its end.
-func (w *Workspace) walkPath(at place, rest []string, seen map[string]bool) (Resolution, hop) {
+// in the current module, seen from viewer (lookup), decides; a module is
+// entered and the walk goes on, an item ends it in the file that declares
+// the item, and a name not found ends it where it is.
+func (w *Workspace) walkPath(at place, rest []string, viewer place, seen map[string]bool) (Resolution, hop) {
 	for i, s := range rest {
 		if s == "*" {
 			break
 		}
-		h, found := w.lookup(at, s, seen)
+		h, found := w.lookup(at, s, viewer, seen)
 		switch {
 		case !found:
 			return Resolution{File: at.file, Rest: rest[i:]}, hop{at: at, item: s}
@@ -429,76 +432,10 @@ func (w *Workspace) walkPath(at place, rest []string, seen map[string]bool) (Res
 	return Resolution{File: at.file}, hop{at: at}
 }
 
-// lookup is what a name is in a module: a child module, an item declared
-// there, or the end of a pub use or glob re-export of it.
-func (w *Workspace) lookup(at place, name string, seen map[string]bool) (hop, bool) {
-	if child, ok := w.step(at, name); ok {
-		return hop{at: child}, true
-	}
-	if w.declares(at, name) {
-		return hop{at: at, item: name}, true
-	}
-	key := at.file + "\x00" + strings.Join(at.inline, "::") + "\x00" + name
-	if len(at.inline) > 0 || seen[key] {
-		return hop{}, false
-	}
-	seen[key] = true
-	defer delete(seen, key)
-	return w.reexported(at.file, name, seen)
-}
-
-// reexported is where a module file's pub use of name leads, or, failing
-// that, what a glob re-export brings in under name (a glob re-exports what
-// the module it names holds); a glob that names an item adds nothing here.
-func (w *Workspace) reexported(file, name string, seen map[string]bool) (hop, bool) {
-	pf := w.parsed(file)
-	if pf == nil {
-		return hop{}, false
-	}
-	var globs [][]string
-	for _, imp := range pf.Imports {
-		segs, bound, pub, ok := binding(imp)
-		switch {
-		case !ok || !pub:
-		case bound == "*":
-			globs = append(globs, segs[:len(segs)-1])
-		case bound == name:
-			if _, end, ok := w.trace(file, segs, seen); ok && end.at.file != "" {
-				return end, true
-			}
-		}
-	}
-	return w.throughGlobs(file, globs, name, seen)
-}
-
-// throughGlobs looks a name up in the modules a file's glob re-exports
-// name. A glob brings in only what is visible from the re-exporting module;
-// when two globs bring in the name (an ambiguity rustc rejects), the path
-// stops at the re-exporting file rather than guess.
-func (w *Workspace) throughGlobs(file string, globs [][]string, name string, seen map[string]bool) (hop, bool) {
-	viewer := place{file: file}
-	var hits []hop
-	for _, g := range globs {
-		_, end, ok := w.trace(file, g, seen)
-		if !ok || end.item != "" || end.at.file == "" {
-			continue // not a module
-		}
-		if h, found := w.lookupFrom(end.at, name, viewer, seen); found && !slices.ContainsFunc(hits, func(x hop) bool { return x.key() == h.key() }) {
-			hits = append(hits, h)
-		}
-	}
-	switch len(hits) {
-	case 0:
-		return hop{}, false
-	case 1:
-		return hits[0], true
-	}
-	return hop{at: viewer, item: name}, true
-}
-
-// lookupFrom is lookup for a name seen from another module: a child module
-// or declared item counts only when its visibility reaches viewer.
-func (w *Workspace) lookupFrom(at place, name string, viewer place, seen map[string]bool) (hop, bool) {
+// lookup is what a name is in a module as viewer can name it: a child
+// module or an item declared there whose visibility reaches viewer, or what
+// a re-export there whose own visibility reaches viewer brings in.
+func (w *Workspace) lookup(at place, name string, viewer place, seen map[string]bool) (hop, bool) {
 	if child, ok := w.step(at, name); ok && w.visible(w.vis[at.file+"\x00"+strings.Join(append(append([]string{}, at.inline...), name), "::")], at, viewer) {
 		return hop{at: child}, true
 	}
@@ -511,19 +448,89 @@ func (w *Workspace) lookupFrom(at place, name string, viewer place, seen map[str
 	}
 	seen[key] = true
 	defer delete(seen, key)
-	return w.reexported(at.file, name, seen) // pub use: public by its own visibility
+	return w.reexported(at, name, viewer, seen)
+}
+
+// reexported is what a module file's use declarations visible to viewer
+// bring in under name: a named one first (it shadows globs), then globs. A
+// glob of a module brings in what that module holds, seen from viewer, so
+// an item re-exported outward needs both the glob and itself to reach
+// viewer; a glob of an enum brings in its variants. Two candidates are an
+// ambiguity: the path stops here.
+func (w *Workspace) reexported(at place, name string, viewer place, seen map[string]bool) (hop, bool) {
+	pf := w.parsed(at.file)
+	if pf == nil {
+		return hop{}, false
+	}
+	for _, imp := range pf.Imports {
+		// the use's own module names its target
+		if segs, bound, vis, ok := binding(imp); ok && bound == name && w.visible(vis, at, viewer) {
+			if _, end, ok := w.trace(at.file, segs, at, seen); ok && end.at.file != "" {
+				return end, true
+			}
+		}
+	}
+	return w.throughGlobs(at, name, viewer, seen)
+}
+
+// throughGlobs is what a module's visible globs bring in under name: one
+// module candidate, or else the one enum whose variants may hold it; with
+// two candidates (or two enums and no module candidate) it is open and the
+// path stops at the re-exporting module.
+func (w *Workspace) throughGlobs(at place, name string, viewer place, seen map[string]bool) (hop, bool) {
+	var hits, enums []hop
+	for _, imp := range w.parsed(at.file).Imports {
+		segs, bound, vis, ok := binding(imp)
+		if !ok || bound != "*" || !w.visible(vis, at, viewer) {
+			continue
+		}
+		_, end, ok := w.trace(at.file, segs[:len(segs)-1], at, seen)
+		switch {
+		case !ok || end.at.file == "":
+		case end.item == "":
+			if h, found := w.lookup(end.at, name, viewer, seen); found && !slices.ContainsFunc(hits, func(x hop) bool { return x.key() == h.key() }) {
+				hits = append(hits, h)
+			}
+		case w.enumVisible(end, viewer):
+			enums = append(enums, hop{at: end.at, item: name})
+		}
+	}
+	switch {
+	case len(hits) == 1:
+		return hits[0], true
+	case len(hits) == 0 && len(enums) == 1:
+		return enums[0], true // in code that compiles, the name is that enum's variant
+	case len(hits) == 0 && len(enums) == 0:
+		return hop{}, false
+	}
+	return hop{at: at, item: name}, true
+}
+
+// enumVisible: a hop ends at an enum whose visibility reaches viewer.
+func (w *Workspace) enumVisible(h hop, viewer place) bool {
+	pf := w.parsed(h.at.file)
+	if pf == nil {
+		return false
+	}
+	container := strings.Join(h.at.inline, ".")
+	for _, s := range pf.Symbols {
+		if s.Name == h.item && s.Container == container && s.Kind == model.KindType && s.Signature == "enum" {
+			return w.visible(s.Visibility, h.at, viewer)
+		}
+	}
+	return false
 }
 
 // visible: something declared in module decl with visibility vis can be
 // named from module viewer. Private (and pub(self)) reaches decl and its
 // descendants, pub(super) its parent's, pub(in path) that module's,
-// pub(crate) the crate, pub everything. A file in no module tree is judged
-// by whether it has a visibility at all.
+// pub(crate) the crate, pub everything. A file in no module tree cannot be
+// judged and does not restrict.
 func (w *Workspace) visible(vis string, decl, viewer place) bool {
 	dm, okD := w.modules[decl.file]
 	vm, okV := w.modules[viewer.file]
 	if !okD || !okV {
-		return vis != ""
+		return true // a file no target reaches: nothing to judge by
 	}
 	declPath := append(append([]string{}, dm.Path...), decl.inline...)
 	viewPath := append(append([]string{}, vm.Path...), viewer.inline...)
@@ -583,19 +590,23 @@ func (w *Workspace) declared(at place, name string) (string, bool) {
 }
 
 // binding reads a use import: its path, the name it binds (the last
-// segment, its alias, or * for a glob) and whether it is pub. ok is false
-// for imports that are not use declarations.
-func binding(imp model.Import) (segs []string, name string, pub, ok bool) {
+// segment, its alias, or * for a glob) and its visibility ("" private). ok
+// is false for imports that are not use declarations.
+func binding(imp model.Import) (segs []string, name, vis string, ok bool) {
 	kind, alias, aliased := strings.Cut(imp.Name, " as ")
-	if kind != "use" && kind != "pub use" {
-		return nil, "", false, false
+	vis, isUse := strings.CutSuffix(kind, " use")
+	if kind != "use" && (!isUse || !strings.HasPrefix(vis, "pub")) {
+		return nil, "", "", false
+	}
+	if kind == "use" {
+		vis = ""
 	}
 	segs = strings.Split(imp.Path, "::")
 	name = segs[len(segs)-1]
 	if aliased {
 		name = alias
 	}
-	return segs, name, kind == "pub use", true
+	return segs, name, vis, true
 }
 
 // imported is the full path a name was brought into a file by (use a::b::Name
@@ -611,14 +622,6 @@ func (w *Workspace) imported(file, name string) ([]string, bool) {
 		}
 	}
 	return nil, false
-}
-
-// declares: a module declares a symbol of that name at its level (the
-// file's top level, or inside its inline module).
-func (w *Workspace) declares(at place, name string) bool {
-	pf := w.parsed(at.file)
-	container := strings.Join(at.inline, ".")
-	return pf != nil && slices.ContainsFunc(pf.Symbols, func(s model.Symbol) bool { return s.Name == name && s.Container == container })
 }
 
 // crateNamed is the workspace library a file may name: its own package's

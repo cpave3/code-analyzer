@@ -64,7 +64,8 @@ func missingMods(c *rules.Context, w *lrust.Workspace) {
 func anchoredUse(imp model.Import) []string {
 	kind, _, _ := strings.Cut(imp.Name, " as ")
 	segs := strings.Split(imp.Path, "::")
-	if kind != "use" && kind != "pub use" || segs[0] != "crate" && segs[0] != "self" && segs[0] != "super" {
+	isUse := kind == "use" || strings.HasPrefix(kind, "pub") && strings.HasSuffix(kind, " use")
+	if !isUse || segs[0] != "crate" && segs[0] != "self" && segs[0] != "super" {
 		return nil
 	}
 	return segs

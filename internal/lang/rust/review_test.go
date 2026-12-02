@@ -211,35 +211,23 @@ func TestReexportChains(t *testing.T) {
 	}
 }
 
-// A glob re-export brings in only what is visible from the re-exporting
-// module: a private fn of a sibling is not (rustc resolves facade::work to
-// b.rs), a private child module is not, pub(super) only below its scope;
-// two visible candidates are ambiguous and the path stops at the facade.
+// A glob re-export brings in only what is visible: a private fn of a
+// sibling is not (rustc resolves facade::work to b.rs), nor is a private
+// child module (hidden() is m.rs's pub fn). Only code rustc accepts is
+// asserted; restricted visibility through chains is in TestVisibilityRepros.
 func TestGlobVisibility(t *testing.T) {
 	g, _ := New().BuildGraph(graphInput(t, map[string]string{
-		"Cargo.toml": "[package]\nname = \"p\"\nedition = \"2021\"\n",
-		"src/lib.rs": "pub mod a;\npub mod b;\npub mod facade;\npub mod user;\npub mod m;\npub mod modfacade;\npub mod moduser;\n" +
-			"pub mod both_a;\npub mod both_b;\npub mod both;\npub mod bothuser;\npub mod scoped;\npub mod scopeduser;\npub mod parent;\npub mod kiduser;\n",
-		"src/a.rs":            "fn work() {}\npub(super) fn near() {}\n",
-		"src/b.rs":            "pub fn work() {}\n",
-		"src/facade.rs":       "pub use crate::a::*;\npub use crate::b::*;\n",
-		"src/user.rs":         "pub fn run() { crate::facade::work(); }\n",
-		"src/m.rs":            "mod hidden;\npub mod shown;\npub fn hidden() {}\n",
-		"src/m/hidden.rs":     "pub fn f() {}\n",
-		"src/m/shown.rs":      "pub fn f() {}\n",
-		"src/modfacade.rs":    "pub use crate::m::*;\n",
-		"src/moduser.rs":      "pub fn run() { crate::modfacade::shown::f(); crate::modfacade::hidden(); }\n",
-		"src/both_a.rs":       "pub fn dup() {}\n",
-		"src/both_b.rs":       "pub fn dup() {}\n",
-		"src/both.rs":         "pub use crate::both_a::*;\npub use crate::both_b::*;\n",
-		"src/bothuser.rs":     "pub fn run() { crate::both::dup(); }\n",
-		"src/scoped.rs":       "pub mod inner;\npub use self::inner::*;\n",
-		"src/scoped/inner.rs": "pub(super) fn close() {}\nfn private() {}\npub mod deep { pub use super::*; }\n",
-		"src/scopeduser.rs":   "pub fn run() { crate::scoped::close(); }\n",
-		// a child's glob of its parent sees the parent's private items
-		"src/parent.rs":     "fn secret() {}\npub mod kid;\n",
-		"src/parent/kid.rs": "pub use super::*;\n",
-		"src/kiduser.rs":    "pub fn run() { crate::parent::kid::secret(); }\n",
+		"Cargo.toml":       "[package]\nname = \"p\"\nedition = \"2021\"\n",
+		"src/lib.rs":       "pub mod a;\npub mod b;\npub mod facade;\npub mod user;\npub mod m;\npub mod modfacade;\npub mod moduser;\n",
+		"src/a.rs":         "fn work() {}\npub(super) fn near() {}\n",
+		"src/b.rs":         "pub fn work() {}\n",
+		"src/facade.rs":    "pub use crate::a::*;\npub use crate::b::*;\n",
+		"src/user.rs":      "pub fn run() { crate::facade::work(); }\n",
+		"src/m.rs":         "mod hidden;\npub mod shown;\npub fn hidden() {}\n",
+		"src/m/hidden.rs":  "pub fn f() {}\n",
+		"src/m/shown.rs":   "pub fn f() {}\n",
+		"src/modfacade.rs": "pub use crate::m::*;\n",
+		"src/moduser.rs":   "pub fn run() { crate::modfacade::shown::f(); crate::modfacade::hidden(); }\n",
 	}))
 	from := map[string][]string{}
 	for _, e := range edges(g) {
@@ -248,14 +236,79 @@ func TestGlobVisibility(t *testing.T) {
 		}
 	}
 	for user, want := range map[string][]string{
-		"src/user.rs":       {"src/b.rs"},
-		"src/moduser.rs":    {"src/m.rs", "src/m/shown.rs"}, // hidden() is m.rs's fn, not the private module
-		"src/bothuser.rs":   {"src/both.rs"},
-		"src/scopeduser.rs": {"src/scoped/inner.rs"}, // pub(super) close is visible from scoped.rs, its parent
-		"src/kiduser.rs":    {"src/parent.rs"},
+		"src/user.rs":    {"src/b.rs"},
+		"src/moduser.rs": {"src/m.rs", "src/m/shown.rs"}, // hidden() is m.rs's fn, not the private module
 	} {
 		if !slices.Equal(from[user], want) {
 			t.Errorf("%s -> %v, want %v", user, from[user], want)
+		}
+	}
+}
+
+// The e265035 retest's compiling repros, verbatim (cargo check passes on
+// each): the edge from the user module goes to the file rustc resolves to.
+// restricted-reexport: a pub(crate) use in another crate does not reach the
+// facade, so other's pub work is the one; restricted-direct: the same for a
+// pub(crate) fn; pub-in: pub(in crate::restricted) does not reach the
+// facade; glob-chain: a child's pub use super::* serves the child (local)
+// but does not re-export the parent's private work outward; enum-glob: a
+// glob of an enum brings in its variants; trait-module-glob: a trait
+// through a module glob.
+func TestVisibilityRepros(t *testing.T) {
+	workspace := map[string]string{
+		"Cargo.toml":           "[workspace]\nmembers=[\"core\",\"other\",\"client\"]\nresolver=\"2\"\n",
+		"core/Cargo.toml":      "[package]\nname=\"source-core\"\nversion=\"0.1.0\"\nedition=\"2021\"\n",
+		"other/Cargo.toml":     "[package]\nname=\"other\"\nversion=\"0.1.0\"\nedition=\"2021\"\n",
+		"client/Cargo.toml":    "[package]\nname=\"client\"\nversion=\"0.1.0\"\nedition=\"2021\"\n[dependencies]\nsource_core={package=\"source-core\",path=\"../core\"}\nother={path=\"../other\"}\n",
+		"client/src/facade.rs": "pub use source_core::*; pub use other::*;\n",
+		"client/src/lib.rs":    "pub mod facade; pub mod user;\n",
+		"client/src/user.rs":   "pub fn run() { crate::facade::work(); }\n",
+		"other/src/lib.rs":     "pub fn work() {}\n",
+	}
+	with := func(base map[string]string, extra map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	pkg := "[package]\nname=\"probe\"\nversion=\"0.1.0\"\nedition=\"2021\"\n"
+	for name, tc := range map[string]struct {
+		files      map[string]string
+		user, want string
+	}{
+		"restricted-reexport": {with(workspace, map[string]string{"core/src/lib.rs": "pub mod inner;\npub(crate) use inner::work;\n", "core/src/inner.rs": "pub fn work() {}\n"}),
+			"client/src/user.rs", "other/src/lib.rs"},
+		"restricted-direct": {with(workspace, map[string]string{"core/src/lib.rs": "pub(crate) fn work() {}\n"}),
+			"client/src/user.rs", "other/src/lib.rs"},
+		"pub-in": {map[string]string{"Cargo.toml": pkg, "src/facade.rs": "pub use crate::restricted::leaf::*; pub use crate::public::*;\n",
+			"src/lib.rs": "pub mod restricted; pub mod public; pub mod facade; pub mod user;\n", "src/public.rs": "pub fn work() {}\n",
+			"src/restricted/leaf.rs": "pub(in crate::restricted) fn work() {}\n", "src/restricted.rs": "pub mod leaf;\n",
+			"src/user.rs": "pub fn run() { crate::facade::work(); }\n"},
+			"src/user.rs", "src/public.rs"},
+		"glob-chain": {map[string]string{"Cargo.toml": pkg, "src/facade.rs": "pub use crate::parent::child::*; pub use crate::public::*;\n",
+			"src/lib.rs": "pub mod parent; pub mod public; pub mod facade; pub mod user;\n", "src/parent/child.rs": "pub use super::*;\npub fn local() { work(); }\n",
+			"src/parent.rs": "fn work() {}\npub mod child;\n", "src/public.rs": "pub fn work() {}\n", "src/user.rs": "pub fn run() { crate::facade::work(); }\n"},
+			"src/user.rs", "src/public.rs"},
+		"enum-glob": {map[string]string{"Cargo.toml": pkg, "src/facade.rs": "pub use crate::real::Choice::*;\n",
+			"src/lib.rs": "pub mod real; pub mod facade; pub mod user;\n", "src/real.rs": "pub enum Choice { Variant }\n",
+			"src/user.rs": "pub fn run() { let _ = crate::facade::Variant; }\n"},
+			"src/user.rs", "src/real.rs"},
+		"trait-module-glob": {map[string]string{"Cargo.toml": pkg, "src/facade.rs": "pub use crate::real::*;\n",
+			"src/lib.rs": "pub mod real; pub mod facade; pub mod user;\n", "src/real.rs": "pub trait Ext { fn go(&self); } impl Ext for () { fn go(&self) {} }\n",
+			"src/user.rs": "use crate::facade::Ext; pub fn run() { ().go(); }\n"},
+			"src/user.rs", "src/real.rs"},
+	} {
+		g, _ := New().BuildGraph(graphInput(t, tc.files))
+		var got []string
+		for to := range g.Edges[tc.user] {
+			got = append(got, to)
+		}
+		if !slices.Equal(got, []string{tc.want}) {
+			t.Errorf("%s: %s -> %v, want [%s]", name, tc.user, got, tc.want)
 		}
 	}
 }

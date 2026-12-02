@@ -1376,7 +1376,12 @@ pulled in with `include!` are not followed. Its units are module files
 (`foo.rs`, `foo/mod.rs`, `lib.rs`), as the compiler's are; module cycles
 inside a crate are legal and show coupling, and a crate root that
 re-exports (`pub use`) is linked to what it re-exports, while a `use` of the
-re-exported name is followed to the module that declares it. Constants,
+re-exported name is followed to the module that declares it, hop by hop,
+with each binding's visibility (`pub`, `pub(crate)`, `pub(super)`,
+`pub(in …)`, private) checked from the module that names the path; a glob of
+an enum brings in its variants. Where that leaves a name open (two globs
+bring it in, two enum globs might, a re-export cycle), the edge stops at
+the re-exporting module: a true, less precise edge, never a guessed one. Constants,
 statics and `macro_rules!` are not symbols. Code reached only from inline
 `#[cfg(test)]` modules counts as unreferenced.
 

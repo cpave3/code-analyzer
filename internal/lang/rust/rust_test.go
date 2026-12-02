@@ -257,7 +257,7 @@ func TestImports(t *testing.T) {
 	}
 	for w, present := range map[string]bool{
 		"use | std::collections::HashMap": true, "use as Slot | std::collections::hash_map::Entry": true, "use | crate::store::Db": true,
-		"pub use | self::inner::Thing": true, "mod | self::store": true, "mod path=alt/io.rs | self::io": true, "mod inline | self::inner": true,
+		"pub(crate) use | self::inner::Thing": true, "mod | self::store": true, "mod path=alt/io.rs | self::io": true, "mod inline | self::inner": true,
 		// super::helper inside inline module inner is the file's own helper
 		"path | self::helper": true,
 		// a type's associated function is not a module path; test code adds none

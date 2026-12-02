@@ -43,7 +43,7 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tsrust.Language())} }
 
 func (a *Adapter) ID() string           { return "rust" }
-func (a *Adapter) Version() string      { return "rust-adapter/6+tree-sitter-rust/0.24.2" }
+func (a *Adapter) Version() string      { return "rust-adapter/7+tree-sitter-rust/0.24.2" }
 func (a *Adapter) Extensions() []string { return []string{".rs"} }
 
 // capabilities are what the adapter extracts, with how faithfully.
@@ -62,7 +62,8 @@ func (a *Adapter) Limits() []string {
 		"no type checking, trait resolution or macro expansion: references are matched by name, and code inside macro arguments is a token tree (its identifiers count as references; its branches and boolean operators do not count toward complexity)",
 		"cfg predicates are not evaluated: every cfg variant is indexed together; only #[cfg(test)] and test attributes mark test code",
 		"the module graph follows mod declarations from Cargo targets' roots (src/lib.rs, src/main.rs, src/bin, examples, build.rs, [lib]/[[bin]] paths) and #[path]; modules declared through macros (cfg_if!) or include! are not followed, and their files are unresolved",
-		"edges come from use declarations and crate::, self::, super:: and crate-name paths; glob re-exports are followed one name at a time; a bare path through a name imported by a glob is not resolved",
+		"edges come from use declarations and crate::, self::, super:: and crate-name paths; re-exports are followed hop by hop, each binding's visibility checked from the module naming the path; a bare path through a name imported by a glob is not resolved",
+		"where resolution is uncertain (two globs bring a name in, two enum globs might, a re-export cycle, an item the viewer cannot see), the edge stops at the module whose re-export left it open: a true, less precise edge, never a guessed target",
 		"workspace crates are linked through path and workspace dependencies in Cargo.toml; registry dependencies are external; Cargo features and renamed packages are read but not evaluated",
 		"graph units are module files; module cycles inside a crate are legal in Rust and indicate coupling, not build errors",
 		"constants, statics and macro_rules! are not symbols (the model's kinds are functions, methods and types), so they carry no metrics and are not part of exported API changes",

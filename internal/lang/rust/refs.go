@@ -193,12 +193,13 @@ func relative(segs []string, mod []string) []string {
 	return segs
 }
 
-// use records a use declaration's paths as imports: Name "use" (or "pub
-// use"), with " as X" for an alias.
+// use records a use declaration's paths as imports: Name "use", or its
+// visibility before it ("pub use", "pub(crate) use"), with " as X" for an
+// alias.
 func (p *fileParser) use(n *sitter.Node, mod []string) {
 	kind := "use"
-	if Visible(n) {
-		kind = "pub use"
+	if v := Visibility(n, p.src); v != "" {
+		kind = v + " use" // pub use, pub(crate) use, ...
 	}
 	for _, t := range UseTrees(n.ChildByFieldName("argument"), p.src, nil) {
 		if len(t.Path) == 0 {
