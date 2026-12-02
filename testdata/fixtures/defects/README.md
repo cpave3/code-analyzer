@@ -20,5 +20,7 @@ ESLint `no-console: off`. All advisory: they never fail the gate.
 Config keys: codeeval.json declares `.env.example` complete. base reads TRIM_SUFFIX (declared); bad also reads
 TRIM_PREFIX (Go), TITLE_LOCALE (TypeScript) and AUDIT_TOPIC (C#), which it does not declare. TITLE_SUFFIX is
 declared by a commented-out assignment, so its read is not reported.
+Kotlin: base has one clean Kotlin file (`kt/`), unchanged in bad and clean, so every language is
+checked here; Kotlin's defects are covered by the `kotlin` scenario.
 `bad/deploy/app.env` exists only in bad: with it as the declaration file, the change cannot be compared
 for config/undeclared-key (unavailable in the base).

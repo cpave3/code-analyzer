@@ -397,10 +397,10 @@ A change can lower its debt without getting simpler, edit one copy of code and
 leave the others, or add code nothing uses yet. `check` and `analyze`
 (all and quick) list such code under **Requires judgement**
 (`judgement/v1`, JSON `judgement`), each with the code, what was seen and the
-question to answer. Detectors that read syntax cover Go and TypeScript;
-`unrelated-churn` and `left-unused` read only names, references and the
-dependency graph, so they cover every language whose adapter has those
-(Go, TypeScript and C#). An item is a question: it never fails a check, adds no
+question to answer. Detectors that read syntax cover Go, TypeScript and
+Kotlin; `unrelated-churn` and `left-unused` read only names, references and
+the dependency graph, so they cover every language whose adapter has those
+(Go, TypeScript, C# and Kotlin). An item is a question: it never fails a check, adds no
 debt and is in no fingerprint or budget. Whoever made the change decides on
 each: keep it, with a one-line reason, or undo or redo it.
 
@@ -418,7 +418,7 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `unused-option` | a new function with a TS optional or defaulted parameter, or a Go variadic parameter, that none of its calls passes | an option some call passes; the exclusions above |
 | `left-unused` | a non-exported callable, in a unit the change touched, that production code used before the change and does not after, left in place, where `dead-code/unused-private-function` is silent: only tests use it now, or it is a Go method (that rule covers functions); references by name | a callable deleted with its last use; one still used in production; one nothing uses at all (the dead-code rule reports it); `main`, `init` |
 | `unrelated-churn` | code only reformatted, renamed or moved in units (packages, modules) not within two dependency hops of the change's main units (the group with the most units whose behaviour changed); one item per group, naming its symbols | units near the main change; a unit where anything changed behaviour; units reached only through runtime wiring, configuration or tests (invisible to the import graph) |
-| `single-implementation` | a new Go interface that exactly one type in the repository implements (all its methods, by name), or a new TS abstract class exactly one class extends, with none in tests | interfaces that embed others; a second implementation anywhere, a test fake included; TS interfaces (object literals implement them structurally, which is not seen) |
+| `single-implementation` | a new Go interface that exactly one type in the repository implements (all its methods, by name), a new TS abstract class exactly one class extends, or a new Kotlin interface, abstract or sealed class exactly one class or object lists as a supertype, with none in tests (Kotlin: no test file mentions it) | interfaces that embed others; a second implementation anywhere, a test fake included; TS interfaces (object literals implement them structurally, which is not seen) |
 
 **Splits: who asks what.** Cognitive complexity charges nesting, so pulling
 a nested block out of a function lowers the sum of the function and its
@@ -435,7 +435,7 @@ move `moved-code` finds is taken out of a changed function, so it has no
 cases of its own beyond that. A piece may still be a `thin-wrapper`, which
 asks about the piece rather than the split.
 
-The detectors work in both languages, Go and TypeScript; C# has none yet. Differences:
+The detectors work in Go, TypeScript and Kotlin; C# has none yet. Differences:
 - *Private* is unexported in its package (Go) or file (TypeScript).
 - A TypeScript tuple is a returned array or object that is typed as a tuple
   (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
@@ -443,6 +443,20 @@ The detectors work in both languages, Go and TypeScript; C# has none yet. Differ
   `findIndex`, `some` and `every` on a literal.
 - A function nested in another is part of it, as for complexity, so a helper
   inside a component is not seen.
+- Kotlin: *private* is the `private` modifier (a file or a class, which is in
+  one file); `internal` and public functions are not private. A member called
+  without `this.` is a call of it from its own file. A tuple is a returned
+  `Pair(a, b)`, `Triple(a, b, c)` or `a to b` at every return. Loops include
+  `forEach`, `any`, `all`, `none`, `find` and `firstOrNull` over `listOf(...)`,
+  whose elements are lambdas, objects or function references (`::check`). An
+  option is a default-valued or `vararg` parameter; a call with named
+  arguments, a spread or a trailing lambda cannot be matched to parameters by
+  position, so the function it calls is not asked about. Entry points for
+  `change-island`: `main`, script (`.kts`) declarations, and annotated,
+  overriding or subclassing declarations (a framework may create them by
+  name). `left-unused`'s method case stays Go-only: the symbol model does not
+  record `override`, so an override no longer called by name would be asked
+  about.
 - *Entry points and library surface* for `change-island`: Go `main` and
   `init`, and exported symbols outside `internal/`; TypeScript exported
   symbols of a package entry (`package.json` `main`, `module`, `types`, `bin`
@@ -681,6 +695,52 @@ JSON report).
   Unused usings, unused public API, the dependency rules and relaxed analysis
   configuration are recorded gaps: they need type resolution, `.csproj`
   package data or MSBuild evaluation. `codeeval rules` lists each gap.
+- **Kotlin** implements 19 of the 21; the undeclared and unused dependency
+  rules are recorded gaps (they need Gradle coordinates, version catalogs
+  included, mapped to the packages each artifact provides). The Kotlin forms:
+  - dead code: a single-name import whose name (or alias) the file never uses,
+    KDoc `[links]` and `$name` templates counted, operator-convention names
+    (`getValue`, `plus`, `invoke`, `componentN` …) and wildcards skipped; an
+    unused local `val`/`var`; a statement after `return`, `throw`, `break` or
+    `continue` (labelled or not); a `private` function nothing names; an
+    `internal` top-level function nothing names (unused export: `internal` is
+    the module-only surface, like Go's `internal/`);
+  - lost errors: an empty `catch`, and `runCatching { }` dropped as a
+    statement (empty handler); a `catch` that only returns or yields a
+    constant, and `runCatching { }.getOrNull()`, `.getOrDefault(…)` or
+    `.getOrElse { }` that does not read the exception (error to success); a
+    `catch` that only logs (`println`, `System.err`, `printStackTrace`,
+    `Log`, `Timber`, a log or logger value) before more statements, or then
+    returns or yields a constant other than `false`, and `.onFailure { log }`
+    dropped before more statements (log and continue);
+  - an import whose package the repository's Kotlin declares but whose name
+    no file of that package declares at top level and no `.java` file at that
+    path provides (unresolved import; Android's generated `R`, `BuildConfig`,
+    `Manifest` and view-binding classes skipped);
+  - assertions: `assertEquals`/`assertSame` (JUnit, kotlin.test), AssertJ,
+    Truth and Strikt `assertThat(a).isEqualTo(b)`, Hamcrest, Kotest
+    `shouldBe` comparing an expression with itself or two literals, and
+    `assertTrue(true)`; an assertion inside `thread { }`, `Thread { }`,
+    `GlobalScope.launch/async { }` or `executor.execute { }` (lost async: a
+    failure on another thread does not fail the test; a coroutine launched in
+    `runBlocking` or `runTest` propagates its failure and is not reported);
+  - `@Suppress`, `@file:Suppress`, `@SuppressWarnings`, `//noinspection` and
+    `// ktlint-disable` (suppression directives); `active: false` and
+    `build.maxIssues` in detekt YAML, `ktlint_* = disabled` and
+    `disabled_rules` in `.editorconfig`, `severity="ignore"` in Android
+    `lint.xml`, and `suppressWarnings = true`, `allWarningsAsErrors = false`,
+    `ignoreFailures = true`, `abortOnError = false` and lint `disable` lists in
+    Gradle build files (relaxed configuration);
+  - `TODO()`, `throw NotImplementedError()` or an `error(…)`/throw with a
+    not-implemented message as a whole body, block or expression (stub);
+  - a null check (`== null`, `!= null`, `?.`, `?:`, `!!`) of a parameter or
+    local declared with a non-nullable type (type parameters excepted), or of
+    a parameter or local `val` after an `if (x == null) return` guard or
+    `requireNotNull(x)` in the same block (needless check; the compiler warns
+    about the first kind, which is reported because a build may not fail on
+    warnings);
+  - `System.getenv("K")` (undeclared key; `System.getProperty` reads JVM
+    properties, not the environment).
 - **Guardrails** report where analysis is switched off, not defects, and run
   no linter. In change mode the comparison shows what a change newly
   bypassed (introduced) or restored (resolved). A comment's scope is where
@@ -1217,7 +1277,8 @@ effects.
 | Go | Supported: Tree-sitter adapter with symbols, complexity, fingerprints, package import graph (via the nearest `go.mod`) and name-based references |
 | TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) | Supported (since 0.2.0): Tree-sitter adapter (TSX grammar with TypeScript fallback) with functions, classes/methods, interfaces/types/enums and top-level arrow-function components/hooks; complexity; fingerprints; a directory-level import graph resolved via relative specifiers, `tsconfig` `paths` and workspace package names; name-based references |
 | C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 10 of 16 (see `codeeval rules`) |
-| JS, Kotlin, Rust, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
+| Kotlin (`.kt`, `.kts`) | Supported: Tree-sitter adapter (tree-sitter-kotlin v1.1.0) with classes (data, sealed, enum, value, annotation, inner), interfaces, objects, companion objects and type aliases (nested as Outer.Inner); functions, member and extension functions (an extension's container is its receiver), secondary constructors, init blocks and properties with accessor bodies; cognitive complexity (`when` counts once, as a switch; labelled `break`/`continue` add 1, `return@label` does not; `?:` and `?.` add nothing); parameters without the extension receiver, default-valued ones counted; fingerprints; a directory graph from `package` and imports resolved to the directories of the repository's packages that declare the imported name, and same-package names used across directories, restricted to a Gradle module or the modules it depends on (`project(":x")`, transitive); name-based references, `$name` templates included. Tests: Gradle test source sets and `*Test.kt`, `*Tests.kt`, `*Spec.kt`. Known gaps: Java sources are not read; `fun interface` and a one-line body holding a property are grammar parse errors. Defect rules: 19 of 21 |
+| JS, Rust, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
 
 The Go adapter does not type-check, resolve interface dispatch or build a call
 graph, and it indexes all build-tag variants together. The TypeScript adapter
@@ -1362,13 +1423,17 @@ about each (asserted in `e2e/change_test.go` and `e2e/carried_test.go`):
 Edge cases: unchanged baseline (nothing reported), rename-only (no added or
 deleted code), symbol rename (not penalised), added and deleted symbols (the
 removal cited at its base line), parse error (the file named as not reliably
-measured), unsupported-only (a Kotlin file: not measured), mixed Go and
-Kotlin, and an odd filename (`util/odd name ü.go`). TypeScript pairs
+measured), unsupported-only (a Swift file: not measured), mixed Go and
+Swift, and an odd filename (`util/odd name ü.go`). TypeScript pairs
 (`testdata/fixtures/ts`): reuse versus a renamed copy, extraction versus
-in-place nesting, and an introduced directory cycle.
+in-place nesting, and an introduced directory cycle. Kotlin
+(`testdata/fixtures/kotlin`, a two-module Gradle build): a bad variant with a
+finding for every rule implemented for Kotlin and a clean one, reuse versus a
+renamed copy, a directory cycle inside a module, nesting an existing function
+into a hotspot, and a configured layering rule.
 
-Judgement fixtures (`judgement-go`, `judgement-ts`) have a positive case and a
-near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
+Judgement fixtures (`judgement-go`, `judgement-ts`, `judgement-kotlin`) have a
+positive case and a near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
 that prompted it; `judgement-clone` has divergent clone edits and
 `judgement-island` change islands, in both languages.
 

@@ -4,6 +4,28 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Kotlin is supported** (`.kt`, `.kts`; tree-sitter-kotlin v1.1.0), where
+  it was counted as unsupported coverage. The adapter extracts classes and
+  their kinds, interfaces, objects, companion objects and type aliases;
+  functions, member and extension functions, secondary constructors, init
+  blocks and properties with accessor bodies; cognitive complexity (`when`
+  once, labelled `break`/`continue`, lambdas and local functions nest; `?:`
+  and `?.` add nothing), parameter counts (the extension receiver not
+  counted), fingerprints, references (`$name` templates included), Gradle
+  test source sets and `*Test`/`*Tests`/`*Spec` files, and a directory graph
+  from packages and imports, kept within a Gradle module or towards the
+  modules it depends on. 19 of the 21 defect rules have a Kotlin
+  implementation (the undeclared and unused dependency rules are recorded
+  gaps), and the syntax judgement detectors read Kotlin through a grammar of
+  their own. Shared code gained optional, unset-by-default hooks for a
+  grammar without call, body, argument and branch fields (the cognitive spec
+  and the judgement grammar), `rules.Context.AtNode`, `sitterutil.Named`,
+  `lang.Owner` and `rules.StripYAMLComment` (the golangci-lint reader's
+  helper, moved); Go, TypeScript and C# results and the default
+  configuration hash (`a656fa0ae8e4c954`) are unchanged. The edge fixture's
+  unsupported language is now Swift. Reports of repositories with Kotlin
+  files now measure them: they are not comparable to earlier reports.
+
 - **scoring/v1 is folded into v2 and removed.** `evaluate`, `history` and
   `analyzers` are gone (they exit 2 naming `check` or `analyze`, `score
   --steps` or `attribution`, and `rules`), with the six analyzers, the v1

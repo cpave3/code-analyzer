@@ -7,6 +7,7 @@
 | Language | Go 1.26 | Required by the PRD. Single static CLI. |
 | Parsing | `github.com/tree-sitter/go-tree-sitter` v0.25.0 (official bindings) + `github.com/tree-sitter/tree-sitter-go` v0.25.0, `tree-sitter-typescript` v0.23.2, `tree-sitter-c-sharp` v0.23.5 (v0.23.5 rather than v0.23.1: on a 5,221-file C# repository it parses all but 40 files, 34 of them generated with #if branches, against 122 for v0.23.1) | Required by the PRD. These are the official, maintained bindings, and grammars for TypeScript and C# exist for the same runtime. Trade-off: cgo, so a C compiler is needed to build. There was no toolchain blocker, so the prescribed parser was kept. `go/ast` would have been simpler for Go alone but would not generalise to TS/C#. |
 | TypeScript grammar | `github.com/tree-sitter/tree-sitter-typescript` v0.23.2 | Official grammar (TypeScript and TSX) for the same Tree-sitter runtime; added in 0.2.0, fetched once through the Go module proxy with checksum verification. Known grammar gaps seen on Legato: a semicolon-free interface member whose name starts with `in` (e.g. `in_review: number`) and `typeof import("…")` inside type arguments produce parse errors; affected symbols are excluded from duplication and the files are reported. |
+| Kotlin grammar | `github.com/tree-sitter-grammars/tree-sitter-kotlin` v1.1.0 | The maintained Kotlin grammar for this runtime. It has few fields (a call's callee and arguments, a function's body, an if's branches and a navigation's parts are read by position), so the shared cognitive walk and the judgement detectors take optional hooks for them, and `true`, `false`, `null`, `break` and `continue` parse as identifiers. Known gaps: `fun interface`, and a one-line body holding a property (`object O { val x = 1 }`), are parse errors; the affected symbols are excluded from duplication and the files are reported. |
 | Index | `modernc.org/sqlite` v1.63.0 | Pure-Go SQLite, so no second cgo dependency. Stores parse results and a queryable `symbol` table keyed by (adapter, adapter version, blob id). Unchanged blobs are never reparsed across snapshots, commits or runs. |
 | Git | `git` CLI | Required by the PRD. Uses plumbing only: `rev-parse`, `ls-tree -z`, `cat-file --batch`, `diff --name-status -M -z`, `rev-list --first-parent`, `ls-files -z`. |
 
@@ -94,7 +95,7 @@ first-parent history before shipping (precision over recall).
 
 ```
 change.Set + lineage ─▶ new callables and the changed ones that call them, as Tree-sitter trees of the changed files
-                     ─▶ each detector (through a grammar: Go, TypeScript) ─▶ items, accepted items, moves
+                     ─▶ each detector (through a grammar: Go, TypeScript, Kotlin) ─▶ items, accepted items, moves
                      ─▶ scorev2.CheckReport.AddJudgement: the section, the relocated-debt note from the moves,
                         and the diverged-copies note from the divergent clone groups
 ```
@@ -296,6 +297,15 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
   labelled heuristics.
 - Go import cycles do not compile, so cycle fixtures are intentionally
   non-building. TypeScript directory cycles are legal and indicate coupling.
+- Kotlin units are directories (`PackageOf`): a package need not match its
+  directory, but the declared package cannot be read from a path, and
+  Gradle source sets keep one package's directories apart (commonMain and
+  jvmMain, main and another module), which is what architecture globs, keys
+  and churn grouping should see; symbol keys still carry the declared
+  package. Graph edges come from imports and same-package names, kept within
+  a Gradle module or towards the modules it names with `project(":x")`;
+  type-safe project accessors, convention plugins, `projectDir` remapping and
+  Java sources are not read.
 - Locality uses a two-hop neighbourhood in the import graph only. Runtime
   wiring, config and tests are invisible to it.
 - Lines moved within a file are not detected, only symbol moves.
