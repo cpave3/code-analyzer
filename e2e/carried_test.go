@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -247,4 +248,32 @@ func TestLeftUnusedInCSharp(t *testing.T) {
 	gofile(t, dir, map[string]string{"src/Worker.cs": worker("x + 2"), "lib/Other.cs": other("\n")})
 	got, _ = judgedIn(t, dir)
 	wantSignals(t, "csharp churn", signals(got, "unrelated-churn"), "Other unrelated-churn")
+}
+
+// A new dependency added from two files is in a --path scope through either:
+// the scope picks the import site to cite, not the other way round.
+func TestDependencyChangeScopedBySite(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	imp := "package a\n\nimport \"example.com/m/b\"\n\n// %s uses b.\nfunc %s() int {\n\treturn b.B()\n}\n"
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"b/b.go": "package b\n\n// B is one.\nfunc B() int {\n\treturn 1\n}\n",
+		"a/a.go": "package a\n\n// A is one.\nfunc A() int {\n\treturn 1\n}\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"a/a.go": fmt.Sprintf(imp, "A", "A"), "a/z.go": fmt.Sprintf(imp, "Z", "Z")})
+	for path, want := range map[string]string{"": "a/a.go", "a/z.go": "a/z.go", "a/a.go": "a/a.go", "b": ""} {
+		var extra []string
+		if path != "" {
+			extra = []string{"--path", path}
+		}
+		got, _ := judgedIn(t, dir, extra...)
+		var at []string
+		for _, d := range got.Dependencies {
+			at = append(at, d.Change+" "+d.From+"→"+d.To+" "+d.Location.File)
+		}
+		if w := "added a→b " + want; want == "" && len(at) != 0 || want != "" && strings.Join(at, ",") != w {
+			t.Errorf("--path %q: %v, want %q", path, at, w)
+		}
+	}
 }

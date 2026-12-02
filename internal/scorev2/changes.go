@@ -3,6 +3,7 @@ package scorev2
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/cameron/code-evaluator/internal/change"
@@ -98,30 +99,36 @@ func dependencyChanges(base, target *index.Snapshot, scope Scope) []DependencyCh
 	var out []DependencyChange
 	for _, id := range sortedKeys(ids) {
 		b, t := base.Graphs[id], target.Graphs[id]
-		for _, d := range append(edgesOnlyIn(t, b, "added"), edgesOnlyIn(b, t, "removed")...) {
-			if scope.Match(d.Location.File) {
-				d.Language = id
-				out = append(out, d)
-			}
+		for _, d := range edgesOnlyIn(t, b, scope) {
+			d.Change, d.Language = "added", id
+			out = append(out, d)
+		}
+		for _, d := range edgesOnlyIn(b, t, scope) {
+			d.Change, d.Language = "removed", id
+			out = append(out, d)
 		}
 	}
 	return out
 }
 
-// edgesOnlyIn is the edges of g that other lacks, sorted, each with its
-// first import site.
-func edgesOnlyIn(g, other *lang.Graph, c string) []DependencyChange {
+// edgesOnlyIn is the edges of g that other lacks, sorted, each cited at its
+// first import site in scope (an edge with none is left out).
+func edgesOnlyIn(g, other *lang.Graph, scope Scope) []DependencyChange {
 	if g == nil {
 		return nil
 	}
 	var out []DependencyChange
 	for _, from := range sortedKeys(g.Edges) {
 		for _, to := range sortedKeys(g.Edges[from]) {
-			sites := g.Edges[from][to]
-			if len(sites) == 0 || other != nil && other.Edges[from][to] != nil {
+			if other != nil && other.Edges[from][to] != nil {
 				continue
 			}
-			out = append(out, DependencyChange{Change: c, From: from, To: to, Location: Location{File: sites[0].File, StartLine: sites[0].Line}})
+			at := slices.IndexFunc(g.Edges[from][to], func(l model.Location) bool { return scope.Match(l.File) })
+			if at < 0 {
+				continue
+			}
+			site := g.Edges[from][to][at]
+			out = append(out, DependencyChange{From: from, To: to, Location: Location{File: site.File, StartLine: site.Line}})
 		}
 	}
 	return out
