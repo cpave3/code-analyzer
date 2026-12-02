@@ -1,0 +1,1 @@
+Rust only: the suite does not run cargo.

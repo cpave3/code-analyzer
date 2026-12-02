@@ -74,3 +74,60 @@ func TestRustDefectsChange(t *testing.T) {
 		t.Fatalf("revert: introduced %d resolved %d", len(back.Findings), len(back.Resolved))
 	}
 }
+
+// Every judgement detector that applies to Rust asks about its case in the
+// positive variant and about nothing in the near miss.
+func TestRustJudgement(t *testing.T) {
+	c, _ := judged(t, "judgement-rust", "positive")
+	wantSignals(t, "positive", signals(c),
+		"trimmed thin-wrapper", "extras thin-wrapper", "extras unrelated-tuple", "csv_escape thin-wrapper",
+		"problems literal-check-loop", "price flat-split", "csv_row change-island", "rated unused-parameter",
+		"rated constant-argument", "Area single-implementation", "order_label divergent-clone", "old_total unrelated-churn")
+	for _, it := range c.Judgement.Items {
+		if it.Language != "rust" {
+			t.Errorf("item not in Rust: %+v", it)
+		}
+		if it.Symbol == "price" && len(it.Signals[0].Related) != 2 {
+			t.Errorf("the flat split names its two pieces: %+v", it.Signals[0].Related)
+		}
+	}
+	flatOff := writeConfig(t, `{"configVersion": 1, "rules": {"judgement/flat-split": "off"}}`)
+	c, _ = judged(t, "judgement-rust", "positive", "--config", flatOff)
+	wantSignals(t, "flat-split off", signals(c, "flat-split", "moved-code"), "shipping moved-code", "discounts moved-code")
+	c, _ = judged(t, "judgement-rust", "near-miss")
+	wantSignals(t, "near miss", signals(c))
+}
+
+// A structural copy of a function joins the base's clone group of
+// order_label and user_label: the duplication factor worsens and cites all
+// three.
+func TestRustStructuralClone(t *testing.T) {
+	c, _ := checked(t, "judgement-rust", "base", "copy")
+	var dup []string
+	for _, f := range c.Factors {
+		if f.Kind == "duplication" {
+			if f.Change != "worsened" {
+				t.Errorf("the group existed in the base: %+v", f)
+			}
+			for _, r := range f.Related {
+				dup = append(dup, r.File+" "+r.Symbol)
+			}
+		}
+	}
+	wantSignals(t, "duplication", dup, "src/admin.rs admin_label", "src/label.rs order_label", "src/label.rs user_label")
+}
+
+// The defects-rust bad variant makes store.rs import api.rs, which already
+// imports store.rs: a dependency cycle, and a violation of the configured
+// rule that store.rs must not depend on api.rs.
+func TestRustCycleAndLayering(t *testing.T) {
+	c, _ := checked(t, "defects-rust", "base", "bad", "--config", scenarios["defects-rust"].Config, "--fail-on", "none")
+	kinds := map[string][]string{}
+	for _, f := range c.Factors {
+		if f.Kind == "cycle" || f.Kind == "rule_violation" {
+			kinds[f.Kind] = append(kinds[f.Kind], f.Location.File)
+		}
+	}
+	wantSignals(t, "cycle units", kinds["cycle"], "src/api.rs", "src/store.rs")
+	wantSignals(t, "rule violations", kinds["rule_violation"], "src/store.rs")
+}
