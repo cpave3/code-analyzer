@@ -311,7 +311,7 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
   a file no target reaches has no module path and its `crate::` paths are not
   resolved. `Cargo.toml` is read by a small reader for the TOML Cargo uses
   (tables, array tables, dotted and quoted keys, basic and literal strings,
-  triple-quoted strings, booleans and numbers as text, arrays and inline
+  triple-quoted strings over several lines, booleans and numbers as text, arrays and inline
   tables over several lines). It does not decode escapes (`\n`, `\u00e9`
   keep the escaped character as written, which no Cargo key it reads
   needs), and it reads only `[package]` name, build and edition (the
