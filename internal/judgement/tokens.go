@@ -2,6 +2,8 @@ package judgement
 
 import (
 	sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 )
 
 // token is a leaf of code. A word is a name or a literal.
@@ -18,7 +20,7 @@ func tokens(g *grammar, n *sitter.Node, src []byte) []token {
 	visit = func(n *sitter.Node) {
 		kind := n.Kind()
 		switch {
-		case kind == "comment":
+		case sitterutil.IsComment(kind):
 		case n.ChildCount() == 0 || g.literals[kind]:
 			out = append(out, token{n.Utf8Text(src), g.literals[kind] || n.IsNamed(), int(n.StartPosition().Row)})
 		default:

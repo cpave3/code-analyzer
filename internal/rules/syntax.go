@@ -43,7 +43,7 @@ func Named(n *sitter.Node) []*sitter.Node {
 	}
 	for i := uint(0); i < n.NamedChildCount(); i++ {
 		c := n.NamedChild(i)
-		if c.Kind() != "comment" {
+		if !IsComment(c.Kind()) {
 			out = append(out, c)
 		}
 	}
@@ -51,7 +51,18 @@ func Named(n *sitter.Node) []*sitter.Node {
 }
 
 // HasComment reports whether a node directly contains a comment.
-func HasComment(n *sitter.Node) bool { return HasChild(n, "comment") }
+func HasComment(n *sitter.Node) bool {
+	for i := uint(0); i < n.ChildCount(); i++ {
+		if IsComment(n.Child(i).Kind()) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsComment reports whether a node kind is a comment (Rust and Kotlin name
+// theirs line_comment and block_comment).
+var IsComment = sitterutil.IsComment
 
 // MemberCall reads a call of a member, obj.name(...): n is of kind call and
 // its function of kind member, with the object and name in those fields.
@@ -149,7 +160,7 @@ func (c *Context) EachNode(prod bool, kinds []string, fn func(f *File, n *sitter
 // in its block.
 func Followed(n *sitter.Node) bool {
 	for s := n.NextNamedSibling(); s != nil; s = s.NextNamedSibling() {
-		if s.Kind() != "comment" {
+		if !IsComment(s.Kind()) {
 			return true
 		}
 	}
@@ -160,7 +171,7 @@ func Followed(n *sitter.Node) bool {
 func Code(block *sitter.Node) []*sitter.Node {
 	var out []*sitter.Node
 	for _, s := range Named(block) {
-		if s.Kind() != "comment" {
+		if !IsComment(s.Kind()) {
 			out = append(out, s)
 		}
 	}

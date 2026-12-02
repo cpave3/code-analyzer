@@ -24,6 +24,7 @@ import (
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
 	"github.com/cameron/code-evaluator/internal/lang/fingerprint"
+	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 	"github.com/cameron/code-evaluator/internal/model"
 )
 
@@ -90,7 +91,7 @@ func Extract(path, language string, src []byte, root *sitter.Node, syms []*model
 				return
 			}
 			k := n.Kind()
-			if k == "comment" {
+			if sitterutil.IsComment(k) {
 				return
 			}
 			inside := n.StartPosition().Row >= lo && n.EndPosition().Row <= hi

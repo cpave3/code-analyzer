@@ -200,7 +200,7 @@ func unwrap(n *sitter.Node) *sitter.Node {
 func named(n *sitter.Node) []*sitter.Node {
 	var out []*sitter.Node
 	for i := uint(0); n != nil && i < n.NamedChildCount(); i++ {
-		if c := n.NamedChild(i); c.Kind() != "comment" {
+		if c := n.NamedChild(i); !sitterutil.IsComment(c.Kind()) {
 			out = append(out, c)
 		}
 	}

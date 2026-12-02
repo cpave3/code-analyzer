@@ -80,7 +80,7 @@ type callSite struct {
 func argsOf(call *sitter.Node) []*sitter.Node {
 	var out []*sitter.Node
 	for _, a := range named(call.ChildByFieldName("arguments")) {
-		if a.Kind() != "comment" {
+		if !sitterutil.IsComment(a.Kind()) {
 			out = append(out, a)
 		}
 	}

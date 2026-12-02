@@ -101,7 +101,7 @@ func (c *cognitive) ifChain(n *sitter.Node, nesting int, elseIf bool) {
 func (c *cognitive) alternative(alt *sitter.Node, nesting int) {
 	if alt.Kind() == c.spec.ElseClause {
 		for i := uint(0); i < alt.NamedChildCount(); i++ {
-			if ch := alt.NamedChild(i); ch.Kind() != "comment" {
+			if ch := alt.NamedChild(i); !IsComment(ch.Kind()) {
 				alt = ch
 				break
 			}

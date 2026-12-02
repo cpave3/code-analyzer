@@ -49,7 +49,7 @@ func TodoOnly(f *File, body *sitter.Node, stmts []*sitter.Node) bool {
 	}
 	todo := false
 	Walk(body, func(c *sitter.Node) bool {
-		if c.Kind() == "comment" && todoMarker.MatchString(f.Text(c)) {
+		if IsComment(c.Kind()) && todoMarker.MatchString(f.Text(c)) {
 			todo = true
 		}
 		return !todo

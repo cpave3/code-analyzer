@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
+
+	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 )
 
 // SymbolOf names the declaration enclosing a node, for a language.
@@ -23,7 +25,7 @@ func quote(body string) string {
 func NarratingComments(c *Context, symbol SymbolOf) {
 	for _, f := range c.Files {
 		Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "comment" {
+			if !IsComment(n.Kind()) {
 				return true
 			}
 			body := CommentBody(f.Text(n))
@@ -63,7 +65,7 @@ func lone(f *File, n *sitter.Node) bool {
 		return false
 	}
 	prev := n.PrevNamedSibling()
-	return prev == nil || prev.Kind() != "comment" || prev.EndPosition().Row+1 != row || Inline(f, prev)
+	return prev == nil || !IsComment(prev.Kind()) || prev.EndPosition().Row+1 != row || Inline(f, prev)
 }
 
 // statementBelow is the one-line statement directly below a lone comment
@@ -74,7 +76,7 @@ func statementBelow(f *File, n *sitter.Node, blocks map[string]bool) *sitter.Nod
 	}
 	row := n.StartPosition().Row
 	next := n.NextNamedSibling()
-	if next == nil || next.Kind() == "comment" || declarationKind(next.Kind()) || next.StartPosition().Row != row+1 || next.EndPosition().Row != row+1 {
+	if next == nil || IsComment(next.Kind()) || declarationKind(next.Kind()) || next.StartPosition().Row != row+1 || next.EndPosition().Row != row+1 {
 		return nil
 	}
 	return next
@@ -84,7 +86,7 @@ func statementBelow(f *File, n *sitter.Node, blocks map[string]bool) *sitter.Nod
 // one-line statement in a block (one of blocks) whose content words all
 // occur in that statement: it says nothing the code does not.
 func RestatingComments(c *Context, blocks map[string]bool, symbol SymbolOf) {
-	c.EachNode(false, []string{"comment"}, func(f *File, n *sitter.Node) {
+	c.EachNode(false, sitterutil.CommentKinds, func(f *File, n *sitter.Node) {
 		next := statementBelow(f, n, blocks)
 		body := CommentBody(f.Text(n))
 		if next == nil || Tooling(body) || !Restates(body, f.Text(next)) {
