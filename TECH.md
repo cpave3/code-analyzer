@@ -25,16 +25,16 @@ glob matching, MinHash and Tarjan SCC are small in-process implementations.
 ```
 resolve revs ─▶ index base snapshot ─┐
                index target snapshot ┴▶ change set (files, line ranges, symbol mapping)
-                                     ─▶ analyzers (engine computes coverage per analyzer)
-                                     ─▶ report (JSON schema codeeval.report/v1 + Markdown)
+                                     ─▶ scoring/v2 (debt per snapshot, ledger, factors), judgement, defect rules, clones
+                                     ─▶ reports (versioned JSON + Markdown)
 ```
 
 - **Snapshot** (`internal/index`): every tracked file (in worktree mode also untracked, non-ignored files) is classified by role
   and language. Supported files are parsed through the cache, in parallel,
   and symbols get identity keys (`lang:unit|package|Container.Name`). Graphs
   are built per adapter. A snapshot is immutable, and the evaluator keeps a
-  three-entry LRU so a history run reuses each commit's snapshot for the next
-  step.
+  three-entry LRU so a run over first-parent steps reuses each commit's
+  snapshot for the next step.
 - **Change set** (`internal/change`): name-status with rename detection, and
   in-process line diffs for line counts and changed ranges. Symbols are
   matched by key across all changed files. Unmatched symbols with an
@@ -42,12 +42,11 @@ resolve revs ─▶ index base snapshot ─┐
   `renamed`. The other statuses are `modified`, `moved` (same identity and
   body, different file), `formatting_only` (touched but token-identical),
   `added` and `deleted`.
-- **Analyzers** (`internal/analyzers/*`) are independent and stateless. They
-  depend only on `analyzer`, `model`, `lang` and the snapshots.
-- **Engine** (`internal/engine`): coverage from the descriptor, the
-  unsupported/partial rules, panic recovery, deterministic finding order and
-  report assembly. `history` evaluates the net change, then parent^1→commit
-  for each first-parent commit.
+- **Engine** (`internal/engine`): opens the repository read-only, resolves
+  revisions, builds snapshots and change sets with the cache, and walks
+  first-parent steps for the commands. Scoring v1's analyzers and its
+  coverage, scoring and report assembly were removed; what they measured
+  that v2 did not was carried into `check` (CHANGELOG inventory).
 
 ### Defect rules (`internal/rules`)
 
@@ -57,8 +56,7 @@ snapshot ─▶ per language: source/test/generated files without syntax errors,
          ─▶ findings (generated files dropped, --path filter) ─▶ [change mode] multiset compare by rule|file|key
 ```
 
-Rules are not analyzers. Analyzers score a change on v1 dimensions. Rules
-report defects that are either provable (gate) or need a human decision
+Rules are not debt. Rules report defects that are either provable (gate) or need a human decision
 (advisory), and they are never folded into a score. The registry keeps the
 definition (catalog) separate from implementations (one per language), so
 coverage gaps are explicit and listed. Trees are parsed once per run and
@@ -144,30 +142,23 @@ the grammar what a node is, so a language is supported once it has a grammar.
 
 ## Key decisions
 
-- **Scores are per analyzer, with no rollup**, even within a dimension
-  (maintainability has two analyzers). This follows the PRD's "no single
-  opaque score".
-- **Directional scores come from transparent, absolute thresholds**
-  (`scoring/v1`). Each result carries the rule string that fired. The
-  absolute thresholds saturate on large windows; a size-normalised variant
-  is deferred until there is data to calibrate it.
-- **New functionality is not degradation by itself.** In complexity, -2 is
-  reserved for complexity added to pre-existing callables. New hotspot
-  callables cap at -1. In dependencies, new edges are info, and only cycles
-  and configured rule violations score. Scope never scores positive and only
-  penalises unrelated formatting or rename churn.
-- **Duplication is attributed by delta**, by comparing the size of each
-  repository-wide clone group before and after. Pre-existing duplication,
-  renames and moves leave group sizes unchanged and are not counted.
-  Consolidation shrinks groups and is credited.
+- **No single score.** Debt is reported by component, module and language;
+  defects, near duplication and questions are separate sections. This
+  follows the PRD's "no single opaque score". (scoring/v1, removed, gave a
+  −2…+2 score per analyzer from absolute thresholds.)
+- **New functionality is not degradation by itself.** A new callable a
+  little above the hotspot threshold is guidance; new dependency edges are
+  information, and only cycles and configured rule violations are debt.
+- **Duplication is attributed by delta**, by comparing each repository-wide
+  clone group before and after. Pre-existing duplication, renames and moves
+  leave groups unchanged. Consolidation shrinks groups and is credited.
 - **Structural similarity is a candidate signal.** Exact-structure matches
   are measured facts, but their meaning is labelled with a caveat.
-  Near-structural MinHash matches are heuristics and never scored.
-- **Unsupported is not neutral.** The engine sets status `unsupported` and a
-  null score when no changed code in an analyzer's scope could be analysed,
-  and `partial` (with per-language counts) when some could not.
-- **Deterministic output.** No timestamps unless `--timing` is passed, sorted
-  findings, sorted maps, and deterministic Git identities in fixtures. A test
+  Near-miss pairs (`clones/v1`) are verified and never scored.
+- **Unsupported is not neutral.** Changed files in languages without an
+  adapter are counted as not measured, changed files with syntax errors are
+  named as not reliably measured, and snapshot reports carry coverage.
+- **Deterministic output.** No timestamps, sorted findings, sorted maps, and deterministic Git identities in fixtures. A test
   asserts byte-identical JSON across cold-cache, warm-cache and no-cache runs.
 - **Safety.** See the README's read-only guarantees.
 - **Configuration can come from the evaluated repository, from the base.**
@@ -255,13 +246,13 @@ the grammar what a node is, so a language is supported once it has a grammar.
 ## scoring/v2 (experimental)
 
 `internal/scorev2` scores snapshots directly from the index (the same
-symbols, metrics, fingerprints and graphs the v1 analyzers use) through
+symbols, metrics, fingerprints and graphs the rest of the tool uses) through
 read-only engine accessors (`internal/engine/access.go`). Design choices:
 
 - **State, not events.** Every quantity is a function of one snapshot, so a
   delta is after − before and per-step deltas telescope exactly (consistency
-  under a fixed model and config, not calibration). v1's
-  change-attributed scores do not have this property.
+  under a fixed model and config, not calibration). scoring/v1's
+  change-attributed scores did not have this property.
 - **Additive debt.** Debt is attributed to the module that owns the callable,
   clone member (pro rata (n−1)/n) or importing unit, so modules sum to the
   codebase.
@@ -310,5 +301,6 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
 - Lines moved within a file are not detected, only symbol moves.
 - Very large diffs (more than 2000 line edits in a file) fall back to treating
   the whole file as changed (`approximateDiff: true` on that file).
-- Per-step history reports are not additive. Repository-wide measurements
+- Per-step debt ledgers are additive (they telescope); the factors and
+  defects of separate steps are not, since repository-wide measurements
   interact across steps.

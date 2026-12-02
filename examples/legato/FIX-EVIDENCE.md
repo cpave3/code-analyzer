@@ -1,5 +1,11 @@
 # Fix delta: Legato PR #434 (duplication cleanup)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This measures the cleanup that followed the findings in [EVIDENCE.md](EVIDENCE.md).
 The evaluator was frozen and nothing was tuned for this patch.
 

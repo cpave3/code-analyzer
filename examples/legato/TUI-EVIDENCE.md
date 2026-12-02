@@ -1,5 +1,11 @@
 # Batch delta: Legato PR #442 (TUI uses engine values, not behaviour; worklist G)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This is an independent batch from pinned main `471bfd24`, measured with the
 frozen evaluator. It does **not** stack with #440 or any other batch.
 #440's `engine/macros` move is absent here, so the TUI → `engine/macros`

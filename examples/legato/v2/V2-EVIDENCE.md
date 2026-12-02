@@ -1,5 +1,11 @@
 # scoring/v2 (experimental) on Legato
 
+> **Historical record.** The scoring/v1 reports this note compares with were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This note shows the experimental v2 model on the same Legato revisions as
 the frozen v1 evaluation. It is a **separate, new measurement**. The v1
 reports, the frozen `5e0c679` build and the original results are unchanged

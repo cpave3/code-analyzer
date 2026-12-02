@@ -14,12 +14,10 @@ evaluated code and makes no claim about correctness or design quality.
 
 | Command | What it answers | Scoring |
 |---|---|---|
-| `codeeval evaluate --base A --target B` | Did this change improve or degrade each dimension? Gives a −2…+2 score per analyzer with evidence; there is no overall score | `scoring/v1` (frozen) |
-| `codeeval history --base A --target B` | The same, for the net change and for each first-parent merge | `scoring/v1` |
 | `codeeval score --rev R` | Absolute debt (and debt per kLOC) for a codebase, each module and each language | `scoring/v2-experimental` |
 | `codeeval score --base A --target B [--steps]` | Debt ledger for a change, where per-commit steps sum exactly to the net | v2 |
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
-| `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened. Exit 3 on failure | v2 |
+| `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened, questions about its shape (`judgement/*`), and as information its exported API and dependency changes, test churn and what it could not measure. Exit 3 on failure | v2 |
 | `codeeval graph --rev R --output g.html` | Interactive offline debt graph (POC) | v2 |
 | `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
@@ -30,7 +28,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval vote <check> up\|down --reason "..."` | Record whether a check was useful, for the owner to read ([Votes](#votes-was-a-check-useful)). Writes `codeeval/votes.jsonl` in the common git directory; changes no check | – |
 | `codeeval votes [--since DATE] [--format md\|json]` | Per check: items raised, fixed, kept and suppressed, up and down votes, voting sessions, recent reasons; level changes to consider (never applied) | `codeeval.votes/v1` |
 | `codeeval attribution --base A --target B --group-by model,harness,workflow [--defects]` | Per-step v2 debt deltas (and defects) grouped by commit provenance: which model, harness and workflow made each change | v2 (+ `rules/v1`) |
-| `codeeval languages` / `analyzers` / `version` | Adapters and their limits, analyzers, version | – |
+| `codeeval languages` / `version` | Adapters and their limits, version | – |
 
 Languages: **Go** and **TypeScript** (Tree-sitter adapters). Other languages
 are counted as unsupported coverage, never scored as neutral. Claude Code
@@ -38,11 +36,14 @@ templates (a skill and a Stop hook) are in
 [integrations/claude-code/](integrations/claude-code/README.md). Worked
 examples on a real repository are in [examples/legato/](examples/legato/).
 
-**scoring/v1 vs v2:** v1 is the original change-attributed −2…+2 model. Its
-code and outputs are unchanged, and the Legato v1 reports were made with a
-frozen build of it. v2 is an experimental, uncalibrated debt model added
-later. v2's debt should not be optimised on its own. The earlier 0–100 v2
-score is gone: it could be raised by adding simple code.
+**scoring/v1 is gone.** v1 was the original change-attributed −2…+2 model
+(`evaluate`, `history`, six analyzers). It was folded into v2 and removed
+after 0.9.3: what it measured that v2 did not is now in `check` (see the inventory
+in [CHANGELOG.md](CHANGELOG.md)); the removed commands exit 2 naming their
+replacement. The v1 reports in `examples/legato` and `examples/fixtures` are
+historical records that can no longer be regenerated. v2 is an experimental,
+uncalibrated debt model; its debt should not be optimised on its own. The
+earlier 0–100 v2 score is gone: it could be raised by adding simple code.
 
 ## Build and run
 
@@ -113,7 +114,7 @@ sha256sum "$W/bin/codeeval"; go version -m "$W/bin/codeeval" | grep vcs
 
 The Legato cleanup pilot pins the build of `6639e38`:
 sha256 `e2ed35adaa66e85664fabf9a1dd71cb9a60b93a69df5c3d5e62ec284fba90229`
-(same host toolchain; reproduced independently). The Legato v1 reports use
+(same host toolchain; reproduced independently). The Legato v1 reports used
 the frozen `scoring/v1` build of `5e0c679` (see
 [examples/legato/EVIDENCE.md](examples/legato/EVIDENCE.md)). Don't rebuild a
 pinned binary from a different commit under the same name.
@@ -121,25 +122,26 @@ pinned binary from a different commit under the same name.
 ```bash
 go build -o bin/codeeval ./cmd/codeeval
 
-# Compare two revisions (JSON + Markdown summary)
-bin/codeeval evaluate --repo ../some-repo --base main --target HEAD \
-  --output /tmp/eval.json --summary /tmp/eval.md
+# Check a change (JSON + Markdown summary); debt and defects together with analyze
+bin/codeeval check --repo ../some-repo --base main --target HEAD \
+  --output /tmp/check.json --summary /tmp/check.md
+bin/codeeval analyze --repo ../some-repo --base main --target HEAD
 
 # Working-tree changes against a base: tracked files plus untracked files that
-# are not ignored (since 0.5.0; --untracked=false reads tracked files only)
-bin/codeeval evaluate --repo ../some-repo --base HEAD --working-tree
+# are not ignored (--untracked=false reads tracked files only)
+bin/codeeval check --repo ../some-repo --base HEAD --working-tree
 
-# Net change plus one report per first-parent commit or merge in a window
-bin/codeeval history --repo ../some-repo --base <sha> --target <sha> \
-  --config my-rules.json --output /tmp/history.json --summary /tmp/history.md --timing
+# Net change plus a ledger per first-parent commit or merge in a window
+bin/codeeval score --repo ../some-repo --base <sha> --target <sha> --steps \
+  --config my-rules.json --output /tmp/steps.json --summary /tmp/steps.md
 
 bin/codeeval languages   # adapters, capabilities, limits, unsupported languages
-bin/codeeval analyzers   # analyzers, dimensions, required capabilities
+bin/codeeval rules       # every named check and its level
 ```
 
 Flags: `--config FILE` (JSON, `configVersion: 1`), `--format md|json|none`
 (stdout), `--cache-dir DIR` (SQLite index, default `$XDG_CACHE_HOME/codeeval`),
-`--no-cache`, `--timing`. Output is deterministic unless you pass `--timing`.
+`--no-cache`. Output is deterministic.
 
 ### Read-only guarantees
 
@@ -184,34 +186,27 @@ tally a person reads ([Votes](#votes-was-a-check-useful)).
 
 ## What it measures
 
-| Dimension | Analyzer | Measures | Scored on |
-|---|---|---|---|
-| duplication | `duplication` | Exact clones (same token text) and structural clones (identifiers and literals abstracted) of callables with ≥40 tokens, compared across the whole repository before and after. Near-structural reuse candidates come from MinHash. | Net change in structural redundancy. Pre-existing duplication is not counted, and neither are renames or moves. Near-structural candidates are never scored. |
-| complexity | `complexity` | Per-callable cognitive complexity for modified, added and deleted callables; cyclomatic complexity, decision points, max nesting, lines and statements as measurements. Hotspot is cognitive > 15. | Net cognitive delta of modified (pre-existing) callables, plus hotspot transitions in existing code. New hotspot callables cap at -1. Moving complexity into new helpers is labelled as redistribution, not removal. |
-| architecture_coupling | `dependencies` | Internal package edges added or removed, fan-in and fan-out of touched units, cycles (Tarjan SCC), and violations of configured forbidden-dependency rules, both new and pre-existing. | Cycles and new rule violations. New edges alone are reported but not judged. |
-| maintainability_scope | `scope` | Files, lines and symbols by class and status. Exported API changes. Callers affected (matched by name). Locality of the changed units in the dependency graph. | Only formatting- or rename-only churn in units unrelated to the main change is scored. A focused change scores 0. This analyzer never scores positive. |
-| maintainability_scope | `obsolete` | Non-exported functions that were referenced before the change, have no production references after it, and were left in place. Also credits deleting functions that were already unreferenced. | Heuristic and name-based. Methods are low confidence and not scored. |
-| correctness_confidence | `correctness` | Always `not_assessed`. Test churn is shown as context only. | Never scored. |
+| What | Where | Measures |
+|---|---|---|
+| Debt | `score`, `explain`, `check` (scoring/v2) | Cognitive complexity above the hotspot threshold, parameters, length, structural duplication, configured dependency rules and cycles, per callable, module, language and codebase; a change's ledger and the factors it introduced, worsened or reduced (below) |
+| Defects | `defects` (rules/v1) | Dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys, guardrails; in change mode those a change introduced or resolved |
+| Near duplication | `analyze` (clones/v1, unscored) | Near-miss and fragment clone pairs a change introduced, verified exactly |
+| Questions | `check`, `analyze` (judgement/v1) | Shapes a reviewer asks about: thin wrappers, moved or split code, divergent clones, unused parameters and options, unrelated churn, code left unused, and more |
+| Context | `check`, `analyze` | Exported API added, removed (with the files that used it, by name), renamed or re-signed; internal dependencies added or removed; test churn; changed files with syntax errors; unsupported languages, never neutral |
 
-Scores use the PRD scale -2…+2. `null` means not scored (unsupported, error
-or not assessed). Unsupported is **not** neutral: if none of the changed code
-in an analyzer's scope can be analysed, its score is `null` and its status is
-`unsupported`. If only part of it can be analysed, the status is `partial` and
-the coverage is reported. Every score carries the rule that produced it, the
-raw before/after measurements and evidence. Each piece of evidence gives the
-side (base or target), the pinned commit SHA, the file, the symbol and the
-line range. Removed code is cited at the base revision. Findings are labelled
-`measured` or `heuristic`, and heuristics also carry a confidence label and a
-caveat. File classes (source, test, testdata, generated, vendor, build, docs,
-excluded, other) are reported. The duplication, complexity and obsolete
-analyzers measure production source only.
+Unsupported is **not** neutral: a changed file in a language without an
+adapter is counted as not measured, and a changed file with syntax errors is
+named as not reliably measured. Removed code is cited at the base revision,
+everything else at the target; each report pins both revisions. Findings
+that are heuristics say so and carry a caveat. File classes (source, test,
+testdata, generated, vendor, build, docs, excluded, other) decide what is
+measured: debt is production source only.
 
 ## Experimental scoring/v2: debt and telescoping deltas
 
-`codeeval score` runs a second, separately versioned scoring model
-(`scoring/v2-experimental`). It does not change `evaluate`/`history` or any
-`scoring/v1` output; v1 JSON from this binary is byte-identical to earlier
-runs.
+`codeeval score` runs the separately versioned scoring model
+`scoring/v2-experimental` (scoring/v1, its change-attributed predecessor, was
+removed after 0.9.3).
 
 ```bash
 codeeval score --repo PATH --rev REV [--config FILE] [--output F.json] [--summary F.md]          # absolute snapshot
@@ -731,8 +726,8 @@ JSON report).
   `"defects": {"disable": ["dead-code/unused-export"]}` still works. An architecture rule with
   `"only": ["web/src/shared/**"]` (and `"to": ""`) is an allow-list:
   `from` units may depend only on matching units or on units matching
-  `from` itself. Allow-lists are enforced by `defects` only; v1 and v2 still
-  read only `to`.
+  `from` itself. Allow-lists are enforced by `defects` only; v2 debt still
+  reads only `to`.
 
 ## Configuring rules
 
@@ -801,8 +796,7 @@ always worked (they are documented under
   steps still telescope. Measurements that are not debt stay (a hotspot is
   still counted). Gates computed from the component pass; the gate on
   cognitive growth in existing callables is not debt and still applies.
-  Reports list the components that are off (`debtOff`). scoring/v1
-  (`evaluate`, `history`) is frozen and ignores debt levels.
+  Reports list the components that are off (`debtOff`).
 - **`defects.disable` and `judgement.disable`** keep working: each entry
   is the level `off` for that name (`judgement.disable` takes bare
   detector names). Within one file a name may not get two levels
@@ -818,7 +812,7 @@ never from the working tree, at the revision under evaluation:
 | Command | `.codeeval.json` from |
 |---|---|
 | `--rev R` (score, explain, graph, defects, analyze) | `R` |
-| `--base A --target B` or `--base A --working-tree` (check, analyze, defects, score, evaluate, history, attribution) | the base `A`, never the target or the working tree |
+| `--base A --target B` or `--base A --working-tree` (check, analyze, defects, score, attribution) | the base `A`, never the target or the working tree |
 | `serve` | `--target` (default `HEAD`): the dashboard measures its whole history with one configuration |
 | `rules` | `--rev` (default `HEAD`) |
 | any of the above with `--config-rev REV` | `REV` (the hooks pass the merge-base with the default branch) |
@@ -1237,10 +1231,11 @@ repositories with TypeScript are not comparable to 0.1.0 Go-only reports;
 
 ## Extending
 
-The CLI has no `switch` over languages or metrics. It uses two registries,
-each wired in one file. The registration contract is tested in
-`internal/engine/contract_test.go`: a toy language and a toy analyzer are
-added through the public registries without touching existing code.
+The CLI has no `switch` over languages. Adapters and defect rules are each
+registered in one place. The language registration contract is tested in
+`internal/engine/contract_test.go`: a toy language is added through the
+public registry and is indexed, measured for the capabilities it declares
+and counted in coverage without touching existing code.
 
 ### Add a language
 
@@ -1268,8 +1263,8 @@ grammars, tsconfig/workspace resolution, callback-inclusive complexity).
 3. Add a fixture scenario under `testdata/fixtures/` and assertions in
    `e2e/`.
 
-Analyzers need no change. If your adapter lacks a capability, the analyzers
-that need it report your files as unsupported coverage.
+Scoring needs no change. What needs a capability your adapter lacks does not
+measure your files, and coverage says so.
 
 ### Add a defect rule
 
@@ -1296,19 +1291,16 @@ one language and gain others later.
 A new language adapter gets rules by implementing `lang.SyntaxParser` and
 adding a `internal/rules/<lang>` package to `internal/rules/all`.
 
-### Add an analyzer
+### Add a judgement detector
 
-1. Implement `analyzer.Analyzer` (`internal/analyzer/analyzer.go`). The
-   descriptor declares the ID, dimension, version, required capabilities and
-   the file classes it measures.
-2. Read `ctx.Base`, `ctx.Target` (indexed snapshots) and `ctx.Change` (files
-   and mapped symbols). Return measurements, findings with evidence, and a
-   score with its rule.
-3. Register it in `internal/analyzers/analyzers.go`.
-
-The engine computes coverage from the descriptor, sets
-`partial`/`unsupported` status, recovers panics as `error` results, sorts
-findings deterministically and adds the result to the report schema.
+A question about a change's shape (not a defect, not debt) is a detector in
+`internal/judgement`: a function from the change to the callables it asks
+about, a constant name in `internal/config/judgement.go`, a question in
+`questions`, and an entry in `detectors` and `order`. It is then a named
+check (`judgement/<name>`) that `codeeval rules` lists, `.codeeval.json`
+can level, `accepted` patterns can silence and the tally counts. Give it a
+positive case and a near miss in `testdata/fixtures/judgement-*` or in an
+e2e test.
 
 ### Configuration
 
@@ -1316,13 +1308,12 @@ findings deterministically and adds the result to the report schema.
 {
   "configVersion": 1,
   "exclude": ["gen/**"],
-  "duplication": {"minTokens": 40, "nearThreshold": 0.85, "includeTests": false, "degradeAt": 1, "significantDegradeAt": 3},
-  "complexity": {"hotspotCognitive": 15, "maxParameters": 4, "maxLines": 80, "degradeAt": 3, "significantDegradeAt": 15},
+  "duplication": {"minTokens": 40, "nearThreshold": 0.85, "includeTests": false},
+  "complexity": {"hotspotCognitive": 15, "maxParameters": 4, "maxLines": 80},
   "architecture": {"rules": [
     {"name": "store must not depend on presentation", "from": "internal/store/**", "to": "internal/cli/**"},
     {"name": "lib allow-list", "from": "web/src/lib/**", "to": "", "only": ["web/src/shared/**"]}
   ]},
-  "scope": {"formattingOnlyChurnAt": 3},
   "defects": {"disable": []},
   "configKeys": {"declarations": [".env.example"]},
   "tally": {"enabled": false}
@@ -1335,8 +1326,13 @@ evaluation; a `--config` file is laid over it. See
 [Configuring rules](#configuring-rules) for the levels, where the file is
 read from and how the two are merged.
 
-Each report records `configVersion`, a hash of the effective config and the
-`scoringVersion` (`scoring/v1`). The `defects`, `configKeys`, `rules` and
+scoring/v1's keys (`degradeAt` and `significantDegradeAt` in `duplication`
+and `complexity`, `scope.formattingOnlyChurnAt`) are still accepted and
+ignored, so existing files keep loading; they stay in the defaults so that
+configuration hashes do not change.
+
+Each report records a hash of the effective config and the
+`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `rules` and
 [`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged. Reports also name the configuration files
@@ -1348,45 +1344,49 @@ used (`config`), which is left out when there are none.
 
 `testdata/fixtures/` holds paired scenarios. Both variants of a pair
 implement the same behaviour and pass the same tests (the e2e suite runs
-`go test` in each variant), but they differ in quality.
-`examples/fixtures/README.md` has the score table, with a JSON and Markdown
-report for every pair.
+`go test` in each variant), but they differ in quality. What `check` says
+about each (asserted in `e2e/change_test.go` and `e2e/carried_test.go`):
 
 | Pair | Better variant | Worse variant |
 |---|---|---|
-| reuse | reuses `text.Slugify` → duplication 0 | private structural copy → duplication **-1**, evidence cites both |
-| consolidate | deletes both copies → duplication **+1** | leaves both copies → duplication **-1**, obsolete **-1** |
-| complexity | extracts helpers → complexity **+1**, labelled redistribution (changed-scope total rises) | nested conditionals → complexity **-1** (Discount cognitive 3→17, new hotspot) |
-| layering (with config) | local formatting → architecture 0 | imports the presentation package → **-1**, cites the import line |
-| cycle / cycle-removal | decouple **+1**, remove cycle **+2** | introduce cycle **-2** (does not compile in Go, so it only exercises the detector) |
-| scope | focused fix → 0 | the same fix plus formatting churn in unrelated packages → **-1** |
+| reuse | reuses `text.Slugify`: nothing introduced | private structural copy: a duplication factor introduced, citing both copies at their declarations |
+| consolidate | deletes both copies: the clone group is improved (base-side evidence) | leaves both copies: the group worsens to 3 members, and `dead-code/unused-private-function` reports both orphans |
+| complexity | extracts helpers: `Discount` cognitive 3→0 with 3 new callables, nothing introduced | nested conditionals: `Discount` 3→17, a complexity factor introduced |
+| layering (with config) | local formatting: nothing introduced | imports the presentation package: a rule violation introduced at the import line |
+| cycle / cycle-removal | decouple: a dependency removed; remove cycle: two cycle factors improved | introduce a cycle: two cycle factors (does not compile in Go, so it only exercises the detector) |
+| scope | focused fix: nothing to ask | the same fix plus formatting churn in unrelated packages: `judgement/unrelated-churn` asks about each |
 
-Edge cases: unchanged baseline (everything 0), rename-only (symbols marked
-"moved", all 0), symbol rename (renamed, not penalised), added and deleted
-symbols (with base locations), parse error (`parse_error` diagnostic,
-`partial`), unsupported-only (a Kotlin file: `unsupported`, score null), mixed
-Go and Kotlin (`partial`), and an odd filename (`util/odd name ü.go`).
-TypeScript pairs (`testdata/fixtures/ts`): reuse versus a renamed copy
-(duplication 0 vs -1), extraction versus in-place nesting (complexity 0 vs
--1), and an introduced directory cycle (dependencies -2).
+Edge cases: unchanged baseline (nothing reported), rename-only (no added or
+deleted code), symbol rename (not penalised), added and deleted symbols (the
+removal cited at its base line), parse error (the file named as not reliably
+measured), unsupported-only (a Kotlin file: not measured), mixed Go and
+Kotlin, and an odd filename (`util/odd name ü.go`). TypeScript pairs
+(`testdata/fixtures/ts`): reuse versus a renamed copy, extraction versus
+in-place nesting, and an introduced directory cycle.
 
 Judgement fixtures (`judgement-go`, `judgement-ts`) have a positive case and a
 near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
 that prompted it; `judgement-clone` has divergent clone edits and
-`judgement-island` change islands, in both languages. They are read with `check`, not `evaluate`.
+`judgement-island` change islands, in both languages.
 
 ```bash
 go test ./...                    # unit, contract and e2e (real CLI subprocess) tests
-scripts/fixture-reports.sh       # regenerate examples/fixtures
 ```
+
+`examples/fixtures/` holds the scoring/v1 reports of these pairs, made by
+the removed `evaluate` command: a historical record that can no longer be
+regenerated.
 
 ### Real repository: Legato
 
-`examples/legato/` holds the headline evaluation of a pinned Legato window,
+`examples/legato/` holds the scoring/v1 headline evaluation of a pinned Legato window,
 `9a61e9f8..471bfd24` (start of 2026-11-26 to local HEAD on 2026-11-27, 23
 first-parent merges). It has the net report, a report per merge, rerun
 commands, coverage, timings and a list of findings separating useful ones
 from misleading ones: [examples/legato/EVIDENCE.md](examples/legato/EVIDENCE.md).
+Those v1 reports were made with removed commands and cannot be regenerated;
+`scripts/legato-eval.sh` now writes the v2 step ledgers and analysis of the
+same window to a directory of its own.
 
 The same folder holds, each linked from `EVIDENCE.md`:
 
@@ -1401,15 +1401,11 @@ The same folder holds, each linked from `EVIDENCE.md`:
 Done here:
 - **Inputs and index:** Git change input (refs and working tree), Tree-sitter
   Go and TypeScript adapters, and a SQLite parse/symbol index keyed by blob.
-- **v1 analyzers:** exact and structural duplication with change
-  attribution, complexity deltas, dependency graph deltas and cycles,
-  configurable forbidden rules, scope and locality, and obsolete-code
-  heuristics.
-- **v1 output:** versioned JSON and Markdown, first-parent history, and
-  explicit coverage and diagnostics.
+- **scoring/v1** (removed; its signals carried into v2): change-attributed
+  −2…+2 scores per analyzer.
 - **v2 (experimental):** snapshot debt per module and language, telescoping
-  deltas, advisory gates, scoped factor reports with remediation, a PR check,
-  and the graph view.
+  deltas, advisory gates, scoped factor reports with remediation, a PR check
+  with API, dependency and coverage context, and the graph view.
 - **Integration:** Claude Code skill and hook templates.
 
 Deferred:

@@ -4,10 +4,28 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
-- **scoring/v1 is being folded into v2 and removed.** Before anything is
-  deleted, this is what v1 (`evaluate`, `history`, the six analyzers and
-  their report) provides, and where each item is in v2, is carried over,
-  or is dropped and why.
+- **scoring/v1 is folded into v2 and removed.** `evaluate`, `history` and
+  `analyzers` are gone (they exit 2 naming `check` or `analyze`, `score
+  --steps` or `attribution`, and `rules`), with the six analyzers, the v1
+  report and Markdown, `cmd/codeeval-fixtures` and
+  `scripts/fixture-reports.sh`. `scripts/legato-eval.sh` now writes v2 step
+  ledgers and the analysis to a directory of its own. Carried over first:
+  `check` (and `analyze`) state test churn and changed files with syntax
+  errors, and list exported API changes (with the files using a removed or
+  re-signed name) and internal dependency changes, all information, never a
+  failure (JSON `size.changedTestFiles`, `size.changedTestLines`,
+  `size.syntaxErrorFiles`, `apiChanges`, `dependencyChanges`, all omitted
+  when empty, so other check output is unchanged); two new judgement
+  detectors, `judgement/unrelated-churn` and `judgement/left-unused`,
+  advisory by default. The v1 configuration keys are accepted and ignored
+  (the default hash is unchanged, `a656fa0ae8e4c954`) and no longer
+  reported as relaxed thresholds. The v1 reports in `examples/legato` and
+  `examples/fixtures` are kept, with a note, as historical records. Every
+  behaviour the v1 end-to-end tests reached has a v2 test
+  (`e2e/change_test.go`, `e2e/carried_test.go`); the language half of the
+  registration contract test is ported. Before anything was deleted, this
+  is what v1 provided, and where each item is in v2, was carried over, or
+  was dropped and why:
 
   | v1 item | v2 |
   |---|---|
@@ -39,7 +57,7 @@ All versions are local proof-of-concept builds; there is no remote or release.
   | Change summary: every changed symbol with status and both locations | Dropped: a diff listing with no judgement |
   | Language coverage (adapter versions, capabilities, limits, files by class) | In v2: `codeeval languages`, coverage in snapshot reports |
   | Diagnostics: change-level (parse errors, unsupported files) and snapshot counts by code | Parse errors and unsupported files: see above; snapshot counts by code dropped (aggregates with no action) |
-  | Limitations | In v2: each report's notes |
+  | Limitations | In v2: each report's notes; v1's statement of what working-tree mode reads is dropped from reports (the `--untracked` help and the README say it) |
   | `--timing` | Dropped: no v2 command had it; the dashboard shows cache statistics |
   | `history`: net report plus one per first-parent step | In v2: `score --steps` (telescoping per-step ledger), `attribution`, the dashboard |
   | `codeeval analyzers` | Dropped with the analyzers; `codeeval rules` lists every named check |

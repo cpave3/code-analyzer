@@ -1,5 +1,11 @@
 # Legato with TypeScript support (codeeval 0.2.0)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This is the first measurement of Legato's TypeScript, using the new
 TypeScript adapter. It is a **new measurement with a new tool version**
 (0.2.0-poc). The Go-only v1 reports made with the frozen `5e0c679` build

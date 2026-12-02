@@ -1,5 +1,11 @@
 # Batch deltas: #439 updated head (6af114f8) and #443 review loop (f3ddb233)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 These are two independent frozen evaluations, both from pinned main
 `471bfd24`. **Do not add the deltas together.** #439 and #443 are separate
 branches, and the repository-wide measurements interact. The earlier #439

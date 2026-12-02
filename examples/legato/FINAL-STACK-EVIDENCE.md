@@ -1,5 +1,11 @@
 # Final combined stack: Legato cleanup #436 → #444 (`471bfd24 → bb13a424`)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This is the **observed combined result** of the 11-layer cleanup stack,
 measured with the frozen evaluator against the retained baseline
 `471bfd24`. It is **not** a sum of the earlier independent batch deltas.

@@ -1,5 +1,11 @@
 # Batch delta: Legato PR #437 (service, cmd and test-fake duplicates, worklist C1, C3, C5, D8)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This is the second batch of the all-findings follow-up, measured with the
 frozen evaluator. It is stacked on #436, a docs-only ledger. It is
 **independent of #434 and #435**: neither is an ancestor, and both have

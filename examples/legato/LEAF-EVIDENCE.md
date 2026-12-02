@@ -1,5 +1,11 @@
 # Batch delta: Legato PR #435 (stdlib-only leaf helpers, worklist B1–B3)
 
+> **Historical record.** The scoring/v1 reports here were made with
+> `codeeval evaluate` and `codeeval history`, which were removed after 0.9.3
+> when scoring/v1 was folded into v2. They are kept as they were and cannot
+> be regenerated with the current tool; the CHANGELOG lists where each v1
+> signal is now.
+
 This is the first batch from the all-findings follow-up in
 [FINDINGS-WORKLIST.md](FINDINGS-WORKLIST.md), measured with the frozen
 evaluator. It is **independent of #434**: both branch from `471bfd24`, so
