@@ -30,6 +30,10 @@ type CognitiveSpec struct {
 	// Parens is the parenthesized expression, transparent to a sequence of
 	// boolean operators.
 	Parens string
+	// Conditional, when set, picks out further nodes that score like a
+	// Nesting kind only in some forms (Rust's let-else: a let declaration
+	// with an else block). nil for languages without such a form.
+	Conditional func(n *sitter.Node) bool
 }
 
 // Cognitive is the cognitive complexity of a callable's body. name is the
@@ -56,7 +60,7 @@ func (c *cognitive) walk(n *sitter.Node, nesting int) {
 	case k == s.If:
 		c.ifChain(n, nesting, false)
 		return
-	case s.Nesting[k]:
+	case s.Nesting[k], s.Conditional != nil && s.Conditional(n):
 		c.total += 1 + nesting
 		c.children(n, nesting+1)
 		return
