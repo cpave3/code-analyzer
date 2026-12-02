@@ -8,6 +8,7 @@
 | Parsing | `github.com/tree-sitter/go-tree-sitter` v0.25.0 (official bindings) + `github.com/tree-sitter/tree-sitter-go` v0.25.0, `tree-sitter-typescript` v0.23.2, `tree-sitter-c-sharp` v0.23.5 (v0.23.5 rather than v0.23.1: on a 5,221-file C# repository it parses all but 40 files, 34 of them generated with #if branches, against 122 for v0.23.1) | Required by the PRD. These are the official, maintained bindings, and grammars for TypeScript and C# exist for the same runtime. Trade-off: cgo, so a C compiler is needed to build. There was no toolchain blocker, so the prescribed parser was kept. `go/ast` would have been simpler for Go alone but would not generalise to TS/C#. |
 | TypeScript grammar | `github.com/tree-sitter/tree-sitter-typescript` v0.23.2 | Official grammar (TypeScript and TSX) for the same Tree-sitter runtime; added in 0.2.0, fetched once through the Go module proxy with checksum verification. Known grammar gaps seen on Legato: a semicolon-free interface member whose name starts with `in` (e.g. `in_review: number`) and `typeof import("…")` inside type arguments produce parse errors; affected symbols are excluded from duplication and the files are reported. |
 | Kotlin grammar | `github.com/tree-sitter-grammars/tree-sitter-kotlin` v1.1.0 | The maintained Kotlin grammar for this runtime. It has few fields (a call's callee and arguments, a function's body, an if's branches and a navigation's parts are read by position), so the shared cognitive walk and the judgement detectors take optional hooks for them, and `true`, `false`, `null`, `break` and `continue` parse as identifiers. Known gaps: `fun interface`, and a one-line body holding a property (`object O { val x = 1 }`), are parse errors; the affected symbols are excluded from duplication and the files are reported. |
+| Rust grammar | `github.com/tree-sitter/tree-sitter-rust` v0.24.2 | The official Rust grammar for this runtime. Macro arguments are token trees, not expressions: their identifiers are recorded as references (and inline format arguments are read from string literals), but their branches, calls and boolean operators are invisible to complexity, calls and assertions are compared as token text. `if let A = x && y` is a `let_chain` without fields, so its `&&` is not counted. Comments are `line_comment` and `block_comment`, which the shared walks now recognise (`sitterutil.IsComment`). |
 | Index | `modernc.org/sqlite` v1.63.0 | Pure-Go SQLite, so no second cgo dependency. Stores parse results and a queryable `symbol` table keyed by (adapter, adapter version, blob id). Unchanged blobs are never reparsed across snapshots, commits or runs. |
 | Git | `git` CLI | Required by the PRD. Uses plumbing only: `rev-parse`, `ls-tree -z`, `cat-file --batch`, `diff --name-status -M -z`, `rev-list --first-parent`, `ls-files -z`. |
 
@@ -95,7 +96,7 @@ first-parent history before shipping (precision over recall).
 
 ```
 change.Set + lineage ─▶ new callables and the changed ones that call them, as Tree-sitter trees of the changed files
-                     ─▶ each detector (through a grammar: Go, TypeScript, Kotlin) ─▶ items, accepted items, moves
+                     ─▶ each detector (through a grammar: Go, TypeScript, Kotlin, Rust) ─▶ items, accepted items, moves
                      ─▶ scorev2.CheckReport.AddJudgement: the section, the relocated-debt note from the moves,
                         and the diverged-copies note from the divergent clone groups
 ```
@@ -297,6 +298,29 @@ read-only engine accessors (`internal/engine/access.go`). Design choices:
   labelled heuristics.
 - Go import cycles do not compile, so cycle fixtures are intentionally
   non-building. TypeScript directory cycles are legal and indicate coupling.
+- Rust units are module files (`PackageOf` is the path): a module is a
+  file, privacy stops at it and `use crate::a::b` names it, and the files of
+  one directory are sibling modules of a parent declared elsewhere, so
+  symbol identity, graph nodes, architecture globs and churn grouping work
+  per file. Symbol keys carry inline modules (`inner.f`), trait impls
+  (`<T as Display>.fmt`) and, for one item's cfg variants, the predicate
+  (`N[cfg(unix)].f`). The graph needs the crate's module tree: targets come
+  from each `Cargo.toml` (`[lib]`, `[[bin]]`, `src/lib.rs`, `src/main.rs`,
+  `src/bin`, examples, tests, benches, `build.rs`; without any manifest every
+  `lib.rs` and `main.rs` is a root) and the tree from `mod` declarations, so
+  a file no target reaches has no module path and its `crate::` paths are not
+  resolved. `Cargo.toml` is read by a small reader for the TOML Cargo uses
+  (tables, array tables, dotted and quoted keys, basic and literal strings,
+  triple-quoted strings, booleans and numbers as text, arrays and inline
+  tables over several lines). It does not decode escapes (`\n`, `\u00e9`
+  keep the escaped character as written, which no Cargo key it reads
+  needs), and it reads only `[package]` name, build and edition (the
+  `edition.workspace` marker, not `[workspace.package]` values),
+  `[lib]` and `[[bin]]` name and path, the dependency tables (also under
+  `[target.'cfg'.…]`, dotted `[dependencies.x]` and `x.workspace = true`
+  forms), `[workspace]` members and dependencies, and lint tables:
+  `[[example]]`, `[[test]]` and `[[bench]]` paths, features and `[patch]` are
+  not read (the default `examples/`, `tests/` and `benches/` layout is).
 - Kotlin units are directories (`PackageOf`): a package need not match its
   directory, but the declared package cannot be read from a path, and
   Gradle source sets keep one package's directories apart (commonMain and

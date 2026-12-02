@@ -397,10 +397,10 @@ A change can lower its debt without getting simpler, edit one copy of code and
 leave the others, or add code nothing uses yet. `check` and `analyze`
 (all and quick) list such code under **Requires judgement**
 (`judgement/v1`, JSON `judgement`), each with the code, what was seen and the
-question to answer. Detectors that read syntax cover Go, TypeScript and
-Kotlin; `unrelated-churn` and `left-unused` read only names, references and
+question to answer. Detectors that read syntax cover Go, TypeScript, Kotlin
+and Rust; `unrelated-churn` and `left-unused` read only names, references and
 the dependency graph, so they cover every language whose adapter has those
-(Go, TypeScript, C# and Kotlin). An item is a question: it never fails a check, adds no
+(Go, TypeScript, C#, Kotlin and Rust). An item is a question: it never fails a check, adds no
 debt and is in no fingerprint or budget. Whoever made the change decides on
 each: keep it, with a one-line reason, or undo or redo it.
 
@@ -418,7 +418,7 @@ each: keep it, with a one-line reason, or undo or redo it.
 | `unused-option` | a new function with a TS optional or defaulted parameter, or a Go variadic parameter, that none of its calls passes | an option some call passes; the exclusions above |
 | `left-unused` | a non-exported callable, in a unit the change touched, that production code used before the change and does not after, left in place, where `dead-code/unused-private-function` is silent: only tests use it now, or it is a Go method (that rule covers functions); references by name | a callable deleted with its last use; one still used in production; one nothing uses at all (the dead-code rule reports it); `main`, `init` |
 | `unrelated-churn` | code only reformatted, renamed or moved in units (packages, modules) not within two dependency hops of the change's main units (the group with the most units whose behaviour changed); one item per group, naming its symbols | units near the main change; a unit where anything changed behaviour; units reached only through runtime wiring, configuration or tests (invisible to the import graph) |
-| `single-implementation` | a new Go interface that exactly one type in the repository implements (all its methods, by name), a new TS abstract class exactly one class extends, or a new Kotlin interface, abstract or sealed class exactly one class or object lists as a supertype, with none in tests (Kotlin: no test file mentions it) | interfaces that embed others; a second implementation anywhere, a test fake included; TS interfaces (object literals implement them structurally, which is not seen) |
+| `single-implementation` | a new Go interface that exactly one type in the repository implements (all its methods, by name), a new TS abstract class exactly one class extends, a new Kotlin interface, abstract or sealed class exactly one class or object lists as a supertype, or a new Rust trait with exactly one `impl Trait for Type` block, with none in tests (Kotlin: no test file mentions it; Rust: no impl in a test file or `#[cfg(test)]` code) | interfaces that embed others; a second implementation anywhere, a test fake included; TS interfaces (object literals implement them structurally, which is not seen) |
 
 **Splits: who asks what.** Cognitive complexity charges nesting, so pulling
 a nested block out of a function lowers the sum of the function and its
@@ -435,7 +435,7 @@ move `moved-code` finds is taken out of a changed function, so it has no
 cases of its own beyond that. A piece may still be a `thin-wrapper`, which
 asks about the piece rather than the split.
 
-The detectors work in Go, TypeScript and Kotlin; C# has none yet. Differences:
+The detectors work in Go, TypeScript, Kotlin and Rust; C# has none yet. Differences:
 - *Private* is unexported in its package (Go) or file (TypeScript).
 - A TypeScript tuple is a returned array or object that is typed as a tuple
   (`[A, B]`, also `readonly`, `Readonly<>`, `Promise<>` or `as const`) or
@@ -457,6 +457,22 @@ The detectors work in Go, TypeScript and Kotlin; C# has none yet. Differences:
   name). `left-unused`'s method case stays Go-only: the symbol model does not
   record `override`, so an override no longer called by name would be asked
   about.
+- Rust: *private* is no visibility modifier (`pub(crate)` and the like are
+  visible outside the module file, which is the unit). A call of a path is
+  a call of its last name, a method's when the path ends in `Self` or a type
+  (`Self::f`, `Store::new`). A tuple is a returned `(a, b)`, also inside
+  `Ok(..)` or `Some(..)` of a `Result<(..)>`/`Option<(..)>` return type, at a
+  `return` or as the tail expression. Loops include `for` and `for_each`,
+  `any`, `all`, `find`, `position` (and the like) with a closure over an
+  array literal, `.iter()` and `&` stripped. Rust has no optional or
+  variadic parameters, so `unused-option` never asks. A `{name}` format
+  argument reads a parameter. Entry points for `change-island`: `main`, a
+  plain `pub` item of a library crate's module, every item of a build script
+  or of a file no Cargo target reaches; trait impl methods are roots (the
+  trait dispatches to them). `#[cfg(test)]` code wires nothing. `left-unused`
+  does not ask in Rust: inline test code is not recorded as references and a
+  module's tests in another file are another unit, so "only tests use it" is
+  not seen, and the case nothing uses is the dead-code rule's.
 - *Entry points and library surface* for `change-island`: Go `main` and
   `init`, and exported symbols outside `internal/`; TypeScript exported
   symbols of a package entry (`package.json` `main`, `module`, `types`, `bin`
@@ -744,6 +760,65 @@ JSON report).
     warnings);
   - `System.getenv("K")` (undeclared key; `System.getProperty` reads JVM
     properties, not the environment).
+- **Rust** implements 20 of the 21; `defensive/needless-check` is a recorded
+  gap (Rust has no null: references are never null and `Option` is
+  unwrapped by pattern matching the compiler checks). Nothing is compiled
+  or macro-expanded; a crate's targets and module tree come from
+  `Cargo.toml` and `mod` declarations. The Rust forms:
+  - dead code: a `use` (not `pub use`, a glob or `as _`) whose name nothing
+    in the file names, attributes and macro arguments included and a name
+    after `::` not counted; a lower-case name (module, function, macro)
+    always, a capitalised one only when it resolves to a struct, enum, union
+    or type alias of the workspace (an external one may be a trait imported
+    for its methods), and never a primitive type's name (`use std::str`);
+    an unused `let name`; a statement after `return`, `break`, `continue`,
+    `panic!`, `unreachable!`, `todo!` or `unimplemented!` in the same block
+    unless either carries an attribute (`#[cfg]` alternatives); a private
+    free function or inherent method (no attribute beyond doc, inline, cold,
+    must_use, track_caller, lint levels and cfg; not `_`-prefixed; outside
+    test code) whose name appears nowhere else in the repository's Rust; a
+    `pub(crate)`/`pub(super)`/`pub(in …)` function, or a plain `pub` one in a
+    file no library target reaches, that nothing else names (unused export);
+  - lost errors: an `Err(_)`/`Err(e)` match arm or `if let Err(..) = x` that
+    is empty (advisory when it holds a comment), and `x.ok();` as a statement
+    (advisory: `.ok()` is Result's, by name); an `Err` arm that gives a
+    constant without reading the error, `.unwrap_or_else(|_| constant)`, and
+    `.unwrap_or_default()`/`.unwrap_or(constant)` on `parse()`, `env::var()`
+    and other std calls that return a Result (error to success); an `Err`
+    handler that only logs (`println!`/`eprintln!`/`dbg!`, the `log` and
+    `tracing` macros, a log or logger value) before code that goes on, or
+    then returns a constant (log and continue). An arm for a specific error
+    (`Err(Kind::NotFound)`) is handled on purpose;
+  - dependencies: a `mod name;` with no `name.rs`, `name/mod.rs` or `#[path]`
+    file (cfg-gated ones skipped) and a `use crate::`/`self::`/`super::` path
+    whose module has no child module, item or word of the next name, when
+    it has no glob import (unresolved import); a crate name in a `use` (or,
+    in a file without glob imports, in a path) that is no local name, std
+    crate, own library or dependency of the governing `Cargo.toml`, with
+    dev-dependencies counted in tests, benches, examples and `#[cfg(test)]`
+    code and only build-dependencies in a build script, and edition 2015's
+    crate-relative paths allowed (undeclared dependency); a normal or build
+    dependency no Rust file of its package names, `-sys` crates skipped
+    (unused dependency; dev-dependencies are left out, since doctests may
+    be their only users);
+  - assertions: `assert_eq!(a, a)` and `assert_eq!`/`assert_ne!` of two
+    literals, compared as tokens without calls, and `assert!(true)`, in test
+    files and test code; a `thread::spawn`, `tokio::spawn` or `task::spawn`
+    statement in test code whose closure asserts or panics while its handle
+    is dropped (lost async);
+  - `#[allow(..)]`, `#[expect(..)]`, `#![allow(..)]` and either inside
+    `#[cfg_attr(.., ..)]`, with their lints and `reason = ".."` or a trailing
+    comment (suppression directives; an inner attribute at the top of a file
+    covers the file); `[lints.*]`/`[workspace.lints.*]` entries set to
+    `allow` in `Cargo.toml`, `clippy.toml` thresholds raised above Clippy's
+    defaults, and `-A`/`--allow`/`--cap-lints` in `.cargo/config(.toml)`
+    `rustflags` (relaxed configuration; `rustfmt.toml` configures formatting,
+    not analysis, and is not read);
+  - `todo!()`, `unimplemented!()` or `panic!` with a not-implemented message
+    as a whole body, or only a TODO comment (stub; `unreachable!()` is not a
+    stub: it states that the path cannot happen);
+  - `std::env::var`/`var_os` (also `env::var`) and `env!`/`option_env!` with a
+    literal key, outside test code (undeclared key).
 - **Guardrails** report where analysis is switched off, not defects, and run
   no linter. In change mode the comparison shows what a change newly
   bypassed (introduced) or restored (resolved). A comment's scope is where
@@ -1281,7 +1356,8 @@ effects.
 | TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) | Supported (since 0.2.0): Tree-sitter adapter (TSX grammar with TypeScript fallback) with functions, classes/methods, interfaces/types/enums and top-level arrow-function components/hooks; complexity; fingerprints; a directory-level import graph resolved via relative specifiers, `tsconfig` `paths` and workspace package names; name-based references |
 | C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 10 of 16 (see `codeeval rules`) |
 | Kotlin (`.kt`, `.kts`) | Supported: Tree-sitter adapter (tree-sitter-kotlin v1.1.0) with classes (data, sealed, enum, value, annotation, inner), interfaces, objects, companion objects and type aliases (nested as Outer.Inner); functions, member and extension functions (an extension's container is its receiver), secondary constructors, init blocks and properties with accessor bodies; cognitive complexity (`when` counts once, as a switch; labelled `break`/`continue` add 1, `return@label` does not; `?:` and `?.` add nothing); parameters without the extension receiver, default-valued ones counted; fingerprints; a directory graph from `package` and imports resolved to the directories of the repository's packages that declare the imported name, and same-package names used across directories, restricted to a Gradle module or the modules it depends on (`project(":x")`, transitive); name-based references, `$name` templates included. Tests: Gradle test source sets and `*Test.kt`, `*Tests.kt`, `*Spec.kt`. Known gaps: Java sources are not read; `fun interface` and a one-line body holding a property are grammar parse errors. Defect rules: 19 of 21 |
-| JS, Rust, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
+| Rust (`.rs`) | Supported: Tree-sitter adapter (tree-sitter-rust v0.24.2) with free functions, impl methods and trait default methods, structs, enums, unions, traits and type aliases (items of an inline `mod x {}` named `x.Item`; trait impl methods under `<Type as Trait>`; `#[cfg]` variants of one item kept apart by their predicate); cognitive complexity (`if`/`if let`/`else`, `match` once, loops, `let`-`else`, runs of `&&`/`||`, labelled `break`/`continue`, direct recursion; closures and nested `fn`s nest; `?` is free; macro arguments are token trees and add nothing); parameters without `self`; fingerprints; a module-file graph from `use` declarations and `crate::`/`self::`/`super::`/crate-name paths, resolved through each Cargo target's `mod` tree (`#[path]` read, `pub use` re-exports followed) and across workspace crates a package depends on by path or workspace dependency; `mod` declarations are structure, not edges; name-based references, `{name}` format arguments included. Tests: `tests/`, `benches/`, `*_test.rs`, `tests.rs`, and inside source files every `#[cfg(test)]` item and `#[test]`/`#[tokio::test]`-style function, which produce no symbols, references or imports. Defect rules: 20 of 21 |
+| JS, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
 
 The Go adapter does not type-check, resolve interface dispatch or build a call
 graph, and it indexes all build-tag variants together. The TypeScript adapter
@@ -1291,6 +1367,17 @@ inline handlers and JSX conditionals score high. Its graph units are
 directories, where cycles are legal. It does not follow node_modules, package
 `exports` maps or re-export chains. These limits are also written into every
 report. Cognitive counts are not directly comparable across languages.
+
+The Rust adapter does not type-check, expand macros or evaluate `cfg`
+predicates: every cfg variant is indexed, code inside macro arguments counts
+only as names, and modules declared through macros (`cfg_if!`) or files
+pulled in with `include!` are not followed. Its units are module files
+(`foo.rs`, `foo/mod.rs`, `lib.rs`), as the compiler's are; module cycles
+inside a crate are legal and show coupling, and a crate root that
+re-exports (`pub use`) is linked to what it re-exports, while a `use` of the
+re-exported name is followed to the module that declares it. Constants,
+statics and `macro_rules!` are not symbols. Code reached only from inline
+`#[cfg(test)]` modules counts as unreferenced.
 
 Adding TypeScript changes what a report covers. Reports from 0.2.0 on
 repositories with TypeScript are not comparable to 0.1.0 Go-only reports;
@@ -1433,10 +1520,15 @@ in-place nesting, and an introduced directory cycle. Kotlin
 (`testdata/fixtures/kotlin`, a two-module Gradle build): a bad variant with a
 finding for every rule implemented for Kotlin and a clean one, reuse versus a
 renamed copy, a directory cycle inside a module, nesting an existing function
-into a hotspot, and a configured layering rule.
+into a hotspot, and a configured layering rule. Rust (`testdata/fixtures/defects-rust`, a Cargo
+package): a bad variant with a finding for every rule implemented for Rust,
+among them a module cycle and a configured layering rule that `check` also
+reports, and a clean one; `defects/base/rs` keeps the clean crate in the
+shared defects fixture.
 
-Judgement fixtures (`judgement-go`, `judgement-ts`, `judgement-kotlin`) have a
-positive case and a near miss for each detector; `judgement-leg727` rebuilds the splits of LEG-727
+Judgement fixtures (`judgement-go`, `judgement-ts`, `judgement-kotlin`,
+`judgement-rust`) have a positive case and a near miss for each detector
+(`judgement-rust` also has a `copy` variant for a structural clone); `judgement-leg727` rebuilds the splits of LEG-727
 that prompted it; `judgement-clone` has divergent clone edits and
 `judgement-island` change islands, in both languages.
 

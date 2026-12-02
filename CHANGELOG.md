@@ -26,6 +26,38 @@ All versions are local proof-of-concept builds; there is no remote or release.
   unsupported language is now Swift. Reports of repositories with Kotlin
   files now measure them: they are not comparable to earlier reports.
 
+- **Rust is supported** (`.rs`; tree-sitter-rust v0.24.2), where it was
+  counted as unsupported coverage. The adapter extracts free functions, impl
+  and trait default methods, structs, enums, unions, traits and type aliases
+  (inline modules as `mod.Item`, trait impl methods under `<Type as Trait>`,
+  cfg variants of one item kept apart by their predicate); cognitive
+  complexity (`match` once, `let`-`else` like an `if`, labelled
+  `break`/`continue`, closures and nested `fn`s nest, `?` free, macro
+  arguments add nothing), parameter counts without `self`, fingerprints,
+  references (`{name}` format arguments included) and a module-file graph
+  from `use` declarations and paths, resolved through each Cargo target's
+  `mod` tree, `pub use` re-exports and workspace path dependencies. Test
+  code is test files (`tests/`, `benches/`, `*_test.rs`, `tests.rs`) and,
+  inside source files, `#[cfg(test)]` items and `#[test]`-style functions,
+  which produce no symbols, references or imports, so inline test modules
+  are not production debt. 20 of the 21 defect rules have a Rust
+  implementation (`defensive/needless-check` is a recorded gap: Rust has no
+  null), including Cargo-based undeclared and unused dependencies, `mod`
+  files and `crate::` paths that do not resolve, `#[allow]`/`#[expect]`
+  attributes and relaxed `[lints]`, `clippy.toml` and `rustflags`; the
+  syntax judgement detectors read Rust through a grammar of their own
+  (`unused-option` cannot ask: Rust has no optional parameters;
+  `left-unused` does not, see the README). New fixtures: `defects-rust`,
+  `judgement-rust`, and the clean crate in `defects/base/rs`. Shared code
+  gained `sitterutil.IsComment` (Rust and Kotlin name comments
+  `line_comment` and `block_comment`), `CognitiveSpec.Conditional`, optional
+  judgement grammar hooks (path calls, parameter lists, extra reads,
+  returned values, implementations, entry points, test code), and
+  `rules.File.Counts`/`Context.SumCounts`; all are unset or unused for Go,
+  TypeScript and C#, whose results and the default configuration hash
+  (`a656fa0ae8e4c954`) are unchanged. Reports of repositories with Rust
+  files now measure them: they are not comparable to earlier reports.
+
 - **scoring/v1 is folded into v2 and removed.** `evaluate`, `history` and
   `analyzers` are gone (they exit 2 naming `check` or `analyze`, `score
   --steps` or `attribution`, and `rules`), with the six analyzers, the v1
