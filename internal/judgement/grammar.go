@@ -98,6 +98,9 @@ type hooks struct {
 	// countStatements counts a body's statements, for a grammar whose statement
 	// kinds do not tell a statement from an expression (Kotlin).
 	countStatements func(body *sitter.Node) int
+	// implicitReceiver: code in a method's own file can call it without a
+	// receiver (Kotlin's implicit this).
+	implicitReceiver bool
 }
 
 var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}

@@ -239,7 +239,7 @@ func (c *callable) reachable(caller *callable, call call) bool {
 	g := c.file.g
 	here := g.samePlace(c.sym, caller.sym)
 	if c.sym.Kind == model.KindMethod {
-		return call.member && (here || !g.private(c.sym))
+		return (call.member || g.implicitReceiver && here) && (here || !g.private(c.sym))
 	}
 	return !call.member && here || !g.private(c.sym) && !here
 }

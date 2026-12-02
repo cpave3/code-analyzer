@@ -406,7 +406,7 @@ func (p *fileParser) callable(decl *sitter.Node, name, container string, exporte
 	sym.ExactFP, sym.StructFP, sym.Tokens, sym.MinHash = fb.Exact(), fb.Struct(), fb.Tokens(), fb.MinHash()
 	m := &model.Metrics{Lines: sym.EndLine - sym.StartLine + 1, Params: ParamCount(params)}
 	sitterutil.Measure(body, 0, m, measureSpec)
-	m.Statements = statements(body)
+	m.Statements = Statements(body)
 	if p.spec == nil {
 		p.spec = CognitiveSpec(p.src)
 	}
@@ -554,12 +554,16 @@ var measureSpec = &sitterutil.MeasureSpec{
 		return sitterutil.LogicalOp(n, "&&", "||", "?:")
 	},
 	Statement: func(string) bool { return false }, // counted by statements
-	Nests:     func(n *sitter.Node) bool { return nestingKinds[n.Kind()] && !elseIf(n) },
+	Nests:     Nests,
 }
 
-// statements counts the statements of a body's blocks and lambdas; an
+// Nests reports a node that opens a nesting level: an if (not an else-if),
+// a loop, when, catch, lambda, anonymous or local function.
+func Nests(n *sitter.Node) bool { return nestingKinds[n.Kind()] && !elseIf(n) }
+
+// Statements counts the statements of a body's blocks and lambdas; an
 // expression body is one.
-func statements(body *sitter.Node) int {
+func Statements(body *sitter.Node) int {
 	n := 0
 	if body.Kind() == "function_body" && firstOf(body, "block") == nil {
 		n++
