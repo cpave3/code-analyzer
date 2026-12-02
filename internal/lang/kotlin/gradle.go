@@ -113,6 +113,24 @@ func projectDeps(data []byte, root string) (deps []string, open bool) {
 // jvmTest.dependencies {, val jvmTest by getting {.
 var blockLabel = regexp.MustCompile(`(\w+)(?:\.\w+)?\s*(?:by\s+\w+\s*)?(?:\([^()]*\))?\s*$`)
 
+// labelBefore is the label of the block whose brace is at offset i: the
+// last word on its line before the brace, or the property of
+// `val jvmTest by getting {`.
+func labelBefore(code []byte, i int) string {
+	start := i
+	for start > 0 && code[start-1] != '\n' && code[start-1] != '{' && code[start-1] != '}' {
+		start--
+	}
+	head := string(code[start:i])
+	if f := strings.Fields(head); len(f) > 2 && f[0] == "val" && f[2] == "by" {
+		return f[1]
+	}
+	if m := blockLabel.FindStringSubmatch(head); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // inTestBlock reports whether offset at of code (comments and strings
 // blanked) is inside a block whose label is test scoped.
 func inTestBlock(code []byte, at int) bool {
@@ -120,20 +138,7 @@ func inTestBlock(code []byte, at int) bool {
 	for i := 0; i < at; i++ {
 		switch code[i] {
 		case '{':
-			start := i
-			for start > 0 && code[start-1] != '\n' && code[start-1] != '{' && code[start-1] != '}' {
-				start--
-			}
-			label := ""
-			if m := blockLabel.FindStringSubmatch(string(code[start:i])); m != nil {
-				label = m[1]
-				if strings.Contains(string(code[start:i]), "by") {
-					if f := strings.Fields(string(code[start:i])); len(f) > 1 && f[0] == "val" {
-						label = f[1]
-					}
-				}
-			}
-			labels = append(labels, label)
+			labels = append(labels, labelBefore(code, i))
 		case '}':
 			if len(labels) > 0 {
 				labels = labels[:len(labels)-1]

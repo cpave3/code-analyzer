@@ -41,14 +41,14 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tskt.Language())} }
 
 func (a *Adapter) ID() string           { return "kotlin" }
-func (a *Adapter) Version() string      { return "kt-adapter/1+tree-sitter-kotlin/1.1.0" }
+func (a *Adapter) Version() string      { return "kt-adapter/2+tree-sitter-kotlin/1.1.0" }
 func (a *Adapter) Extensions() []string { return []string{".kt", ".kts"} }
 
 func (a *Adapter) Capabilities() map[lang.Capability]string { return maps.Clone(capabilities) }
 
 var capabilities = map[lang.Capability]string{
 	lang.CapSymbols:      "classes (data, sealed, enum, value, annotation, inner), interfaces, objects, companion objects and type aliases (nested as Outer.Inner); functions, member and extension functions (an extension's container is its receiver type), secondary constructors, init blocks and properties with accessor bodies",
-	lang.CapComplexity:   "cognitive (SonarSource): if/else if/else, when as a whole, loops, catch, runs of &&/|| and labelled break/continue, nested by lambdas, anonymous and local functions; ?: and ?. add nothing; cyclomatic = 1 + if/loop/catch/when entry (not else)/&&/||/?:; parameters counted without the extension receiver, default-valued ones included",
+	lang.CapComplexity:   "cognitive (SonarSource, as its Kotlin implementation): if/else if/else (an else that is an expression, if (c) a else b, adds nothing), when as a whole, loops, catch, runs of &&/|| and labelled break/continue, nested by lambdas, anonymous and local functions; ?: and ?. add nothing; cyclomatic = 1 + if/loop/catch/when entry (not else)/&&/||/?:; parameters counted without the extension receiver, default-valued ones included",
 	lang.CapFingerprints: "exact token text and structural kinds (identifiers/literals abstracted), comments ignored",
 	lang.CapDependencies: "directory-level graph: an import links to the directories of its package that declare the imported name (a wildcard import: a name the file references), and a file to the other directories of its own package whose top-level names it references; within a Gradle module or towards modules it depends on (project(\":x\"), transitive); packages not declared in the repository are external; test files excluded",
 	lang.CapReferences:   "name-based identifier references, including $name in string templates; member access recorded as object.Name; no type resolution",
@@ -59,7 +59,7 @@ func (a *Adapter) Limits() []string {
 		"no type checking or overload resolution: references are matched by name",
 		"Java sources are not read: an import of a package declared only in Java is external, and Kotlin used from Java adds no edge",
 		"graph edges come from imports and same-package names: fully qualified names written in code are not followed; a wildcard import or a same-package reference counts only names the file references, and an import of a declared package whose name is not a top-level class, object, function or type alias (a top-level property, generated code) links to every directory of that package",
-		"Gradle modules are directories with a build.gradle(.kts); dependencies are read from project(\":path\") in that file; a module that uses type-safe project accessors (projects.x) is not restricted, and projectDir remapping in settings.gradle(.kts), convention plugins and composite builds are not read",
+		"Gradle modules are directories with a build.gradle(.kts); dependencies are read from project(\":path\") in that file, leaving out comments, strings, test configurations (testImplementation ...) and test source set blocks (commonTest { } ...); a module that uses type-safe project accessors (projects.x) is not restricted, and projectDir remapping in settings.gradle(.kts), convention plugins and composite builds are not read",
 		"graph units are directories; directory cycles inside a module are legal in Kotlin and indicate coupling, not build errors",
 		"lambdas, anonymous objects and local functions are measured as part of their enclosing callable; script (.kts) top-level statements are not measured as a callable",
 		"test files are told by path: Gradle test source sets (src/test, src/androidTest, src/*Test, src/test*) and *Test.kt, *Tests.kt and *Spec.kt names, so a production file named *Spec.kt is classified as a test",

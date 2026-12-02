@@ -426,3 +426,32 @@ func TestDetachedAnnotation(t *testing.T) {
 		t.Errorf("annotated: %v", got)
 	}
 }
+
+func TestProjectDeps(t *testing.T) {
+	src := `plugins { kotlin("multiplatform") }
+dependencies {
+    implementation(project(":core"))
+    api project(':shared:model')
+    testImplementation(project(":fixtures"))
+    androidTestImplementation(project(path = ":ui-test"))
+    // implementation(project(":commented"))
+}
+kotlin {
+    sourceSets {
+        val jvmTest by getting {
+            dependencies {
+                implementation(project(":jvm-fixtures"))
+            }
+        }
+        jvmMain.dependencies {
+            implementation(project(":jvm"))
+        }
+    }
+}
+val text = "implementation(project(\":in-a-string\"))"
+`
+	deps, open := projectDeps([]byte(src), ".")
+	if strings.Join(deps, ",") != "core,shared/model,jvm" || open {
+		t.Errorf("deps %v open %v", deps, open)
+	}
+}
