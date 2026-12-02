@@ -77,6 +77,10 @@ func tsParam(p *sitter.Node, src []byte) param {
 type callSite struct {
 	args []*sitter.Node
 	src  []byte
+	// unordered: the arguments could not be put in parameter order.
+	unordered bool
+	// literal reads a literal argument (nil: the shared reading).
+	literal func(n *sitter.Node, src []byte) string
 }
 
 // argsOf are a call's arguments, comments left out.
@@ -97,7 +101,12 @@ func callsOf(c, caller *callable) []callSite {
 	sitterutil.Walk(caller.body, func(n *sitter.Node) bool {
 		if n.Kind() == g.call {
 			if name, member := g.callee(n, caller.file.src); name == c.sym.Name && c.reachable(caller, call{name, member, 0}) {
-				out = append(out, callSite{argsOf(n), caller.file.src})
+				site := callSite{args: argsOf(n), src: caller.file.src, literal: g.literal}
+				if g.arguments != nil {
+					args, ok := g.arguments(n, caller.file.src)
+					site.args, site.unordered = args, !ok
+				}
+				out = append(out, site)
 			}
 		}
 		return true
@@ -115,7 +124,8 @@ func (r *run) callArgs(c *callable) (sites []callSite, ok bool) {
 			sites = append(sites, callsOf(c, caller)...)
 		}
 	}
-	ok = len(sites) > 0 && r.named(c.sym, model.ClassSource) == len(sites) && r.named(c.sym, model.ClassTest) == 0
+	ok = len(sites) > 0 && r.named(c.sym, model.ClassSource) == len(sites) && r.named(c.sym, model.ClassTest) == 0 &&
+		!slices.ContainsFunc(sites, func(s callSite) bool { return s.unordered })
 	return sites, ok
 }
 
@@ -141,7 +151,10 @@ func sameLiteral(sites []callSite, i int) string {
 	v := ""
 	for _, s := range sites {
 		lit := ""
-		if i < len(s.args) {
+		switch {
+		case i < len(s.args) && s.literal != nil:
+			lit = s.literal(s.args[i], s.src)
+		case i < len(s.args):
 			lit = literal(s.args[i], s.src)
 		}
 		if lit == "" || v != "" && lit != v {

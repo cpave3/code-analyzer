@@ -84,6 +84,20 @@ type hooks struct {
 	// testCode: a node of a source file that is test code (Rust's
 	// #[cfg(test)] modules), which wires nothing.
 	testCode func(n *sitter.Node, src []byte) bool
+	// calleeOf is what a call calls, for a grammar whose call has no
+	// function field (Kotlin); body is a declaration's body, for one without
+	// a body field.
+	calleeOf func(call *sitter.Node) *sitter.Node
+	body     func(fn *sitter.Node) *sitter.Node
+	// arguments are a call's arguments in parameter order; ok is false when
+	// they cannot be put in that order (named arguments, a trailing lambda),
+	// and the call's callee is then not asked about.
+	arguments func(call *sitter.Node, src []byte) (args []*sitter.Node, ok bool)
+	// literal is an argument's text when it is a literal, else "".
+	literal func(n *sitter.Node, src []byte) string
+	// countStatements counts a body's statements, for a grammar whose statement
+	// kinds do not tell a statement from an expression (Kotlin).
+	countStatements func(body *sitter.Node) int
 }
 
 var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}
@@ -91,6 +105,9 @@ var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}
 // callee is the name a call uses, and whether it is a member (x.name).
 func (g *grammar) callee(call *sitter.Node, src []byte) (name string, member bool) {
 	fn := call.ChildByFieldName("function")
+	if g.calleeOf != nil {
+		fn = g.calleeOf(call)
+	}
 	if fn == nil {
 		return "", false
 	}
@@ -112,6 +129,9 @@ func (g *grammar) callee(call *sitter.Node, src []byte) (name string, member boo
 // statements counts a body's statements, without an if's initializer. An
 // expression body is one.
 func (g *grammar) statements(body *sitter.Node) int {
+	if g.countStatements != nil {
+		return max(g.countStatements(body), 1)
+	}
 	n := 0
 	sitterutil.Walk(body, func(c *sitter.Node) bool {
 		if g.statement(c.Kind()) && !isInitializer(c) {

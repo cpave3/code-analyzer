@@ -155,6 +155,9 @@ func (r *run) callable(snap *index.Snapshot, s *model.Symbol) *callable {
 		}
 		if fn := f.declared(n, s); fn != nil {
 			c.fn, c.body = fn, fn.ChildByFieldName("body")
+			if f.g.body != nil {
+				c.body = f.g.body(fn)
+			}
 		}
 		return true
 	})
