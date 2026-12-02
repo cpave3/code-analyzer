@@ -64,14 +64,14 @@ func testAttr(attr *sitter.Node, src []byte) bool {
 	case p == "test" || p == "bench" || strings.HasSuffix(p, "::test") || p == "rstest" || p == "test_case" || p == "quickcheck" || p == "proptest":
 		return true
 	case p == "cfg":
-		preds := predicates(attrArguments(attr))
+		preds := SplitTokens(AttrArguments(attr))
 		return len(preds) == 1 && testOnly(preds[0], src)
 	}
 	return false
 }
 
-// attrArguments is an attribute's argument token tree (nil when none).
-func attrArguments(attr *sitter.Node) *sitter.Node {
+// AttrArguments is an attribute's argument token tree (nil when none).
+func AttrArguments(attr *sitter.Node) *sitter.Node {
 	for i := uint(0); i < attr.NamedChildCount(); i++ {
 		if a := attr.NamedChild(i); a.Kind() == "attribute" {
 			return a.ChildByFieldName("arguments")
@@ -80,8 +80,8 @@ func attrArguments(attr *sitter.Node) *sitter.Node {
 	return nil
 }
 
-// predicates splits a token tree's contents at its top-level commas.
-func predicates(tt *sitter.Node) [][]*sitter.Node {
+// SplitTokens splits a token tree's contents at its top-level commas.
+func SplitTokens(tt *sitter.Node) [][]*sitter.Node {
 	if tt == nil || tt.Kind() != "token_tree" {
 		return nil
 	}
@@ -114,7 +114,7 @@ func testOnly(pred []*sitter.Node, src []byte) bool {
 	if len(pred) != 2 || pred[1].Kind() != "token_tree" {
 		return false
 	}
-	ops := predicates(pred[1])
+	ops := SplitTokens(pred[1])
 	only := func(p []*sitter.Node) bool { return testOnly(p, src) }
 	switch name {
 	case "all":

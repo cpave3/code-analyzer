@@ -75,7 +75,7 @@ func ParseManifest(p string, data []byte) *Manifest {
 	lines := strings.Split(string(data), "\n")
 	for i := 0; i < len(lines); i++ {
 		lineNo := i + 1
-		l := strings.TrimSpace(stripComment(lines[i]))
+		l := strings.TrimSpace(StripTOMLComment(lines[i]))
 		if strings.HasPrefix(l, "[") {
 			r.header(l, lineNo)
 			continue
@@ -91,7 +91,7 @@ func ParseManifest(p string, data []byte) *Manifest {
 				raw += "\n" + lines[i]
 			} else if !balanced(raw) { // a multi-line array or inline table
 				i++
-				raw += "\n" + stripComment(lines[i])
+				raw += "\n" + StripTOMLComment(lines[i])
 			} else {
 				break
 			}
@@ -277,8 +277,8 @@ func strs(v value) []string {
 	return out
 }
 
-// stripComment drops a # comment outside strings.
-func stripComment(l string) string {
+// StripTOMLComment drops a # comment outside strings from a line of TOML.
+func StripTOMLComment(l string) string {
 	if i := indexOutside(l, '#'); i >= 0 {
 		return l[:i]
 	}

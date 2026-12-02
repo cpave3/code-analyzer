@@ -188,16 +188,20 @@ func clippyThresholds(c *rules.Context, p string) {
 	}
 }
 
-// rustflags reports lint switches in a Cargo config's rustflags: -A lint,
-// -Alint, --allow lint, --cap-lints level.
+// rustflags reports lint switches in a Cargo config's rustflags (an array
+// of flags or one string of them): -A lint, -Alint, --allow lint,
+// --allow=lint, --cap-lints level. Comments are not settings.
 func rustflags(c *rules.Context, p string) {
 	data, err := c.ReadFile(p)
 	if err != nil {
 		return
 	}
 	lines := strings.Split(string(data), "\n")
+	for i := range lines {
+		lines[i] = lrust.StripTOMLComment(lines[i])
+	}
 	for i := 0; i < len(lines); i++ {
-		if !strings.Contains(lines[i], "rustflags") {
+		if !strings.HasPrefix(strings.TrimSpace(lines[i]), "rustflags") {
 			continue
 		}
 		start, text := i, lines[i]
@@ -205,24 +209,25 @@ func rustflags(c *rules.Context, p string) {
 			i++
 			text += "\n" + lines[i]
 		}
-		for _, lint := range lintFlags(flagValue.FindAllStringSubmatch(text[strings.Index(text, "rustflags"):], -1)) {
+		var flags []string
+		for _, m := range flagValue.FindAllStringSubmatch(text, -1) {
+			flags = append(flags, strings.Fields(m[1]+m[2])...)
+		}
+		for _, lint := range lintFlags(flags) {
 			c.Report(rules.Finding{File: p, Line: start + 1, Key: "rustflags:" + lint,
 				Message: path.Base(p) + " passes `" + lint + "` to rustc in rustflags: lints are off for every build that reads it"})
 		}
 	}
 }
 
-// lintFlags are the lint switches among quoted flags, each with its value.
-func lintFlags(quoted [][]string) []string {
-	var flags, out []string
-	for _, m := range quoted {
-		flags = append(flags, m[1]+m[2])
-	}
+// lintFlags are the lint switches among flags, each with its value.
+func lintFlags(flags []string) []string {
+	var out []string
 	for j, fl := range flags {
 		switch {
 		case (fl == "-A" || fl == "--allow" || fl == "--cap-lints") && j+1 < len(flags):
 			out = append(out, fl+" "+flags[j+1])
-		case strings.HasPrefix(fl, "-A") && len(fl) > 2, strings.HasPrefix(fl, "--cap-lints="):
+		case strings.HasPrefix(fl, "-A") && len(fl) > 2, strings.HasPrefix(fl, "--allow="), strings.HasPrefix(fl, "--cap-lints="):
 			out = append(out, fl)
 		}
 	}

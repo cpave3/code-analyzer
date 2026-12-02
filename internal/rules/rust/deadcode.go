@@ -122,7 +122,9 @@ func reportable(w *lrust.Workspace, f *rules.File, t lrust.UseTree, name string)
 	if primitives[name] {
 		return false // use std::str: a later `&str` may be the primitive type or the module
 	}
-	if r := []rune(name)[0]; unicode.IsLower(r) || r == '_' {
+	// the imported item's own name, not its alias, says what it may be: a
+	// trait imported as `write` is still a trait
+	if r := []rune(t.Path[len(t.Path)-1])[0]; unicode.IsLower(r) || r == '_' {
 		return true
 	}
 	res, ok := w.Resolve(f.Path, t.Path)
@@ -271,7 +273,28 @@ func fileFuncs(f *rules.File) []function {
 
 func quiet(f *rules.File, n *sitter.Node) bool {
 	for _, a := range lrust.Attributes(n) {
-		if !quietAttrs[lrust.AttrPath(a, f.Source())] {
+		p := lrust.AttrPath(a, f.Source())
+		if !quietAttrs[p] || p == "cfg_attr" && !quietCfgAttr(f, a) {
+			return false
+		}
+	}
+	return true
+}
+
+// quietCfgAttr: every attribute a cfg_attr may apply is quiet; one that may
+// export the function (cfg_attr(unix, unsafe(no_mangle))) makes it reachable
+// without its name.
+func quietCfgAttr(f *rules.File, a *sitter.Node) bool {
+	parts := lrust.SplitTokens(lrust.AttrArguments(a))
+	for _, attr := range parts[min(1, len(parts)):] {
+		var name []string
+		for _, tok := range attr {
+			if tok.Kind() == "token_tree" {
+				break
+			}
+			name = append(name, f.Text(tok))
+		}
+		if !quietAttrs[strings.Join(name, "")] {
 			return false
 		}
 	}

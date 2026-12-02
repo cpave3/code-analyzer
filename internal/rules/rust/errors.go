@@ -126,19 +126,31 @@ func emptyHandler(c *rules.Context) {
 
 // method is the method a call calls (x.name(...)), "" for anything else.
 func method(f *rules.File, call *sitter.Node) string {
+	if fn := member(call); fn != nil {
+		return f.Text(fn.ChildByFieldName("field"))
+	}
+	return ""
+}
+
+// member is the member access a method call calls through (x.name, also
+// x.name::<T>), nil for anything else.
+func member(call *sitter.Node) *sitter.Node {
 	if call == nil || call.Kind() != "call_expression" {
-		return ""
+		return nil
 	}
 	fn := call.ChildByFieldName("function")
-	if fn == nil || fn.Kind() != "field_expression" {
-		return ""
+	if fn != nil && fn.Kind() == "generic_function" {
+		fn = fn.ChildByFieldName("function")
 	}
-	return f.Text(fn.ChildByFieldName("field"))
+	if fn == nil || fn.Kind() != "field_expression" {
+		return nil
+	}
+	return fn
 }
 
 // receiver is the value a method call is made on.
 func receiver(call *sitter.Node) *sitter.Node {
-	return call.ChildByFieldName("function").ChildByFieldName("value")
+	return member(call).ChildByFieldName("value")
 }
 
 // ---- errors turned into success ----
@@ -282,7 +294,9 @@ func onlyLogs(f *rules.File, h handler) string {
 	}
 	last := statement(stmts[len(stmts)-1])
 	returnsConst := last.Kind() == "return_expression" && last.NamedChildCount() > 0 && constant(f, last)
-	if returnsConst {
+	// a tail constant is the handler's value: `Err(e) => { log; 0 }`
+	givesConst := stmts[len(stmts)-1].Kind() != "expression_statement" && constant(f, last)
+	if returnsConst || givesConst {
 		stmts = stmts[:len(stmts)-1]
 	}
 	if len(stmts) == 0 || slices.ContainsFunc(stmts, func(s *sitter.Node) bool { return !logs(f, s) }) {
@@ -291,6 +305,8 @@ func onlyLogs(f *rules.File, h handler) string {
 	switch {
 	case returnsConst:
 		return "a constant (`" + rules.Norm(f.Text(last)) + "`) is returned"
+	case givesConst:
+		return "a constant (`" + rules.Norm(f.Text(last)) + "`) is given"
 	case h.stmt != nil && continues(f, h.stmt):
 		return "execution continues"
 	}

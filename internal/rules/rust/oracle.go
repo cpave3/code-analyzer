@@ -65,13 +65,19 @@ func tautological(c *rules.Context) {
 
 // ---- assertions lost in spawned threads and tasks ----
 
-// spawn: a call of thread::spawn, tokio::spawn, task::spawn ... by path.
+// detached are the modules whose spawn detaches a thread or task:
+// thread::spawn, tokio::spawn, task::spawn (tokio, async-std). A scoped
+// thread (thread::Scope::spawn, scope.spawn) is joined at the end of its
+// scope, which propagates its panic.
+var detached = map[string]bool{"thread": true, "tokio": true, "task": true}
+
+// spawn: a call of a detaching spawn, by path.
 func spawn(f *rules.File, call *sitter.Node) bool {
 	if call == nil || call.Kind() != "call_expression" {
 		return false
 	}
 	segs := lrust.Segments(call.ChildByFieldName("function"), f.Source())
-	return len(segs) >= 2 && segs[len(segs)-1] == "spawn"
+	return len(segs) >= 2 && segs[len(segs)-1] == "spawn" && detached[segs[len(segs)-2]]
 }
 
 // asserts: n holds an assertion or a panic.

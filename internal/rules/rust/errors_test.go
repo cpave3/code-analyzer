@@ -106,3 +106,11 @@ fn count() -> Result<u32, String> { Ok(1) }
 		"advisory src/lib.rs:20 the `Err` match arm only logs: the error is logged and a constant (`return 0`) is returned as if the operation succeeded. Return or propagate the error, or handle it",
 	})
 }
+
+// The shared handlers fixture: its Err arm that logs and gives 0 is log and
+// continue (review: the input was there, the assertion was not).
+func TestLogAndContinueHandlers(t *testing.T) {
+	expect(t, run(t, catalog.LogAndContinue, map[string]string{"src/lib.rs": handlers}), []string{
+		"advisory src/lib.rs:31 the `Err` match arm only logs: the error is logged and a constant (`0`) is given as if the operation succeeded. Return or propagate the error, or handle it",
+	})
+}

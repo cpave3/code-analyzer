@@ -131,7 +131,9 @@ func localNames(f *rules.File) (out map[string]bool, glob bool) {
 func useNames(f *rules.File, n *sitter.Node, out map[string]bool) bool {
 	glob := false
 	for _, t := range lrust.UseTrees(n.ChildByFieldName("argument"), f.Source(), nil) {
-		out[importedName(t)] = true
+		if len(t.Path) > 1 || t.Alias != "" {
+			out[importedName(t)] = true // `use some_crate;` binds the crate's own name, still a crate
+		}
 		glob = glob || len(t.Path) > 0 && t.Path[len(t.Path)-1] == "*"
 	}
 	return glob && !lrust.InTest(n, f.Source())
@@ -174,8 +176,8 @@ func heads(f *rules.File) []pathHead {
 		switch n.Kind() {
 		case "use_declaration":
 			for _, t := range lrust.UseTrees(n.ChildByFieldName("argument"), f.Source(), nil) {
-				if len(t.Path) > 1 || len(t.Path) == 1 && t.Alias != "" {
-					out = append(out, pathHead{t.Path[0], n, true})
+				if len(t.Path) > 0 && t.Path[0] != "*" {
+					out = append(out, pathHead{t.Path[0], n, true}) // `use some_crate;` names a crate too
 				}
 			}
 			return false
