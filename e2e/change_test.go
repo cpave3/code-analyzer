@@ -187,11 +187,11 @@ func TestEdgeCases(t *testing.T) {
 	t.Run("unsupported-only", func(t *testing.T) {
 		ck, r := checked(t, "edge", "base", "unsupported-only")
 		quiet(t, ck, r)
-		if ck.Size.ChangedSupportedFiles != 0 || ck.Size.UnsupportedChangedFiles["kotlin"] != 1 {
-			t.Errorf("kotlin must be counted as not measured: %+v", ck.Size)
+		if ck.Size.ChangedSupportedFiles != 0 || ck.Size.UnsupportedChangedFiles["swift"] != 1 {
+			t.Errorf("swift must be counted as not measured: %+v", ck.Size)
 		}
 		md := cli(t, "check", "--repo", repos["edge"], "--base", "base", "--target", "unsupported-only", "--no-cache").stdout
-		if !strings.Contains(md, "not measured: kotlin 1") {
+		if !strings.Contains(md, "not measured: swift 1") {
 			t.Errorf("markdown:\n%s", md)
 		}
 	})
@@ -203,8 +203,8 @@ func TestEdgeCases(t *testing.T) {
 	})
 	t.Run("mixed", func(t *testing.T) {
 		ck, _ := checked(t, "edge", "base", "mixed")
-		if ck.Size.ChangedSupportedFiles != 1 || ck.Size.UnsupportedChangedFiles["kotlin"] != 1 || ck.Changed.Added != 1 {
-			t.Errorf("mixed change: Go measured, Kotlin counted: %+v %+v", ck.Size, ck.Changed)
+		if ck.Size.ChangedSupportedFiles != 1 || ck.Size.UnsupportedChangedFiles["swift"] != 1 || ck.Changed.Added != 1 {
+			t.Errorf("mixed change: Go measured, Swift counted: %+v %+v", ck.Size, ck.Changed)
 		}
 	})
 }
