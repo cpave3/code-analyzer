@@ -209,18 +209,39 @@ func TestEdgeCases(t *testing.T) {
 	})
 }
 
+// report decodes a command's JSON report and checks its schema and exit
+// code, so that a command failing before it evaluated anything is not taken
+// for a run.
+func report(t *testing.T, what string, r run, code int, schema string) {
+	t.Helper()
+	var head struct {
+		Schema string `json:"schema"`
+	}
+	if r.code != code || json.Unmarshal([]byte(r.stdout), &head) != nil || head.Schema != schema {
+		t.Errorf("%s: exit %d (want %d), schema %q (want %s): %s", what, r.code, code, head.Schema, schema, r.stderr)
+	}
+}
+
 // check and analyze print the same bytes from a cold cache, a warm one and
-// no cache.
+// no cache, and each run is a real evaluation (consolidate/bad fails check).
 func TestDeterministicOutput(t *testing.T) {
-	for _, cmd := range [][]string{{"check"}, {"analyze", "--checks", "quick"}} {
+	for _, c := range []struct {
+		args   []string
+		code   int
+		schema string
+	}{{[]string{"check"}, 3, "codeeval.check/v2"}, {[]string{"analyze", "--checks", "quick"}, 0, "codeeval.analysis/v1"}} {
 		cache := t.TempDir()
-		args := append(slices.Clone(cmd), "--repo", repos["consolidate"], "--base", "base", "--target", "bad", "--format", "json")
+		args := append(slices.Clone(c.args), "--repo", repos["consolidate"], "--base", "base", "--target", "bad", "--format", "json")
 		cold := cli(t, append(args, "--cache-dir", cache)...)
 		warm := cli(t, append(args, "--cache-dir", cache)...)
 		none := cli(t, append(args, "--no-cache")...)
-		if cold.stdout == "" || cold.stdout != warm.stdout || cold.stdout != none.stdout {
-			t.Errorf("%s: output differs between cold, warm and no cache", cmd[0])
+		for name, r := range map[string]run{"cold": cold, "warm": warm, "no cache": none} {
+			report(t, c.args[0]+" "+name, r, c.code, c.schema)
 		}
+		if cold.stdout != warm.stdout || cold.stdout != none.stdout {
+			t.Errorf("%s: output differs between cold, warm and no cache", c.args[0])
+		}
+		cmd := c.args
 		if _, err := os.Stat(filepath.Join(cache, "index.sqlite")); err != nil {
 			t.Errorf("%s: SQLite index not created: %v", cmd[0], err)
 		}
@@ -232,14 +253,15 @@ func TestDeterministicOutput(t *testing.T) {
 func TestEvaluatedRepositoryIsNotModified(t *testing.T) {
 	dir := repos["edge"]
 	before := repoState(t, dir)
-	for _, args := range [][]string{
-		{"check", "--base", "base", "--target", "mixed"},
-		{"analyze", "--base", "base", "--target", "mixed"},
-		{"defects", "--base", "base", "--target", "mixed"},
-		{"score", "--base", "base", "--target", "mixed", "--steps"},
-		{"explain", "--rev", "mixed"},
+	for args, schema := range map[string]string{
+		"check --base base --target mixed":         "codeeval.check/v2",
+		"analyze --base base --target mixed":       "codeeval.analysis/v1",
+		"defects --base base --target mixed":       "codeeval.defects/v1",
+		"score --base base --target mixed --steps": "codeeval.delta/v2",
+		"explain --rev mixed":                      "codeeval.explain/v2",
 	} {
-		cli(t, append(args, "--repo", dir, "--format", "json", "--no-cache")...)
+		r := cli(t, append(strings.Fields(args), "--repo", dir, "--format", "json", "--no-cache")...)
+		report(t, args, r, 0, schema)
 	}
 	if after := repoState(t, dir); after != before {
 		t.Fatal("evaluated repository changed")
