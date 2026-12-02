@@ -65,6 +65,7 @@ func (r *run) churnItem(g []string, units map[string]*churnUnit, main []string) 
 		}
 		f.members = append(f.members, c)
 		f.related = append(f.related, Place{File: s.File, Symbol: s.DisplayName(), StartLine: s.StartLine, EndLine: s.EndLine})
+		f.scope = append(f.scope, s.File) // asked about where any of the group is
 	}
 	if f.c == nil {
 		return found{}, false

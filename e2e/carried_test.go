@@ -277,3 +277,30 @@ func TestDependencyChangeScopedBySite(t *testing.T) {
 		}
 	}
 }
+
+// A churn group is in a --path scope where any of its members is, not only
+// its anchor: b and c reformatted (c imports b), far from a's change.
+func TestUnrelatedChurnScopedByAnyMember(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	fn := func(pkg, name, body string) string {
+		return "package " + pkg + "\n\n" + body + "// " + name + " is a value.\nfunc " + name + "() int {\n\treturn 1\n}\n"
+	}
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"a/a.go": "package a\n\n// A is a value.\nfunc A() int {\n\treturn 1\n}\n",
+		"b/b.go": fn("b", "B", ""), "c/c.go": fn("c", "C", "import _ \"example.com/m/b\"\n\n")})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"a/a.go": "package a\n\n// A is a value.\nfunc A() int {\n\treturn 2\n}\n",
+		"b/b.go": strings.Replace(fn("b", "B", ""), "{\n", "{\n\n", 1), "c/c.go": strings.Replace(fn("c", "C", "import _ \"example.com/m/b\"\n\n"), "{\n", "{\n\n", 1)})
+	for _, path := range []string{"", "b/b.go", "c/c.go"} {
+		var extra []string
+		if path != "" {
+			extra = []string{"--path", path}
+		}
+		got, _ := judgedIn(t, dir, extra...)
+		wantSignals(t, "--path "+path, signals(got, "unrelated-churn"), "B unrelated-churn")
+	}
+	got, _ := judgedIn(t, dir, "--path", "a/a.go")
+	wantSignals(t, "--path a/a.go", signals(got, "unrelated-churn"))
+}
