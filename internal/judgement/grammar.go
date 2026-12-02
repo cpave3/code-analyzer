@@ -57,6 +57,33 @@ type grammar struct {
 	// with a name field refer to one: a JSX tag, a generic or qualified type,
 	// an import or export specifier.
 	declares map[string]bool
+
+	// Optional hooks for a language whose syntax the shared code does not
+	// read (Rust). Go and TypeScript leave them nil and keep their own paths.
+	hooks
+}
+
+// hooks are a grammar's optional overrides; nil uses the shared code.
+type hooks struct {
+	// qualified names what a call of a path calls (Type::f, module::f),
+	// when the function is neither an identifier nor a member access.
+	qualified func(fn *sitter.Node, src []byte) (name string, member, ok bool)
+	// parameters is a callable's parameter list, the receiver left out.
+	parameters func(fn *sitter.Node, src []byte) []param
+	// reads are names a body uses that are not identifier nodes (Rust's
+	// inline format arguments, "{name}").
+	reads func(body *sitter.Node, src []byte) []string
+	// results lists, for each value a callable returns, its expressions.
+	results func(r *run, c *callable) [][]*sitter.Node
+	// implementations are a new abstraction's implementations (see
+	// run.implementations), and caveat what that match cannot see.
+	implementations func(r *run, f *file, s *model.Symbol) (impls []string, tests int, detail string, ok bool)
+	implCaveat      string
+	// entry: code reached without a reference the change can see.
+	entry func(r *run, s *model.Symbol) bool
+	// testCode: a node of a source file that is test code (Rust's
+	// #[cfg(test)] modules), which wires nothing.
+	testCode func(n *sitter.Node, src []byte) bool
 }
 
 var grammars = map[string]*grammar{"go": goGrammar, "typescript": tsGrammar}
@@ -73,6 +100,10 @@ func (g *grammar) callee(call *sitter.Node, src []byte) (name string, member boo
 	case fn.Kind() == g.member:
 		if p := fn.ChildByFieldName(g.property); p != nil {
 			return p.Utf8Text(src), true
+		}
+	case g.qualified != nil:
+		if name, member, ok := g.qualified(fn, src); ok {
+			return name, member
 		}
 	}
 	return "", false

@@ -156,7 +156,7 @@ func (is *islands) walk(p string, spans []span) {
 	g := file.g
 	sitterutil.Walk(file.tree.RootNode(), func(n *sitter.Node) bool {
 		switch {
-		case g.opaque[n.Kind()]:
+		case g.opaque[n.Kind()], g.testCode != nil && g.testCode(n, file.src):
 			return false
 		case n.Kind() == "export_statement":
 			defaultExport(n, file.src, spans)
@@ -314,7 +314,31 @@ func (is *islands) oldText(p string) string {
 			lines[l-1] = ""
 		}
 	}
+	is.blankTests(p, lines)
 	return strings.Join(lines, "\n")
+}
+
+// blankTests blanks the lines of a file's test code, for a grammar that
+// marks test code inside source files: a name that only tests use does not
+// wire a symbol.
+func (is *islands) blankTests(p string, lines []string) {
+	g := grammars[is.language(p)]
+	if g == nil || g.testCode == nil {
+		return
+	}
+	file := is.r.file(is.r.in.Target, p)
+	if file == nil {
+		return
+	}
+	sitterutil.Walk(file.tree.RootNode(), func(n *sitter.Node) bool {
+		if !g.testCode(n, file.src) {
+			return true
+		}
+		for l := sitterutil.Line(n); l <= sitterutil.EndLine(n) && l <= len(lines); l++ {
+			lines[l-1] = ""
+		}
+		return false
+	})
 }
 
 func isComment(line string) bool {
@@ -355,6 +379,9 @@ var (
 // under pages/, and every symbol of a *.config.* file. Default exports are
 // found by the walk.
 func (is *islands) entryPoint(s *model.Symbol) bool {
+	if g := grammars[is.language(s.File)]; g != nil && g.entry != nil {
+		return g.entry(is.r, s)
+	}
 	if is.language(s.File) == goGrammar.id {
 		return s.Name == "main" || s.Name == "init" || s.Exported && !underInternal(s.File)
 	}

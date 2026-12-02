@@ -25,6 +25,9 @@ type param struct {
 
 // paramList is a callable's parameters in order, the receiver left out.
 func (g *grammar) paramList(fn *sitter.Node, src []byte) []param {
+	if g.parameters != nil {
+		return g.parameters(fn, src)
+	}
 	if g == goGrammar {
 		return goParamList(fn, src)
 	}
@@ -233,6 +236,11 @@ func unread(c *callable) []string {
 		}
 		return true
 	})
+	if c.file.g.reads != nil {
+		for _, name := range c.file.g.reads(c.body, c.file.src) {
+			used[name] = true
+		}
+	}
 	var out []string
 	for _, p := range c.file.g.paramList(c.fn, c.file.src) {
 		if p.name != "" && !strings.HasPrefix(p.name, "_") && !used[p.name] {
@@ -385,6 +393,9 @@ func (r *run) tsSubclasses(name string) (source []string, tests int) {
 // code and tests, with the detail to report; ok is false for anything that
 // is not an abstraction this detector reads.
 func (r *run) implementations(f *file, s *model.Symbol) (impls []string, tests int, detail string, ok bool) {
+	if f.g.implementations != nil {
+		return f.g.implementations(r, f, s)
+	}
 	switch f.g {
 	case goGrammar:
 		methods, ok := goInterfaceMethods(f, s)
@@ -418,8 +429,11 @@ func singleImplementations(r *run, _ config.Judgement) []found {
 			continue
 		}
 		if impls, tests, detail, ok := r.implementations(f, s); ok && len(impls) == 1 && tests == 0 {
-			out = append(out, found{c: &callable{sym: s, file: f}, detail: fmt.Sprintf(detail, impls[0]),
-				caveat: "implementations are matched by method name (Go) or extends clause (TypeScript) across the repository; generated, vendored and unsupported files are not seen"})
+			caveat := "implementations are matched by method name (Go) or extends clause (TypeScript) across the repository; generated, vendored and unsupported files are not seen"
+			if f.g.implCaveat != "" {
+				caveat = f.g.implCaveat
+			}
+			out = append(out, found{c: &callable{sym: s, file: f}, detail: fmt.Sprintf(detail, impls[0]), caveat: caveat})
 		}
 	}
 	return out

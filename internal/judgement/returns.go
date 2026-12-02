@@ -13,6 +13,9 @@ import (
 // resultNodes lists, for each value a callable returns (errors left out), the
 // expressions it is returned as.
 func (r *run) resultNodes(c *callable) [][]*sitter.Node {
+	if c.file.g.results != nil {
+		return c.file.g.results(r, c)
+	}
 	if c.file.g == goGrammar {
 		return goResults(c)
 	}
