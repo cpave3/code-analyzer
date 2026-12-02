@@ -34,6 +34,13 @@ type CognitiveSpec struct {
 	// Nesting kind only in some forms (Rust's let-else: a let declaration
 	// with an else block). nil for languages without such a form.
 	Conditional func(n *sitter.Node) bool
+	// Branches, when set, returns an if's consequence and alternative for a
+	// grammar that does not name them in fields (Kotlin). nil reads the
+	// consequence and alternative fields.
+	Branches func(n *sitter.Node) (consequence, alternative *sitter.Node)
+	// Callee, when set, returns what a call calls for a grammar without a
+	// function field (Kotlin). nil reads the function field.
+	Callee func(call *sitter.Node) *sitter.Node
 }
 
 // Cognitive is the cognitive complexity of a callable's body. name is the
@@ -90,6 +97,9 @@ func (c *cognitive) ifChain(n *sitter.Node, nesting int, elseIf bool) {
 		c.total += 1 + nesting
 	}
 	cons, alt := n.ChildByFieldName("consequence"), n.ChildByFieldName("alternative")
+	if c.spec.Branches != nil {
+		cons, alt = c.spec.Branches(n)
+	}
 	for i := uint(0); i < n.ChildCount(); i++ {
 		switch ch := n.Child(i); {
 		case cons != nil && ch.Id() == cons.Id():
@@ -153,6 +163,9 @@ func (c *cognitive) logical(n *sitter.Node, nesting int) {
 // recursive: a call of the callable's own name, unqualified.
 func (c *cognitive) recursive(call *sitter.Node) bool {
 	fn := call.ChildByFieldName("function")
+	if c.spec.Callee != nil {
+		fn = c.spec.Callee(call)
+	}
 	return c.name != "" && fn != nil && fn.Kind() == "identifier" && fn.Utf8Text(c.src) == c.name
 }
 
