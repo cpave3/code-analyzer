@@ -75,30 +75,73 @@ func (r *run) churnItem(g []string, units map[string]*churnUnit, main []string) 
 	return f, true
 }
 
-// churnUnits are the units the change touched in source files.
+// churnUnits are the units the change touched in source files: those of
+// its changed symbols and those of its changed files. A unit changed
+// behaviour when a symbol in it did, or when one of its changed files has no
+// churn symbol (the change is elsewhere: imports, package-level code) or
+// changed its imports.
 func churnUnits(cs *change.Set, base, target *index.Snapshot) map[string]*churnUnit {
 	units := map[string]*churnUnit{}
+	churned := map[string]bool{} // target files with a churn symbol
 	for _, sc := range cs.Symbols {
-		p, snap := sc.Primary(), target
+		snap := target
 		if sc.Target == nil {
 			snap = base
 		}
-		f := snap.Files[p.File]
-		if f == nil || f.Class != model.ClassSource || !f.Supported() {
+		u := unitOf(units, snap, sc.Primary().File)
+		if u == nil {
 			continue
-		}
-		u := f.Adapter.PackageOf(p.File)
-		if units[u] == nil {
-			units[u] = &churnUnit{lang: f.Language}
 		}
 		switch sc.Status {
 		case change.SymFormatting, change.SymMoved, change.SymRenamed:
-			units[u].churn = append(units[u].churn, sc.Target)
+			u.churn = append(u.churn, sc.Target)
+			churned[sc.Target.File] = true
 		default:
-			units[u].behavioural = true
+			u.behavioural = true
+		}
+	}
+	for _, fc := range cs.Files {
+		old := cmp.Or(fc.OldPath, fc.Path)
+		u := unitOf(units, target, fc.Path)
+		if u == nil {
+			u = unitOf(units, base, old)
+		}
+		if u != nil && (!churned[fc.Path] || !sameImports(base.Files[old], target.Files[fc.Path])) {
+			u.behavioural = true
 		}
 	}
 	return units
+}
+
+// unitOf is the unit of a supported source file, added to units (nil for
+// any other file).
+func unitOf(units map[string]*churnUnit, snap *index.Snapshot, path string) *churnUnit {
+	f := snap.Files[path]
+	if f == nil || f.Class != model.ClassSource || !f.Supported() {
+		return nil
+	}
+	name := f.Adapter.PackageOf(path)
+	if units[name] == nil {
+		units[name] = &churnUnit{lang: f.Language}
+	}
+	return units[name]
+}
+
+// sameImports: both sides exist and import the same paths under the same
+// names.
+func sameImports(a, b *index.File) bool {
+	if a == nil || b == nil || a.Parsed == nil || b.Parsed == nil {
+		return false
+	}
+	key := func(f *index.File) []string {
+		var out []string
+		for _, im := range f.Parsed.Imports {
+			out = append(out, im.Name+" "+im.Path)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(key(a), key(b))
 }
 
 // localGroups joins units of one language within two hops of each other in

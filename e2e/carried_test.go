@@ -189,3 +189,26 @@ func TestUnrelatedChurnCountsTypes(t *testing.T) {
 	got, _ := judgedIn(t, dir)
 	wantSignals(t, "type churn", signals(got, "unrelated-churn"), "B unrelated-churn")
 }
+
+// A main change that only swaps an import (function bodies unchanged) is a
+// unit of the change: the reformat of an unrelated b.B is still asked about.
+// A reformat that also changes imports is not churn.
+func TestUnrelatedChurnImportOnlyMainChange(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	a := func(alias string) string {
+		return "package a\n\nimport " + alias + " \"strings\"\n\n// A trims.\nfunc A(s string) string {\n\treturn str.TrimSpace(s)\n}\n"
+	}
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n", "a/a.go": a("str"),
+		"b/b.go": "package b\n\n// B is a value.\nfunc B() int {\n\treturn 1\n}\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"a/a.go": strings.Replace(a("str"), "import str \"strings\"", "import (\n\tstr \"strings\"\n\t_ \"unicode\"\n)", 1),
+		"b/b.go": "package b\n\n// B is a value.\nfunc B() int {\n\n\treturn 1\n}\n"})
+	got, _ := judgedIn(t, dir)
+	wantSignals(t, "import-only main change", signals(got, "unrelated-churn"), "B unrelated-churn")
+	// b's reformat also adds an import: b changed more than layout.
+	gofile(t, dir, map[string]string{"b/b.go": "package b\n\nimport _ \"unicode\"\n\n// B is a value.\nfunc B() int {\n\n\treturn 1\n}\n"})
+	got, _ = judgedIn(t, dir)
+	wantSignals(t, "b imports too", signals(got, "unrelated-churn"))
+}
