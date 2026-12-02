@@ -454,7 +454,7 @@ func NewCheckReport(repo, cfgHash string, baseRev, targetRev report.Revision, ba
 		r.Scope.Paths = []string{}
 	}
 	r.Size = size(cs)
-	r.Size.addContext(cs, target)
+	r.Size.addContext(cs, base, target)
 	r.API, r.Dependencies = apiChanges(cs, base, target, scope), dependencyChanges(base, target, scope)
 	r.Ledger = ledger(before.Codebase, after.Codebase)
 	r.Changed = changed(base, target, cs)

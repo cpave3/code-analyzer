@@ -1,6 +1,7 @@
 package scorev2
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"math"
@@ -118,25 +119,40 @@ type ChangeSize struct {
 	UnsupportedChangedFiles map[string]int `json:"unsupportedChangedSourceFilesByLanguage"`
 	// Set by check only: changed test files and their lines (context, not
 	// evidence of correctness), and changed source or test files that have
-	// syntax errors, whose metrics come from error recovery.
-	ChangedTestFiles int      `json:"changedTestFiles,omitempty"`
-	ChangedTestLines int      `json:"changedTestLines,omitempty"`
-	SyntaxErrorFiles []string `json:"syntaxErrorFiles,omitempty"`
+	// syntax errors in the target, and in the base, whose metrics come from
+	// error recovery.
+	ChangedTestFiles     int      `json:"changedTestFiles,omitempty"`
+	ChangedTestLines     int      `json:"changedTestLines,omitempty"`
+	SyntaxErrorFiles     []string `json:"syntaxErrorFiles,omitempty"`
+	BaseSyntaxErrorFiles []string `json:"baseSyntaxErrorFiles,omitempty"`
 }
 
 // addContext sets what a check states besides the size: test churn, and the
-// changed files whose syntax errors make their metrics unreliable.
-func (s *ChangeSize) addContext(cs *change.Set, target *index.Snapshot) {
+// changed files whose syntax errors, on either side, make their metrics
+// unreliable (a path that exists only in the base is named on its side).
+func (s *ChangeSize) addContext(cs *change.Set, base, target *index.Snapshot) {
 	for _, f := range cs.Files {
 		if f.Class == model.ClassTest {
 			s.ChangedTestFiles++
 			s.ChangedTestLines += f.Added + f.Deleted
 		}
-		if t := target.Files[f.Path]; t != nil && t.Parsed != nil && len(t.Parsed.ParseErrors) > 0 && (f.Class == model.ClassSource || f.Class == model.ClassTest) {
+		if f.Class != model.ClassSource && f.Class != model.ClassTest {
+			continue
+		}
+		if syntaxErrors(target, f.Path) {
 			s.SyntaxErrorFiles = append(s.SyntaxErrorFiles, f.Path)
+		}
+		if old := cmp.Or(f.OldPath, f.Path); syntaxErrors(base, old) {
+			s.BaseSyntaxErrorFiles = append(s.BaseSyntaxErrorFiles, old)
 		}
 	}
 	sort.Strings(s.SyntaxErrorFiles)
+	sort.Strings(s.BaseSyntaxErrorFiles)
+}
+
+func syntaxErrors(snap *index.Snapshot, path string) bool {
+	f := snap.Files[path]
+	return f != nil && f.Parsed != nil && len(f.Parsed.ParseErrors) > 0
 }
 
 // contextText is the test churn, for the line that states the change.
@@ -156,12 +172,17 @@ func (s ChangeSize) SizeRows(w io.Writer) {
 	}
 }
 
-// syntaxErrorText names the changed files with syntax errors, or "".
+// syntaxErrorText names the changed files with syntax errors, on each side,
+// or "".
 func (s ChangeSize) syntaxErrorText() string {
-	if len(s.SyntaxErrorFiles) == 0 {
-		return ""
+	var parts []string
+	if len(s.SyntaxErrorFiles) > 0 {
+		parts = append(parts, strings.Join(s.SyntaxErrorFiles, ", ")+": syntax errors; their metrics come from error recovery and may be wrong")
 	}
-	return strings.Join(s.SyntaxErrorFiles, ", ") + ": syntax errors; their metrics come from error recovery and may be wrong"
+	if len(s.BaseSyntaxErrorFiles) > 0 {
+		parts = append(parts, strings.Join(s.BaseSyntaxErrorFiles, ", ")+" in the base: syntax errors; the before measurements come from error recovery and may be wrong")
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Step is one first-parent step's ledger.

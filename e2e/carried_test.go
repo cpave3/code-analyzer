@@ -35,8 +35,30 @@ func TestCheckStatesSyntaxErrorsAndTestChurn(t *testing.T) {
 	if ck.Size.ChangedTestFiles != 1 || ck.Size.ChangedTestLines == 0 || len(ck.Size.SyntaxErrorFiles) != 0 {
 		t.Errorf("test churn: %+v", ck.Size)
 	}
-	if ck, _ = checked(t, "edge", "base", "mixed"); ck.Size.ChangedTestFiles != 0 || len(ck.Size.SyntaxErrorFiles) != 0 {
+	if ck, _ = checked(t, "edge", "base", "mixed"); ck.Size.ChangedTestFiles != 0 || len(ck.Size.SyntaxErrorFiles)+len(ck.Size.BaseSyntaxErrorFiles) != 0 {
 		t.Errorf("neither: %+v", ck.Size)
+	}
+	// The reverse change fixes the syntax error: the before measurements
+	// were the unreliable ones.
+	ck, _ = checked(t, "edge", "parse-error", "base")
+	if len(ck.Size.SyntaxErrorFiles) != 0 || strings.Join(ck.Size.BaseSyntaxErrorFiles, ",") != "util/util.go" {
+		t.Errorf("fixed parse error: %+v", ck.Size)
+	}
+	a := cli(t, "analyze", "--repo", repos["edge"], "--base", "parse-error", "--target", "base", "--no-cache").stdout
+	if !strings.Contains(a, "| Not reliably measured | util/util.go in the base: syntax errors") {
+		t.Errorf("analyze:\n%s", a)
+	}
+	// A broken file the change deletes exists only in the base.
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"p/ok.go": "package p\n\n// A is one.\nfunc A() int { return 1 }\n", "p/broken.go": "package p\n\nfunc B() int { return (\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	git(t, dir, "rm", "-q", "p/broken.go")
+	got, _ := judgedIn(t, dir)
+	if strings.Join(got.Size.BaseSyntaxErrorFiles, ",") != "p/broken.go" || len(got.Size.SyntaxErrorFiles) != 0 {
+		t.Errorf("deleted broken file: %+v", got.Size)
 	}
 }
 
