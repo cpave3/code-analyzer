@@ -128,7 +128,7 @@ func reportable(w *lrust.Workspace, f *rules.File, t lrust.UseTree, name string)
 		return true
 	}
 	res, ok := w.Resolve(f.Path, t.Path)
-	if !ok || res.File == "" || len(res.Rest) != 1 {
+	if !ok || res.File == "" || res.Item == "" || len(res.Rest) != 0 {
 		return false
 	}
 	pf := w.Parsed(res.File)
@@ -136,7 +136,7 @@ func reportable(w *lrust.Workspace, f *rules.File, t lrust.UseTree, name string)
 		return false
 	}
 	for _, s := range pf.Symbols {
-		if s.Name == res.Rest[0] && s.Container == "" && s.Kind == model.KindType {
+		if s.Name == res.Item && s.Container == "" && s.Kind == model.KindType {
 			return s.Signature != "trait"
 		}
 	}

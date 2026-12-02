@@ -76,7 +76,7 @@ func anchoredUse(imp model.Import) []string {
 // file no target reaches).
 func missingName(w *lrust.Workspace, read func(string) ([]byte, error), from string, imp model.Import) string {
 	res, ok := w.Resolve(from, strings.Split(imp.Path, "::"))
-	if !ok || res.File == "" || len(res.Rest) == 0 || res.Rest[0] == "*" || res.Rest[0] == "self" {
+	if !ok || res.File == "" || res.Item != "" || len(res.Rest) == 0 || res.Rest[0] == "*" || res.Rest[0] == "self" {
 		return ""
 	}
 	if pf := w.Parsed(res.File); pf == nil || slices.ContainsFunc(pf.Imports, func(imp model.Import) bool { return strings.HasSuffix(imp.Path, "::*") }) {

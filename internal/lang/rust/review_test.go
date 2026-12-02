@@ -2,6 +2,7 @@ package rust
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cameron/code-evaluator/internal/model"
@@ -155,5 +156,57 @@ func TestReexportedItemStopsAtItsModule(t *testing.T) {
 		if slices.Contains(got, wrong) {
 			t.Errorf("edge %s goes through an item's name into a child module", wrong)
 		}
+	}
+}
+
+// Re-export retest of 6c67588 (bundle codeeval-6c67588-neighbours): each
+// user module's path must reach the module file that declares what it
+// names. Chains of item re-exports stay items; a glob re-export of a
+// module, and an alias of an inline module, lead into the module.
+func TestReexportChains(t *testing.T) {
+	g, _ := New().BuildGraph(graphInput(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"reexports\"\nedition = \"2021\"\n",
+		"src/lib.rs": "pub mod real;\npub mod first;\npub mod second;\npub mod globbed;\npub use real::Choice as Alias;\npub mod outer { pub mod leaf; }\npub use outer as InlineAlias;\n" +
+			"pub mod user_item_chain;\npub mod user_module_chain;\npub mod user_glob_module;\npub mod user_glob_item;\npub mod user_enum_alias;\npub mod user_enum_chain;\npub mod user_inline_alias;\npub mod cycle_a;\npub mod cycle_b;\npub mod user_cycle;\n",
+		"src/real.rs":              "pub struct Thing;\nimpl Thing { pub fn work() {} }\npub mod work;\npub enum Choice { Variant }\npub mod Variant;\n",
+		"src/real/work.rs":         "pub fn unrelated() {}\n",
+		"src/real/Variant.rs":      "pub fn unrelated() {}\n",
+		"src/outer/leaf.rs":        "pub fn run() {}\n",
+		"src/first.rs":             "pub use crate::real::Thing as First;\npub use crate::real as Module;\npub use crate::real::Choice as Choice;\n",
+		"src/second.rs":            "pub use crate::first::First as Second;\npub use crate::first::Module as Module;\npub use crate::first::Choice as Choice;\n",
+		"src/globbed.rs":           "pub use crate::real::*;\n",
+		"src/user_item_chain.rs":   "pub fn run() { crate::second::Second::work(); }\n",
+		"src/user_module_chain.rs": "pub fn run() { crate::second::Module::work::unrelated(); }\n",
+		"src/user_glob_module.rs":  "pub fn run() { crate::globbed::work::unrelated(); }\n",
+		"src/user_glob_item.rs":    "pub fn run() { crate::globbed::Thing::work(); }\n",
+		"src/user_enum_alias.rs":   "pub fn run() { let _ = crate::Alias::Variant; }\n",
+		"src/user_enum_chain.rs":   "pub fn run() { let _ = crate::second::Choice::Variant; }\n",
+		"src/user_inline_alias.rs": "pub fn run() { crate::InlineAlias::leaf::run(); }\n",
+		// a re-export cycle (not valid Rust) must end, not loop
+		"src/cycle_a.rs":    "pub use crate::cycle_b::X;\n",
+		"src/cycle_b.rs":    "pub use crate::cycle_a::X;\n",
+		"src/user_cycle.rs": "pub fn run() { crate::cycle_a::X::f(); }\n",
+	}))
+	from := map[string][]string{}
+	for _, e := range edges(g) {
+		if f, to, ok := strings.Cut(e, " -> "); ok && strings.HasPrefix(f, "src/user_") {
+			from[f] = append(from[f], to)
+		}
+	}
+	for user, want := range map[string]string{
+		"src/user_item_chain.rs":   "src/real.rs",
+		"src/user_module_chain.rs": "src/real/work.rs",
+		"src/user_glob_module.rs":  "src/real/work.rs",
+		"src/user_glob_item.rs":    "src/real.rs",
+		"src/user_enum_alias.rs":   "src/real.rs",
+		"src/user_enum_chain.rs":   "src/real.rs",
+		"src/user_inline_alias.rs": "src/outer/leaf.rs",
+	} {
+		if !slices.Equal(from[user], []string{want}) {
+			t.Errorf("%s -> %v, want [%s]", user, from[user], want)
+		}
+	}
+	if len(from["src/user_cycle.rs"]) != 1 {
+		t.Errorf("cycle: %v", from["src/user_cycle.rs"])
 	}
 }
