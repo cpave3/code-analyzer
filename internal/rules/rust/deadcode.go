@@ -135,10 +135,20 @@ func reportable(w *lrust.Workspace, f *rules.File, t lrust.UseTree, name string)
 	if pf == nil {
 		return false
 	}
+	// the item itself, in its inline module: every declaration of that name
+	// there must be a type that is not a trait (cfg variants or a name
+	// declared twice leave it open, and a gate does not guess)
+	kinds := map[string]bool{}
 	for _, s := range pf.Symbols {
-		if s.Name == res.Item && s.Container == "" && s.Kind == model.KindType {
-			return s.Signature != "trait"
+		if s.Name == res.Item && s.Container == res.ItemIn {
+			kinds[s.Kind+" "+s.Signature] = true
 		}
+	}
+	if len(kinds) != 1 {
+		return false
+	}
+	for k := range kinds {
+		return strings.HasPrefix(k, model.KindType+" ") && k != model.KindType+" trait"
 	}
 	return false
 }

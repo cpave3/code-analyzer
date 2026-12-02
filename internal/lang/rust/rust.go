@@ -43,7 +43,7 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tsrust.Language())} }
 
 func (a *Adapter) ID() string           { return "rust" }
-func (a *Adapter) Version() string      { return "rust-adapter/5+tree-sitter-rust/0.24.2" }
+func (a *Adapter) Version() string      { return "rust-adapter/6+tree-sitter-rust/0.24.2" }
 func (a *Adapter) Extensions() []string { return []string{".rs"} }
 
 // capabilities are what the adapter extracts, with how faithfully.
@@ -186,21 +186,76 @@ func (p *fileParser) items(n *sitter.Node, mod []string) {
 func (p *fileParser) module(c *sitter.Node, mod []string) {
 	name := p.text(c.ChildByFieldName("name"))
 	imp := model.Import{Path: strings.Join(append(append([]string{"self"}, mod...), name), "::"), Name: "mod", Line: line(c)}
-	if body := c.ChildByFieldName("body"); body != nil {
-		imp.Name = "mod inline"
-		p.pf.Imports = append(p.pf.Imports, imp)
-		p.items(body, append(append([]string{}, mod...), name))
-		return
-	}
+	var d ModDecl
 	for _, a := range Attributes(c) {
 		switch AttrPath(a, p.src) {
 		case "path":
-			imp.Name = "mod path=" + strings.Trim(AttrArgs(a, p.src), `"`)
+			d.PathAttr = strings.Trim(AttrArgs(a, p.src), `"`)
 		case "cfg":
-			imp.Name += " cfg"
+			d.Cfg = true
 		}
 	}
+	d.Vis = Visibility(c, p.src)
+	body := c.ChildByFieldName("body")
+	d.Inline = body != nil
+	imp.Name = d.String()
 	p.pf.Imports = append(p.pf.Imports, imp)
+	if body != nil {
+		p.items(body, append(append([]string{}, mod...), name))
+	}
+}
+
+// ModDecl is a mod declaration as its import's Name records it:
+// "mod[ inline][ path=X][ cfg][ vis=V]".
+type ModDecl struct {
+	Inline   bool
+	PathAttr string // #[path = "..."]
+	Cfg      bool   // a #[cfg(...)] gates it
+	Vis      string // its visibility, "" when private
+}
+
+func (d ModDecl) String() string {
+	s := "mod"
+	if d.Inline {
+		s += " inline"
+	}
+	if d.PathAttr != "" {
+		s += " path=" + d.PathAttr
+	}
+	if d.Cfg {
+		s += " cfg"
+	}
+	if d.Vis != "" {
+		s += " vis=" + d.Vis
+	}
+	return s
+}
+
+// ParseModDecl reads an import's Name as a mod declaration (ok false for
+// any other import).
+func ParseModDecl(name string) (d ModDecl, ok bool) {
+	rest, ok := strings.CutPrefix(name, "mod")
+	if !ok || rest != "" && rest[0] != ' ' {
+		return ModDecl{}, false
+	}
+	if i := strings.LastIndex(rest, " vis="); i >= 0 {
+		rest, d.Vis = rest[:i], rest[i+len(" vis="):]
+	}
+	rest, d.Cfg = strings.CutSuffix(rest, " cfg")
+	rest, d.Inline = strings.CutPrefix(rest, " inline")
+	d.PathAttr = strings.TrimPrefix(rest, " path=")
+	return d, true
+}
+
+// Visibility is an item's visibility modifier with spaces removed (pub,
+// pub(crate), pub(super), pub(self), pub(incrate::a)), "" when private.
+func Visibility(n *sitter.Node, src []byte) string {
+	for i := uint(0); i < n.NamedChildCount(); i++ {
+		if v := n.NamedChild(i); v.Kind() == "visibility_modifier" {
+			return strings.Join(strings.Fields(v.Utf8Text(src)), "")
+		}
+	}
+	return ""
 }
 
 // externCrate records `extern crate name (as alias);`.
@@ -256,7 +311,7 @@ func (p *fileParser) typeDecl(n *sitter.Node, container, kind string, exported b
 	if t := n.ChildByFieldName("type"); t != nil && kind == "type" {
 		p.tokens(t, &fb)
 	}
-	sym := model.Symbol{Name: p.text(n.ChildByFieldName("name")), Container: container, Kind: model.KindType, Exported: exported,
+	sym := model.Symbol{Name: p.text(n.ChildByFieldName("name")), Container: container, Kind: model.KindType, Exported: exported, Visibility: Visibility(n, p.src),
 		StartLine: line(n), EndLine: endLine(n), ExactFP: fb.Exact(), StructFP: fb.Struct(), Tokens: fb.Tokens(), Signature: kind}
 	sym.InErrorRegion = p.errs.In(sym.StartLine, sym.EndLine)
 	p.add(n, sym)
@@ -268,7 +323,7 @@ func (p *fileParser) function(n *sitter.Node, container, kind string, exported b
 	if body == nil || name == "" {
 		return
 	}
-	sym := model.Symbol{Name: name, Container: container, Kind: kind, Exported: exported, StartLine: line(n), EndLine: endLine(n)}
+	sym := model.Symbol{Name: name, Container: container, Kind: kind, Exported: exported, Visibility: Visibility(n, p.src), StartLine: line(n), EndLine: endLine(n)}
 	params, ret, tps := n.ChildByFieldName("parameters"), n.ChildByFieldName("return_type"), n.ChildByFieldName("type_parameters")
 	sym.Signature = norm(p.text(tps)) + norm(p.text(params))
 	if ret != nil {

@@ -43,6 +43,7 @@ type Workspace struct {
 
 	modules  map[string]Module
 	children map[string]map[string]string // file -> child module name -> file (an inline module maps to its own file)
+	vis      map[string]string            // file + "\x00" + child module name -> its visibility ("" private)
 	libs     map[string]*Crate            // library crate name -> crate
 	parsed   func(string) *model.ParsedFile
 	exists   map[string]bool
@@ -55,7 +56,7 @@ var Builtin = map[string]bool{"std": true, "core": true, "alloc": true, "proc_ma
 // vendored code), finds each package's targets and walks their module trees.
 // parsed returns a file's parse result (nil when it has none).
 func LoadWorkspace(paths []string, read func(string) ([]byte, error), parsed func(string) *model.ParsedFile) *Workspace {
-	w := &Workspace{modules: map[string]Module{}, children: map[string]map[string]string{}, libs: map[string]*Crate{}, parsed: parsed, exists: map[string]bool{}}
+	w := &Workspace{modules: map[string]Module{}, children: map[string]map[string]string{}, vis: map[string]string{}, libs: map[string]*Crate{}, parsed: parsed, exists: map[string]bool{}}
 	for _, p := range paths {
 		w.exists[p] = true
 	}
@@ -185,19 +186,22 @@ func (w *Workspace) walk(c *Crate, file string, modPath []string, dir string) {
 	}
 	for _, imp := range pf.Imports {
 		segs := strings.Split(imp.Path, "::")[1:] // drop self
-		if !strings.HasPrefix(imp.Name, "mod") || len(segs) == 0 {
+		d, isMod := ParseModDecl(imp.Name)
+		if !isMod || len(segs) == 0 {
 			continue
 		}
-		if imp.Name == "mod inline" {
-			w.child(file, strings.Join(segs, "::"), file)
+		key := strings.Join(segs, "::")
+		w.vis[file+"\x00"+key] = d.Vis
+		if d.Inline {
+			w.child(file, key, file)
 			continue
 		}
-		target, tried := w.locate(file, dir, imp.Name, segs)
+		target, tried := w.locate(file, dir, d.PathAttr, segs)
 		if target == "" {
-			w.Missing = append(w.Missing, MissingMod{File: file, Name: segs[len(segs)-1], Line: imp.Line, Cfg: strings.HasSuffix(imp.Name, " cfg"), Tried: tried})
+			w.Missing = append(w.Missing, MissingMod{File: file, Name: segs[len(segs)-1], Line: imp.Line, Cfg: d.Cfg, Tried: tried})
 			continue
 		}
-		w.child(file, strings.Join(segs, "::"), target)
+		w.child(file, key, target)
 		if _, seen := w.modules[target]; seen {
 			continue
 		}
@@ -206,7 +210,7 @@ func (w *Workspace) walk(c *Crate, file string, modPath []string, dir string) {
 		// children live in foo/ beside foo.rs, or beside a mod.rs or a file
 		// loaded through #[path]
 		next := strings.TrimSuffix(target, ".rs")
-		if path.Base(target) == "mod.rs" || strings.HasPrefix(imp.Name, "mod path=") {
+		if path.Base(target) == "mod.rs" || d.PathAttr != "" {
 			next = path.Dir(target)
 		}
 		w.walk(c, target, mp, next)
@@ -216,16 +220,16 @@ func (w *Workspace) walk(c *Crate, file string, modPath []string, dir string) {
 // locate finds the file of `mod name;` declared in file (inside the inline
 // modules segs[:len-1]): name.rs or name/mod.rs in the child directory, or
 // the #[path] given. It returns the paths it tried.
-func (w *Workspace) locate(file, dir, decl string, segs []string) (string, []string) {
+func (w *Workspace) locate(file, dir, pathAttr string, segs []string) (string, []string) {
 	name, inline := segs[len(segs)-1], segs[:len(segs)-1]
 	childDir := path.Join(append([]string{dir}, inline...)...)
 	tried := []string{path.Join(childDir, name+".rs"), path.Join(childDir, name, "mod.rs")}
-	if attr, ok := strings.CutPrefix(decl, "mod path="); ok {
+	if pathAttr != "" {
 		base := path.Dir(file)
 		if len(inline) > 0 {
 			base = childDir
 		}
-		tried = []string{path.Clean(path.Join(base, strings.TrimSuffix(attr, " cfg")))}
+		tried = []string{path.Clean(path.Join(base, pathAttr))}
 	}
 	for _, t := range tried {
 		if w.exists[t] {
@@ -306,7 +310,11 @@ type Resolution struct {
 	// could not find. Rest are the names after the item, or from the name
 	// not found on.
 	Item string
-	Rest []string
+	// ItemIn is the inline module path within File that declares Item
+	// (inner.deep for mod inner { mod deep { .. } }), "" at the file's top
+	// level: the symbol with Name Item and Container ItemIn.
+	ItemIn string
+	Rest   []string
 }
 
 // Resolve follows a path (crate::a::B, super::x, serde::Deserialize, a
@@ -324,6 +332,11 @@ func (w *Workspace) Resolve(from string, segs []string) (Resolution, bool) {
 type hop struct {
 	at   place
 	item string
+}
+
+// key identifies a hop: two globs that reach the same thing agree.
+func (h hop) key() string {
+	return h.at.file + "\x00" + strings.Join(h.at.inline, "::") + "\x00" + h.item
 }
 
 // trace resolves a path and also returns what it ends at, so a re-export of
@@ -409,7 +422,7 @@ func (w *Workspace) walkPath(at place, rest []string, seen map[string]bool) (Res
 		case !found:
 			return Resolution{File: at.file, Rest: rest[i:]}, hop{at: at, item: s}
 		case h.item != "":
-			return Resolution{File: h.at.file, Item: h.item, Rest: rest[i+1:]}, h
+			return Resolution{File: h.at.file, Item: h.item, ItemIn: strings.Join(h.at.inline, "."), Rest: rest[i+1:]}, h
 		}
 		at = h.at
 	}
@@ -458,18 +471,115 @@ func (w *Workspace) reexported(file, name string, seen map[string]bool) (hop, bo
 	return w.throughGlobs(file, globs, name, seen)
 }
 
-// throughGlobs looks a name up in the modules a file's glob re-exports name.
+// throughGlobs looks a name up in the modules a file's glob re-exports
+// name. A glob brings in only what is visible from the re-exporting module;
+// when two globs bring in the name (an ambiguity rustc rejects), the path
+// stops at the re-exporting file rather than guess.
 func (w *Workspace) throughGlobs(file string, globs [][]string, name string, seen map[string]bool) (hop, bool) {
+	viewer := place{file: file}
+	var hits []hop
 	for _, g := range globs {
 		_, end, ok := w.trace(file, g, seen)
 		if !ok || end.item != "" || end.at.file == "" {
 			continue // not a module
 		}
-		if h, found := w.lookup(end.at, name, seen); found {
-			return h, true
+		if h, found := w.lookupFrom(end.at, name, viewer, seen); found && !slices.ContainsFunc(hits, func(x hop) bool { return x.key() == h.key() }) {
+			hits = append(hits, h)
 		}
 	}
-	return hop{}, false
+	switch len(hits) {
+	case 0:
+		return hop{}, false
+	case 1:
+		return hits[0], true
+	}
+	return hop{at: viewer, item: name}, true
+}
+
+// lookupFrom is lookup for a name seen from another module: a child module
+// or declared item counts only when its visibility reaches viewer.
+func (w *Workspace) lookupFrom(at place, name string, viewer place, seen map[string]bool) (hop, bool) {
+	if child, ok := w.step(at, name); ok && w.visible(w.vis[at.file+"\x00"+strings.Join(append(append([]string{}, at.inline...), name), "::")], at, viewer) {
+		return hop{at: child}, true
+	}
+	if vis, ok := w.declared(at, name); ok && w.visible(vis, at, viewer) {
+		return hop{at: at, item: name}, true
+	}
+	key := at.file + "\x00" + strings.Join(at.inline, "::") + "\x00" + name
+	if len(at.inline) > 0 || seen[key] {
+		return hop{}, false
+	}
+	seen[key] = true
+	defer delete(seen, key)
+	return w.reexported(at.file, name, seen) // pub use: public by its own visibility
+}
+
+// visible: something declared in module decl with visibility vis can be
+// named from module viewer. Private (and pub(self)) reaches decl and its
+// descendants, pub(super) its parent's, pub(in path) that module's,
+// pub(crate) the crate, pub everything. A file in no module tree is judged
+// by whether it has a visibility at all.
+func (w *Workspace) visible(vis string, decl, viewer place) bool {
+	dm, okD := w.modules[decl.file]
+	vm, okV := w.modules[viewer.file]
+	if !okD || !okV {
+		return vis != ""
+	}
+	declPath := append(append([]string{}, dm.Path...), decl.inline...)
+	viewPath := append(append([]string{}, vm.Path...), viewer.inline...)
+	within := func(scope []string) bool {
+		return dm.Crate == vm.Crate && len(viewPath) >= len(scope) && slices.Equal(viewPath[:len(scope)], scope)
+	}
+	switch {
+	case vis == "pub":
+		return true
+	case vis == "pub(crate)":
+		return dm.Crate == vm.Crate
+	case vis == "pub(super)":
+		return within(declPath[:max(len(declPath)-1, 0)])
+	case strings.HasPrefix(vis, "pub(in"):
+		scope, ok := scopePath(strings.TrimSuffix(strings.TrimPrefix(vis, "pub(in"), ")"), declPath)
+		return ok && within(scope)
+	}
+	return within(declPath) // private, pub(self)
+}
+
+// scopePath is the module path a pub(in ...) restriction names, from the
+// declaring module's path.
+func scopePath(p string, declPath []string) ([]string, bool) {
+	segs := strings.Split(p, "::")
+	switch segs[0] {
+	case "crate":
+		return segs[1:], true
+	case "self":
+		return append(append([]string{}, declPath...), segs[1:]...), true
+	case "super":
+		up := 0
+		for up < len(segs) && segs[up] == "super" {
+			up++
+		}
+		if up > len(declPath) {
+			return nil, false
+		}
+		return append(append([]string{}, declPath[:len(declPath)-up]...), segs[up:]...), true
+	}
+	return nil, false
+}
+
+// declared is the visibility of a symbol a module declares at its level,
+// and whether it declares one.
+func (w *Workspace) declared(at place, name string) (string, bool) {
+	pf := w.parsed(at.file)
+	if pf == nil {
+		return "", false
+	}
+	container := strings.Join(at.inline, ".")
+	for _, s := range pf.Symbols {
+		if s.Name == name && s.Container == container {
+			return s.Visibility, true
+		}
+	}
+	return "", false
 }
 
 // binding reads a use import: its path, the name it binds (the last

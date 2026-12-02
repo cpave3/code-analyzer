@@ -108,3 +108,25 @@ func TestRustflagsForms(t *testing.T) {
 		"advisory sub/.cargo/config:2 config passes `--allow dead_code` to rustc in rustflags: lints are off for every build that reads it",
 	})
 }
+
+// A re-exported trait in an inline module is the trait, not a same-named
+// struct beside it: the import is needed for `.go()` and is not reported.
+// The mirror, an alias of a struct that nothing uses, is.
+func TestImportOfInlineTrait(t *testing.T) {
+	lib := `pub struct Extension;
+pub mod inner { pub trait Extension { fn go(&self); } impl Extension for () { fn go(&self) {} } }
+pub use inner::Extension as TraitAlias;
+pub mod shapes { pub struct Extension; }
+pub use shapes::Extension as StructAlias;
+pub mod user;
+pub mod other;
+`
+	expect(t, run(t, catalog.UnusedImport, map[string]string{
+		"Cargo.toml":   "[package]\nname = \"p\"\nedition = \"2021\"\n",
+		"src/lib.rs":   lib,
+		"src/user.rs":  "use crate::TraitAlias;\npub fn run() { ().go(); }\n",
+		"src/other.rs": "use crate::StructAlias;\npub fn run() {}\n",
+	}), []string{
+		"gate src/other.rs:1 use of crate::StructAlias is never referenced: nothing in the file names StructAlias",
+	})
+}

@@ -70,9 +70,13 @@ type Symbol struct {
 	Kind      string `json:"kind"`
 	Container string `json:"container,omitempty"` // receiver / enclosing type
 	Exported  bool   `json:"exported"`
-	Signature string `json:"signature,omitempty"`
-	StartLine int    `json:"startLine"`
-	EndLine   int    `json:"endLine"`
+	// Visibility is the declared visibility where a language scopes it
+	// (Rust: pub, pub(crate), pub(super), pub(in path)); "" for private, or
+	// for a language that does not set it.
+	Visibility string `json:"visibility,omitempty"`
+	Signature  string `json:"signature,omitempty"`
+	StartLine  int    `json:"startLine"`
+	EndLine    int    `json:"endLine"`
 
 	Metrics *Metrics `json:"metrics,omitempty"` // nil for non-callables
 

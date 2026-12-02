@@ -210,3 +210,52 @@ func TestReexportChains(t *testing.T) {
 		t.Errorf("cycle: %v", from["src/user_cycle.rs"])
 	}
 }
+
+// A glob re-export brings in only what is visible from the re-exporting
+// module: a private fn of a sibling is not (rustc resolves facade::work to
+// b.rs), a private child module is not, pub(super) only below its scope;
+// two visible candidates are ambiguous and the path stops at the facade.
+func TestGlobVisibility(t *testing.T) {
+	g, _ := New().BuildGraph(graphInput(t, map[string]string{
+		"Cargo.toml": "[package]\nname = \"p\"\nedition = \"2021\"\n",
+		"src/lib.rs": "pub mod a;\npub mod b;\npub mod facade;\npub mod user;\npub mod m;\npub mod modfacade;\npub mod moduser;\n" +
+			"pub mod both_a;\npub mod both_b;\npub mod both;\npub mod bothuser;\npub mod scoped;\npub mod scopeduser;\npub mod parent;\npub mod kiduser;\n",
+		"src/a.rs":            "fn work() {}\npub(super) fn near() {}\n",
+		"src/b.rs":            "pub fn work() {}\n",
+		"src/facade.rs":       "pub use crate::a::*;\npub use crate::b::*;\n",
+		"src/user.rs":         "pub fn run() { crate::facade::work(); }\n",
+		"src/m.rs":            "mod hidden;\npub mod shown;\npub fn hidden() {}\n",
+		"src/m/hidden.rs":     "pub fn f() {}\n",
+		"src/m/shown.rs":      "pub fn f() {}\n",
+		"src/modfacade.rs":    "pub use crate::m::*;\n",
+		"src/moduser.rs":      "pub fn run() { crate::modfacade::shown::f(); crate::modfacade::hidden(); }\n",
+		"src/both_a.rs":       "pub fn dup() {}\n",
+		"src/both_b.rs":       "pub fn dup() {}\n",
+		"src/both.rs":         "pub use crate::both_a::*;\npub use crate::both_b::*;\n",
+		"src/bothuser.rs":     "pub fn run() { crate::both::dup(); }\n",
+		"src/scoped.rs":       "pub mod inner;\npub use self::inner::*;\n",
+		"src/scoped/inner.rs": "pub(super) fn close() {}\nfn private() {}\npub mod deep { pub use super::*; }\n",
+		"src/scopeduser.rs":   "pub fn run() { crate::scoped::close(); }\n",
+		// a child's glob of its parent sees the parent's private items
+		"src/parent.rs":     "fn secret() {}\npub mod kid;\n",
+		"src/parent/kid.rs": "pub use super::*;\n",
+		"src/kiduser.rs":    "pub fn run() { crate::parent::kid::secret(); }\n",
+	}))
+	from := map[string][]string{}
+	for _, e := range edges(g) {
+		if f, to, ok := strings.Cut(e, " -> "); ok {
+			from[f] = append(from[f], to)
+		}
+	}
+	for user, want := range map[string][]string{
+		"src/user.rs":       {"src/b.rs"},
+		"src/moduser.rs":    {"src/m.rs", "src/m/shown.rs"}, // hidden() is m.rs's fn, not the private module
+		"src/bothuser.rs":   {"src/both.rs"},
+		"src/scopeduser.rs": {"src/scoped/inner.rs"}, // pub(super) close is visible from scoped.rs, its parent
+		"src/kiduser.rs":    {"src/parent.rs"},
+	} {
+		if !slices.Equal(from[user], want) {
+			t.Errorf("%s -> %v, want %v", user, from[user], want)
+		}
+	}
+}
