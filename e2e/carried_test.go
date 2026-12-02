@@ -173,3 +173,19 @@ func Run(t T, x int) int {
 		}
 	}
 }
+
+// Churn on a type is churn: a behaviour change in a.A and a reformatted
+// struct in an unrelated package b.
+func TestUnrelatedChurnCountsTypes(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
+		"a/a.go": "package a\n\n// A is a value.\nfunc A() int {\n\treturn 1\n}\n",
+		"b/b.go": "package b\n\n// B is a pair.\ntype B struct {\n\tX int\n\tY int\n}\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"a/a.go": "package a\n\n// A is a value.\nfunc A() int {\n\treturn 2\n}\n",
+		"b/b.go": "package b\n\n// B is a pair.\ntype B struct {\n\tX int\n\n\tY int\n}\n"})
+	got, _ := judgedIn(t, dir)
+	wantSignals(t, "type churn", signals(got, "unrelated-churn"), "B unrelated-churn")
+}

@@ -120,6 +120,25 @@ func parse(snap *index.Snapshot, path string) *file {
 	return &file{g: grammars[f.Language], src: src, tree: tree}
 }
 
+// anchor is a symbol as an item's anchor, for a detector that needs its name,
+// place and source (for suppression comments) but not its syntax: any
+// symbol, callable or not, in a file of any language with an adapter.
+func (r *run) anchor(snap *index.Snapshot, s *model.Symbol) *callable {
+	f := snap.Files[s.File]
+	if f == nil || !f.Supported() {
+		return nil
+	}
+	src, err := snap.Content(s.File)
+	if err != nil {
+		return nil
+	}
+	g := grammars[f.Language]
+	if g == nil {
+		g = &grammar{id: f.Language}
+	}
+	return &callable{sym: s, file: &file{g: g, src: src}}
+}
+
 // callable finds a symbol's syntax (nil when it has none that can be read).
 func (r *run) callable(snap *index.Snapshot, s *model.Symbol) *callable {
 	if s == nil || !s.Callable() || s.InErrorRegion {

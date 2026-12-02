@@ -26,7 +26,8 @@ type churnUnit struct {
 // that are not within two dependency hops of the change's main group of
 // units (the group with the most units that changed behaviour): edits a
 // reviewer has to read that do nothing for the change. One item per such
-// group, on its first callable, naming the rest.
+// group, on its first symbol (a type counts as much as a function), naming
+// the rest.
 func unrelatedChurn(r *run, _ config.Judgement) []found {
 	units := churnUnits(r.in.Change, r.in.Base, r.in.Target)
 	groups := localGroups(units, r.in.Base, r.in.Target)
@@ -43,7 +44,7 @@ func unrelatedChurn(r *run, _ config.Judgement) []found {
 }
 
 // churnItem is the question about one group, when nothing in it changed
-// behaviour and it has a callable to name.
+// behaviour and it has a symbol to name.
 func (r *run) churnItem(g []string, units map[string]*churnUnit, main []string) (found, bool) {
 	var syms []*model.Symbol
 	for _, u := range g {
@@ -54,7 +55,7 @@ func (r *run) churnItem(g []string, units map[string]*churnUnit, main []string) 
 	}
 	var f found
 	for _, s := range syms {
-		c := r.callable(r.in.Target, s)
+		c := r.anchor(r.in.Target, s)
 		if c == nil {
 			continue
 		}
