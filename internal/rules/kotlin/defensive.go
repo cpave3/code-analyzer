@@ -120,12 +120,16 @@ func needlessCheck(c *rules.Context) {
 	}
 }
 
-// once reports each check node at most once per function: a guard after a
+// once is one function's facts (its bindings, visible type parameters),
+// and reports each check node at most once in it: a guard after a
 // non-null declaration proves what the declaration already did.
 type once struct {
-	c    *rules.Context
-	f    *rules.File
-	seen map[uintptr]bool
+	c     *rules.Context
+	f     *rules.File
+	fn    *sitter.Node
+	binds map[string]int
+	tps   map[string]bool
+	seen  map[uintptr]bool
 }
 
 func (o *once) at(chk nullCheck, key, msg string) {
@@ -136,8 +140,8 @@ func (o *once) at(chk nullCheck, key, msg string) {
 }
 
 func checkFunction(c *rules.Context, f *rules.File, fn *sitter.Node) {
-	o := &once{c, f, map[uintptr]bool{}}
-	binds, tps := bound(f, fn), typeParams(f, fn)
+	o := &once{c: c, f: f, fn: fn, binds: bound(f, fn), tps: typeParams(f, fn), seen: map[uintptr]bool{}}
+	binds, tps := o.binds, o.tps
 	body := firstOf(fn, "function_body")
 	// Parameters declared non-null: every check in the body is needless.
 	for _, p := range rules.Named(firstOf(fn, "function_value_parameters")) {
@@ -158,8 +162,8 @@ func checkFunction(c *rules.Context, f *rules.File, fn *sitter.Node) {
 		}
 		stmts := statements(n)
 		for i, s := range stmts {
-			localChecks(o, s, stmts[i+1:], binds, tps)
-			guardChecks(o, s, stmts[i+1:], binds, fn)
+			localChecks(o, s, stmts[i+1:])
+			guardChecks(o, s, stmts[i+1:])
 		}
 		return true
 	})
@@ -167,14 +171,14 @@ func checkFunction(c *rules.Context, f *rules.File, fn *sitter.Node) {
 
 // localChecks reports checks, later in the block, of a local declared here
 // with a non-nullable type.
-func localChecks(o *once, s *sitter.Node, rest []*sitter.Node, binds map[string]int, tps map[string]bool) {
+func localChecks(o *once, s *sitter.Node, rest []*sitter.Node) {
 	if s.Kind() != "property_declaration" {
 		return
 	}
 	f := o.f
 	v := firstOf(s, "variable_declaration")
 	id := firstOf(v, "identifier")
-	if v == nil || id == nil || binds[f.Text(id)] != 1 || !nonNullType(f, declaredType(v), tps) {
+	if v == nil || id == nil || o.binds[f.Text(id)] != 1 || !nonNullType(f, declaredType(v), o.tps) {
 		return
 	}
 	for _, r := range rest {
@@ -192,10 +196,10 @@ func reportDeclared(o *once, chk nullCheck, what, typ string) {
 // guardChecks reports checks, later in the block, of a parameter or local
 // val that this statement's guard already proved non-null: `if (x == null)
 // return` (or throw, break, continue), requireNotNull(x), checkNotNull(x).
-func guardChecks(o *once, s *sitter.Node, rest []*sitter.Node, binds map[string]int, fn *sitter.Node) {
+func guardChecks(o *once, s *sitter.Node, rest []*sitter.Node) {
 	f := o.f
 	nm := guarded(f, s)
-	if nm == "" || binds[nm] != 1 || !stable(f, fn, nm) {
+	if nm == "" || o.binds[nm] != 1 || !stable(f, o.fn, nm) {
 		return
 	}
 	for _, r := range rest {

@@ -267,30 +267,32 @@ func discarded(n *sitter.Node) bool {
 // ---- dead code ----
 
 func unreachable(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if !ktBlocks[n.Kind()] {
-				return true
+	c.EachNode(false, []string{"block", "lambda_literal"}, func(f *rules.File, n *sitter.Node) {
+		stmts := statements(n)
+		for i, s := range stmts {
+			if !jump(f, s) {
+				continue
 			}
-			stmts := statements(n)
-			for i, s := range stmts {
-				if !jump(f, s) {
-					continue
-				}
-				for _, next := range stmts[i+1:] {
-					switch next.Kind() {
-					case "function_declaration", "class_declaration", "object_declaration":
-						continue
-					}
-					c.AtNode(f, next, symbol, "after:"+rules.Norm(f.Text(s))+"|"+rules.Norm(f.Text(next)),
-						"unreachable: `"+rules.Norm(f.Text(next))+"` follows `"+rules.Norm(f.Text(s))+"`", "")
-					break
-				}
-				break
+			if next := firstStatement(stmts[i+1:]); next != nil {
+				c.AtNode(f, next, symbol, "after:"+rules.Norm(f.Text(s))+"|"+rules.Norm(f.Text(next)),
+					"unreachable: `"+rules.Norm(f.Text(next))+"` follows `"+rules.Norm(f.Text(s))+"`", "")
 			}
-			return true
-		})
+			return
+		}
+	})
+}
+
+// firstStatement is the first of stmts that runs code (a local function,
+// class or object declaration does not), or nil.
+func firstStatement(stmts []*sitter.Node) *sitter.Node {
+	for _, s := range stmts {
+		switch s.Kind() {
+		case "function_declaration", "class_declaration", "object_declaration":
+		default:
+			return s
+		}
 	}
+	return nil
 }
 
 // callableKinds are the declarations with a body of their own.
@@ -360,9 +362,10 @@ func unusedLocals(c *rules.Context, f *rules.File, m *sitter.Node) {
 
 // fileNames counts identifiers and $name templates in a file (cached by
 // content).
-func fileNames(f *rules.File) map[string]int {
-	return f.Counts("kt:names", func(f *rules.File) map[string]int { return identifierCounts(f, f.Root()) })
-}
+func fileNames(f *rules.File) map[string]int { return f.Counts("kt:names", wholeFile) }
+
+// wholeFile counts the identifiers and $name templates of a whole file.
+func wholeFile(f *rules.File) map[string]int { return identifierCounts(f, f.Root()) }
 
 // allNames counts identifiers and $name templates across the repository's
 // Kotlin.
@@ -518,27 +521,29 @@ func runCatchingRoot(f *rules.File, call *sitter.Node) *sitter.Node {
 }
 
 func emptyHandler(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			switch n.Kind() {
-			case "catch_block":
-				body := catchBody(n)
-				if body == nil || len(rules.Named(body)) > 0 {
-					return true
-				}
-				sev, msg := rules.Gate, "empty catch block discards the exception"
-				if rules.HasComment(body) {
-					sev, msg = rules.Advisory, msg+" (the block holds only a comment)"
-				}
-				c.AtNode(f, n, symbol, "empty-catch", msg, sev)
-			case "call_expression":
-				if nm, obj := callee(f, n); nm == "runCatching" && lambdaArg(n) != nil && (obj == nil || obj.Kind() != "call_expression") && discarded(n) {
-					c.AtNode(f, n, symbol, "runCatching-dropped", "the result of runCatching { } is dropped: every exception the block throws is discarded", "")
-				}
-			}
-			return true
-		})
+	c.EachNode(false, []string{"catch_block", "call_expression"}, func(f *rules.File, n *sitter.Node) {
+		if n.Kind() == "catch_block" {
+			emptyCatch(c, f, n)
+			return
+		}
+		if nm, obj := callee(f, n); nm == "runCatching" && lambdaArg(n) != nil && (obj == nil || obj.Kind() != "call_expression") && discarded(n) {
+			c.AtNode(f, n, symbol, "runCatching-dropped", "the result of runCatching { } is dropped: every exception the block throws is discarded", "")
+		}
+	})
+}
+
+// emptyCatch reports a catch block without statements (advisory when it
+// holds a comment).
+func emptyCatch(c *rules.Context, f *rules.File, n *sitter.Node) {
+	body := catchBody(n)
+	if body == nil || len(rules.Named(body)) > 0 {
+		return
 	}
+	sev, msg := rules.Gate, "empty catch block discards the exception"
+	if rules.HasComment(body) {
+		sev, msg = rules.Advisory, msg+" (the block holds only a comment)"
+	}
+	c.AtNode(f, n, symbol, "empty-catch", msg, sev)
 }
 
 // valueUsed reports whether a try expression's value is used (it is not a
@@ -657,27 +662,20 @@ func assertion(f *rules.File, n *sitter.Node) (a, b *sitter.Node, why string) {
 	case assertEqual[nm] && len(as) >= 2:
 		return as[0], as[1], ""
 	case nm == "assertThat" && len(as) == 2:
-		return as[0], matched(f, as[1]), ""
+		return as[0], soleArg(f, as[1], matchers), "" // assertThat(a, equalTo(b))
 	case fluentEqual[nm] && len(as) == 1:
-		return subject(f, recv), as[0], ""
+		return soleArg(f, recv, subjects), as[0], "" // assertThat(a).isEqualTo(b)
 	case kotestEqual[nm] && len(as) == 1:
 		return recv, as[0], ""
 	}
 	return nil, nil, ""
 }
 
-// matched is what a Hamcrest equality matcher compares with, or nil.
-func matched(f *rules.File, m *sitter.Node) *sitter.Node {
-	if nm, _ := callee(f, m); matchers[nm] && len(args(m)) == 1 {
-		return args(m)[0]
-	}
-	return nil
-}
-
-// subject is a fluent assertion's subject: a in assertThat(a), or nil.
-func subject(f *rules.File, recv *sitter.Node) *sitter.Node {
-	if nm, _ := callee(f, recv); subjects[nm] && len(args(recv)) == 1 {
-		return args(recv)[0]
+// soleArg is the one argument of a call of one of names (a matcher's
+// expected value, a fluent assertion's subject), or nil.
+func soleArg(f *rules.File, call *sitter.Node, names map[string]bool) *sitter.Node {
+	if nm, _ := callee(f, call); names[nm] && len(args(call)) == 1 {
+		return args(call)[0]
 	}
 	return nil
 }
