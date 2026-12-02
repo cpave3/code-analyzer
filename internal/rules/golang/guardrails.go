@@ -128,7 +128,7 @@ type yamlLines []string
 
 // text is line i without its comment, and its indentation (-1 when blank).
 func (y yamlLines) text(i int) (string, int) {
-	l := stripYAMLComment(y[i])
+	l := rules.StripYAMLComment(y[i])
 	t := strings.TrimSpace(l)
 	if t == "" {
 		return "", -1
@@ -226,22 +226,4 @@ func (l *linterList) add(item string, line int) bool {
 		*l = append(*l, disabledLinter{item, line})
 	}
 	return true
-}
-
-// stripYAMLComment drops a # comment that is not inside quotes.
-func stripYAMLComment(l string) string {
-	var quote rune
-	for i, r := range l {
-		switch {
-		case quote != 0:
-			if r == quote {
-				quote = 0
-			}
-		case r == '"' || r == '\'':
-			quote = r
-		case r == '#' && (i == 0 || l[i-1] == ' ' || l[i-1] == '\t'):
-			return l[:i]
-		}
-	}
-	return l
 }
