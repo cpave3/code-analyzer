@@ -117,3 +117,54 @@ var itemKinds = map[string]bool{
 	"trait_item": true, "type_item": true, "const_item": true, "static_item": true, "use_declaration": true,
 	"macro_definition": true, "extern_crate_declaration": true, "foreign_mod_item": true, "function_signature_item": true,
 }
+
+// SymbolName names the declaration enclosing n as the adapter names its
+// symbol: fn, Type.fn, <Type as Trait>.fn, Trait.fn, inner.fn for an inline
+// module; "" outside any.
+func SymbolName(n *sitter.Node, src []byte) string {
+	var parts []string
+	fn := ""
+	for p := n; p != nil; p = p.Parent() {
+		switch p.Kind() {
+		case "function_item":
+			if fn == "" && len(parts) == 0 {
+				fn = p.ChildByFieldName("name").Utf8Text(src)
+			}
+		case "struct_item", "enum_item", "union_item", "trait_item", "type_item":
+			if fn == "" && len(parts) == 0 {
+				fn = p.ChildByFieldName("name").Utf8Text(src)
+			} else if p.Kind() == "trait_item" {
+				parts = append([]string{p.ChildByFieldName("name").Utf8Text(src)}, parts...)
+			}
+		case "impl_item":
+			if fn != "" {
+				parts = append([]string{implContainer(p, src)}, parts...)
+			}
+		case "mod_item":
+			if fn != "" || len(parts) > 0 {
+				parts = append([]string{p.ChildByFieldName("name").Utf8Text(src)}, parts...)
+			}
+		}
+	}
+	if fn == "" {
+		return ""
+	}
+	return strings.Join(append(parts, fn), ".")
+}
+
+// implContainer is an impl block's symbol container: Type, or <Type as
+// Trait> for a trait impl.
+func implContainer(n *sitter.Node, src []byte) string {
+	t := n.ChildByFieldName("type")
+	typ := ""
+	if t != nil {
+		if t.Kind() == "generic_type" && t.ChildByFieldName("type") != nil {
+			t = t.ChildByFieldName("type")
+		}
+		typ = norm(t.Utf8Text(src))
+	}
+	if trait := n.ChildByFieldName("trait"); trait != nil {
+		return "<" + typ + " as " + norm(trait.Utf8Text(src)) + ">"
+	}
+	return typ
+}

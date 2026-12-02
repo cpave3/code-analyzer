@@ -477,3 +477,10 @@ type noReader struct{}
 func (noReader) Error() string { return "no reader" }
 
 var errNoReader error = noReader{}
+
+// Parsed is a file's parse result as the workspace was given it.
+func (w *Workspace) Parsed(file string) *model.ParsedFile { return w.parsed(file) }
+
+// Children are a module file's child modules by name (an inline module maps
+// to the file itself).
+func (w *Workspace) Children(file string) map[string]string { return w.children[file] }

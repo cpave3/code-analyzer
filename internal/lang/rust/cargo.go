@@ -15,6 +15,7 @@ type Manifest struct {
 	Lib     *Target
 	Bins    []Target
 	Build   string // [package] build: a path, "false", or "" (build.rs when present)
+	Edition string // [package] edition; "workspace" when inherited, "" when unset (2015)
 	Deps    []Dep
 	// Workspace members and excludes ([workspace]), and dependencies a member
 	// may inherit ([workspace.dependencies]).
@@ -59,131 +60,173 @@ type value struct {
 	kind  byte // 's' string/word, 'a' array, 't' table
 }
 
+// manifestReader is the state of one ParseManifest: the current table, and
+// the target or dependency a table header opened.
+type manifestReader struct {
+	m       *Manifest
+	table   []string
+	current *Target // [lib] or [[bin]]
+	depAt   *Dep    // [dependencies.foo]
+}
+
 // ParseManifest reads a Cargo.toml.
 func ParseManifest(p string, data []byte) *Manifest {
-	m := &Manifest{Path: p, Dir: path.Dir(p), WorkspaceDeps: map[string]Dep{}}
-	var table []string
-	var current *Target
-	var depAt *Dep // [dependencies.foo]
+	r := &manifestReader{m: &Manifest{Path: p, Dir: path.Dir(p), WorkspaceDeps: map[string]Dep{}}}
 	lines := strings.Split(string(data), "\n")
 	for i := 0; i < len(lines); i++ {
 		lineNo := i + 1
 		l := strings.TrimSpace(stripComment(lines[i]))
-		if l == "" {
-			continue
-		}
 		if strings.HasPrefix(l, "[") {
-			array := strings.HasPrefix(l, "[[")
-			h := strings.Trim(l, "[] \t")
-			table = splitKey(h)
-			current, depAt = nil, nil
-			switch {
-			case array && len(table) == 1 && table[0] == "bin":
-				m.Bins = append(m.Bins, Target{})
-				current = &m.Bins[len(m.Bins)-1]
-			case !array && len(table) == 1 && table[0] == "lib":
-				m.Lib = &Target{}
-				current = m.Lib
-			case len(table) == 1 && table[0] == "workspace":
-				m.Workspace = true
-			}
-			if kind, ok := depTable(table[:max(len(table)-1, 0)]); ok && len(table) >= 2 {
-				m.Deps = append(m.Deps, Dep{Key: table[len(table)-1], Kind: kind, Line: lineNo})
-				depAt = &m.Deps[len(m.Deps)-1]
-			}
+			r.header(l, lineNo)
 			continue
 		}
 		eq := indexOutside(l, '=')
 		if eq < 0 {
 			continue
 		}
-		key := splitKey(strings.TrimSpace(l[:eq]))
 		raw := strings.TrimSpace(l[eq+1:])
-		for !balanced(raw) && i+1 < len(lines) {
+		for !balanced(raw) && i+1 < len(lines) { // a multi-line array
 			i++
 			raw += "\n" + stripComment(lines[i])
 		}
-		v := parseValue(raw)
-		m.assign(table, key, v, lineNo, current, depAt)
+		v, _ := parseAt(raw, 0)
+		r.assign(splitKey(strings.TrimSpace(l[:eq])), v, lineNo)
 	}
-	return m
+	return r.m
 }
 
-func (m *Manifest) assign(table, key []string, v value, line int, current *Target, depAt *Dep) {
+// header opens a table: [package], [[bin]], [dependencies.foo] ...
+func (r *manifestReader) header(l string, line int) {
+	array := strings.HasPrefix(l, "[[")
+	r.table = splitKey(strings.Trim(l, "[] \t"))
+	r.current, r.depAt = nil, nil
+	m, t := r.m, r.table
+	switch {
+	case array && len(t) == 1 && t[0] == "bin":
+		m.Bins = append(m.Bins, Target{})
+		r.current = &m.Bins[len(m.Bins)-1]
+	case !array && len(t) == 1 && t[0] == "lib":
+		m.Lib = &Target{}
+		r.current = m.Lib
+	case len(t) == 1 && t[0] == "workspace":
+		m.Workspace = true
+	case len(t) >= 2:
+		if kind, ok := depTable(t[:len(t)-1]); ok {
+			m.Deps = append(m.Deps, Dep{Key: t[len(t)-1], Kind: kind, Line: line})
+			r.depAt = &m.Deps[len(m.Deps)-1]
+		}
+	}
+}
+
+// assign sets key = v in the current table.
+func (r *manifestReader) assign(key []string, v value, line int) {
 	if len(key) == 0 {
 		return
 	}
-	full := append(append([]string{}, table...), key...)
+	full := append(append([]string{}, r.table...), key...)
 	switch {
-	case current != nil && len(key) == 1 && (key[0] == "name" || key[0] == "path"):
-		if key[0] == "name" {
-			current.Name = v.str
-		} else {
-			current.Path = v.str
-		}
-	case depAt != nil:
-		depAt.set(key[0], v)
-	case len(full) == 2 && full[0] == "package" && full[1] == "name":
-		m.Package = v.str
-	case len(full) == 2 && full[0] == "package" && full[1] == "build":
-		m.Build = v.str
-	case len(full) == 2 && full[0] == "workspace" && full[1] == "members":
-		m.Workspace = true
-		m.Members = strs(v)
-	case len(full) == 2 && full[0] == "workspace" && full[1] == "exclude":
-		m.Exclude = strs(v)
-	case len(full) >= 3 && full[0] == "workspace" && full[1] == "dependencies":
-		d := m.WorkspaceDeps[full[2]]
-		d.Key, d.Line = full[2], line
-		if len(full) == 3 {
-			d.setAll(v)
-		} else {
-			d.set(full[3], v)
-		}
-		m.WorkspaceDeps[full[2]] = d
-	case len(full) >= 3 && (full[0] == "lints" || len(full) >= 4 && full[0] == "workspace" && full[1] == "lints"):
-		n := 2
-		if full[0] == "workspace" {
-			n = 3
-		}
-		if len(full) < n+1 {
-			return
-		}
-		level := v.str
-		if v.kind == 't' {
-			level = v.table["level"].str
-		}
-		if len(full) > n+1 {
-			if full[n+1] != "level" {
-				return
-			}
-		}
-		tool := full[n-1]
-		name := full[n]
-		if tool != "rust" {
-			name = tool + "::" + name
-		}
-		m.Lints = append(m.Lints, Lint{Table: strings.Join(full[:n], "."), Name: name, Level: level, Line: line})
+	case r.current != nil:
+		r.current.set(key, v)
+	case r.depAt != nil:
+		r.depAt.set(key[0], v)
+	case len(full) == 3 && full[0] == "package" && full[1] == "edition" && full[2] == "workspace":
+		r.m.Edition = "workspace"
+	case len(full) == 2 && full[0] == "package":
+		r.m.setPackage(full[1], v)
+	case full[0] == "workspace" && len(full) >= 2:
+		r.m.setWorkspace(full[1:], v, line)
+	case full[0] == "lints":
+		r.m.addLint(full, 2, v, line)
 	default:
-		kind, ok := depTable(table)
-		if !ok {
+		r.m.addDep(r.table, key, v, line)
+	}
+}
+
+func (t *Target) set(key []string, v value) {
+	if len(key) != 1 {
+		return
+	}
+	switch key[0] {
+	case "name":
+		t.Name = v.str
+	case "path":
+		t.Path = v.str
+	}
+}
+
+func (m *Manifest) setPackage(key string, v value) {
+	switch key {
+	case "name":
+		m.Package = v.str
+	case "build":
+		m.Build = v.str
+	case "edition":
+		m.Edition = v.str
+	}
+}
+
+// setWorkspace sets a [workspace] key: members, exclude, dependencies.x,
+// lints.tool.x.
+func (m *Manifest) setWorkspace(key []string, v value, line int) {
+	switch {
+	case len(key) == 1 && key[0] == "members":
+		m.Workspace, m.Members = true, strs(v)
+	case len(key) == 1 && key[0] == "exclude":
+		m.Exclude = strs(v)
+	case len(key) >= 2 && key[0] == "dependencies":
+		d := m.WorkspaceDeps[key[1]]
+		d.Key, d.Line = key[1], line
+		d.setKey(key[2:], v)
+		m.WorkspaceDeps[key[1]] = d
+	case key[0] == "lints":
+		m.addLint(append([]string{"workspace"}, key...), 3, v, line)
+	}
+}
+
+// addLint records [lints.<tool>] name = level (or {level = ...}, or
+// name.level = ...). n is the length of the table prefix (lints.tool or
+// workspace.lints.tool).
+func (m *Manifest) addLint(full []string, n int, v value, line int) {
+	if len(full) < n+1 || len(full) > n+2 || len(full) == n+2 && full[n+1] != "level" {
+		return
+	}
+	level := v.str
+	if v.kind == 't' {
+		level = v.table["level"].str
+	}
+	tool, name := full[n-1], full[n]
+	if tool != "rust" {
+		name = tool + "::" + name
+	}
+	m.Lints = append(m.Lints, Lint{Table: strings.Join(full[:n], "."), Name: name, Level: level, Line: line})
+}
+
+// addDep records a key of a dependency table: serde = "1", serde = {..},
+// serde.workspace = true.
+func (m *Manifest) addDep(table, key []string, v value, line int) {
+	kind, ok := depTable(table)
+	if !ok {
+		return
+	}
+	for j := range m.Deps {
+		if d := &m.Deps[j]; d.Key == key[0] && d.Kind == kind && len(key) > 1 {
+			d.set(key[1], v)
 			return
 		}
-		// [dependencies] serde = "1" / serde = {..} / serde.workspace = true
-		for j := range m.Deps {
-			if d := &m.Deps[j]; d.Key == key[0] && d.Kind == kind && len(key) > 1 {
-				d.set(key[1], v)
-				return
-			}
-		}
-		d := Dep{Key: key[0], Kind: kind, Line: line}
-		if len(key) > 1 {
-			d.set(key[1], v)
-		} else {
-			d.setAll(v)
-		}
-		m.Deps = append(m.Deps, d)
 	}
+	d := Dep{Key: key[0], Kind: kind, Line: line}
+	d.setKey(key[1:], v)
+	m.Deps = append(m.Deps, d)
+}
+
+// setKey sets a dependency's dotted key, or all of an inline table's keys
+// when there is none.
+func (d *Dep) setKey(key []string, v value) {
+	if len(key) > 0 {
+		d.set(key[0], v)
+		return
+	}
+	d.setAll(v)
 }
 
 func (d *Dep) setAll(v value) {
@@ -311,19 +354,15 @@ func splitKey(k string) []string {
 	return out
 }
 
-// parseValue parses one TOML value.
-func parseValue(s string) value {
-	v, _ := parseAt(strings.TrimSpace(s), 0)
-	return v
-}
-
 func skipSpace(s string, i int) int {
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == ',') {
+	for i < len(s) && strings.IndexByte(" \t\n\r,", s[i]) >= 0 {
 		i++
 	}
 	return i
 }
 
+// parseAt parses the TOML value at s[i:], returning it and the index after
+// it.
 func parseAt(s string, i int) (value, int) {
 	i = skipSpace(s, i)
 	if i >= len(s) {
@@ -331,60 +370,68 @@ func parseAt(s string, i int) (value, int) {
 	}
 	switch s[i] {
 	case '"', '\'':
-		q := s[i]
-		if strings.HasPrefix(s[i:], string([]byte{q, q, q})) {
-			end := strings.Index(s[i+3:], string([]byte{q, q, q}))
-			if end < 0 {
-				return value{kind: 's', str: s[i+3:]}, len(s)
-			}
-			return value{kind: 's', str: s[i+3 : i+3+end]}, i + 6 + end
-		}
-		var b strings.Builder
-		j := i + 1
-		for ; j < len(s) && s[j] != q; j++ {
-			if s[j] == '\\' && q == '"' && j+1 < len(s) {
-				j++
-			}
-			b.WriteByte(s[j])
-		}
-		return value{kind: 's', str: b.String()}, j + 1
+		return parseString(s, i)
 	case '[':
-		v := value{kind: 'a'}
-		j := i + 1
-		for {
-			j = skipSpace(s, j)
-			if j >= len(s) || s[j] == ']' {
-				return v, j + 1
-			}
-			var x value
-			x, j = parseAt(s, j)
-			v.arr = append(v.arr, x)
-		}
+		return parseArray(s, i)
 	case '{':
-		v := value{kind: 't', table: map[string]value{}}
-		j := i + 1
-		for {
-			j = skipSpace(s, j)
-			if j >= len(s) || s[j] == '}' {
-				return v, j + 1
-			}
-			eq := indexOutside(s[j:], '=')
-			if eq < 0 {
-				return v, len(s)
-			}
-			key := splitKey(strings.TrimSpace(s[j : j+eq]))
-			var x value
-			x, j = parseAt(s, j+eq+1)
-			if len(key) == 1 {
-				v.table[key[0]] = x
-			} else if len(key) > 1 {
-				v.table[key[len(key)-1]] = x // a.b = c in an inline table: keep the leaf
-			}
-		}
+		return parseInline(s, i)
 	}
 	j := i
 	for j < len(s) && !strings.ContainsRune(",]}\n", rune(s[j])) {
 		j++
 	}
 	return value{kind: 's', str: strings.TrimSpace(s[i:j])}, j
+}
+
+// parseString reads a basic or literal string, single or triple quoted.
+func parseString(s string, i int) (value, int) {
+	q := s[i]
+	if triple := strings.Repeat(string(q), 3); strings.HasPrefix(s[i:], triple) {
+		end := strings.Index(s[i+3:], triple)
+		if end < 0 {
+			return value{kind: 's', str: s[i+3:]}, len(s)
+		}
+		return value{kind: 's', str: s[i+3 : i+3+end]}, i + 6 + end
+	}
+	var b strings.Builder
+	j := i + 1
+	for ; j < len(s) && s[j] != q; j++ {
+		if s[j] == '\\' && q == '"' && j+1 < len(s) {
+			j++ // an escape: keep the escaped character as written
+		}
+		b.WriteByte(s[j])
+	}
+	return value{kind: 's', str: b.String()}, j + 1
+}
+
+func parseArray(s string, i int) (value, int) {
+	v := value{kind: 'a'}
+	for j := i + 1; ; {
+		if j = skipSpace(s, j); j >= len(s) || s[j] == ']' {
+			return v, j + 1
+		}
+		var x value
+		x, j = parseAt(s, j)
+		v.arr = append(v.arr, x)
+	}
+}
+
+// parseInline reads an inline table; a dotted key keeps only its leaf.
+func parseInline(s string, i int) (value, int) {
+	v := value{kind: 't', table: map[string]value{}}
+	for j := i + 1; ; {
+		if j = skipSpace(s, j); j >= len(s) || s[j] == '}' {
+			return v, j + 1
+		}
+		eq := indexOutside(s[j:], '=')
+		if eq < 0 {
+			return v, len(s)
+		}
+		key := splitKey(strings.TrimSpace(s[j : j+eq]))
+		var x value
+		x, j = parseAt(s, j+eq+1)
+		if len(key) > 0 {
+			v.table[key[len(key)-1]] = x
+		}
+	}
 }

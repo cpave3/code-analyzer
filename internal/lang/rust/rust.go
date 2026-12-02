@@ -195,15 +195,11 @@ func (p *fileParser) items(n *sitter.Node, mod []string) {
 }
 
 func (p *fileParser) impl(n *sitter.Node, mod []string) {
-	typ := baseType(p, n.ChildByFieldName("type"))
-	container := typ
-	trait := n.ChildByFieldName("trait")
-	if trait != nil {
-		container = "<" + typ + " as " + norm(p.text(trait)) + ">"
-	}
+	container := implContainer(n, p.src)
 	if len(mod) > 0 {
 		container = strings.Join(mod, ".") + "." + container
 	}
+	trait := n.ChildByFieldName("trait")
 	body := n.ChildByFieldName("body")
 	for i := uint(0); body != nil && i < body.NamedChildCount(); i++ {
 		m := body.NamedChild(i)
@@ -212,19 +208,6 @@ func (p *fileParser) impl(n *sitter.Node, mod []string) {
 			p.function(m, container, model.KindMethod, trait != nil || Visible(m))
 		}
 	}
-}
-
-// baseType names an impl's self type without its generic arguments.
-func baseType(p *fileParser, t *sitter.Node) string {
-	if t == nil {
-		return ""
-	}
-	if t.Kind() == "generic_type" {
-		if inner := t.ChildByFieldName("type"); inner != nil {
-			return norm(p.text(inner))
-		}
-	}
-	return norm(p.text(t))
 }
 
 func (p *fileParser) trait(n *sitter.Node, mod []string) {
