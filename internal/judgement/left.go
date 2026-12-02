@@ -50,7 +50,8 @@ func leftUnused(r *run, _ config.Judgement) []found {
 	for _, u := range touchedUnits(r.in.Change.Files, r.in.Base, r.in.Target) {
 		before, after := refsOf(r.in.Base, u.unit, u.lang), refsOf(r.in.Target, u.unit, u.lang)
 		for _, b := range r.in.Base.Symbols {
-			if b.Package != u.unit || r.in.Base.Files[b.File].Language != u.lang || !b.Callable() || b.Exported || entryPoints[b.Name] || before.prod[b.Name] == 0 {
+			bf := r.in.Base.Files[b.File]
+			if b.Package != u.unit || bf.Language != u.lang || bf.Class != model.ClassSource || !b.Callable() || b.Exported || entryPoints[b.Name] || before.prod[b.Name] == 0 {
 				continue
 			}
 			t := target[b.Key]

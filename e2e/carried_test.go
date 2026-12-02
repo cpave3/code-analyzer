@@ -158,7 +158,7 @@ func Run(t T, x int) int {
 	}
 	gofile(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n",
 		"p/p.go":      body("return t.step() + helper(x) + gone(x) + kept(x)"),
-		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestHelper(t *testing.T) {\n\tif helper(2) != 4 {\n\t\tt.Fatal()\n\t}\n}\n"})
+		"p/p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestHelper(t *testing.T) {\n\tif helper(2) != 4 {\n\t\tt.Fatal()\n\t}\n}\n\n// fake's step shares a name with T.step: test code is never asked about.\ntype fake struct{}\n\nfunc (fake) step() int { return 0 }\n"})
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "base")
 	gofile(t, dir, map[string]string{"p/p.go": body("return t.n + x + kept(x)")})
