@@ -63,7 +63,7 @@ func (a *Adapter) Limits() []string {
 		"graph units are directories; directory cycles inside a module are legal in Kotlin and indicate coupling, not build errors",
 		"lambdas, anonymous objects and local functions are measured as part of their enclosing callable; script (.kts) top-level statements are not measured as a callable",
 		"test files are told by path: Gradle test source sets (src/test, src/androidTest, src/*Test, src/test*) and *Test.kt, *Tests.kt and *Spec.kt names, so a production file named *Spec.kt is classified as a test",
-		"grammar gaps of tree-sitter-kotlin 1.1.0: `fun interface`, a one-line body that holds a property (`object O { val x = 1 }`) and some enum entries with arguments or bodies on one line are parse errors; such files are reported and their symbols left out of duplication",
+		"grammar gaps of tree-sitter-kotlin 1.1.0: an annotation class without a body after an annotation (@Retention(...) annotation class X) parses as an expression, which is recognised as the class; an empty collection literal ([]) as an annotation parameter default, `fun interface`, a one-line body that holds a property (`object O { val x = 1 }`) and some enum entries with arguments or bodies on one line are parse errors; such files are reported and their symbols left out of duplication",
 	}
 }
 
@@ -142,6 +142,11 @@ func (p *fileParser) topLevel(root *sitter.Node) {
 			}
 		case "import":
 			p.importDecl(c)
+		case "annotated_expression", "infix_expression":
+			if name := MisparsedAnnotationClass(c, p.src); name != "" {
+				p.pf.Symbols = append(p.pf.Symbols, model.Symbol{Name: name, Kind: model.KindType, Exported: true,
+					StartLine: line(c), EndLine: endLine(c), Signature: "annotation class"})
+			}
 		default:
 			p.declaration(c, "", true, false)
 		}
@@ -267,6 +272,24 @@ func signature(n *sitter.Node, src []byte) string {
 		sig = strings.Join(strings.Fields(text(recv, src)), "") + "." + sig
 	}
 	return sig
+}
+
+// MisparsedAnnotationClass is the name of `annotation class Name` that the
+// grammar read as an annotated infix expression (it does so for a
+// body-less annotation class after an annotation such as @Retention), or
+// "" for anything else.
+func MisparsedAnnotationClass(n *sitter.Node, src []byte) string {
+	for n != nil && n.Kind() == "annotated_expression" {
+		n = firstOf(n, "infix_expression", "annotated_expression")
+	}
+	if n == nil || n.Kind() != "infix_expression" {
+		return ""
+	}
+	parts := named(n)
+	if len(parts) != 3 || text(parts[0], src) != "annotation" || text(parts[1], src) != "class" || parts[2].Kind() != "identifier" {
+		return ""
+	}
+	return text(parts[2], src)
 }
 
 // Receiver is an extension function's receiver type, or nil.

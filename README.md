@@ -705,18 +705,21 @@ JSON report).
     `continue` (labelled or not); a `private` function nothing names; an
     `internal` top-level function nothing names (unused export: `internal` is
     the module-only surface, like Go's `internal/`);
-  - lost errors: an empty `catch`, and `runCatching { }` dropped as a
-    statement (empty handler); a `catch` that only returns or yields a
+  - lost errors: an empty `catch` (advisory when it holds a comment or names
+    the exception `_`), and `runCatching { }` dropped as a statement (empty
+    handler); a `catch` that only returns or yields a
     constant, and `runCatching { }.getOrNull()`, `.getOrDefault(…)` or
     `.getOrElse { }` that does not read the exception (error to success); a
     `catch` that only logs (`println`, `System.err`, `printStackTrace`,
     `Log`, `Timber`, a log or logger value) before more statements, or then
-    returns or yields a constant other than `false`, and `.onFailure { log }`
-    dropped before more statements (log and continue);
+    returns or yields a constant other than `false`, unless the `try` has a
+    `finally`, and `.onFailure { log }` dropped before more statements (log
+    and continue);
   - an import whose package the repository's Kotlin declares but whose name
     no file of that package declares at top level and no `.java` file at that
     path provides (unresolved import; Android's generated `R`, `BuildConfig`,
-    `Manifest` and view-binding classes skipped);
+    `Manifest` and view-binding classes skipped, and so is a package with a
+    Kotlin file that does not parse);
   - assertions: `assertEquals`/`assertSame` (JUnit, kotlin.test), AssertJ,
     Truth and Strikt `assertThat(a).isEqualTo(b)`, Hamcrest, Kotest
     `shouldBe` comparing an expression with itself or two literals, and

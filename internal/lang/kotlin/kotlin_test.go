@@ -353,3 +353,12 @@ func TestExternalPackage(t *testing.T) {
 		}
 	}
 }
+
+// The grammar reads a body-less annotation class after an annotation as an
+// expression; the adapter still records the class.
+func TestMisparsedAnnotationClass(t *testing.T) {
+	pf := symbols(t, "package a\n\n@Retention(AnnotationRetention.RUNTIME)\n@Target(AnnotationTarget.CLASS)\nannotation class InvokeArg\n")
+	if len(pf.Symbols) != 1 || pf.Symbols[0].Name != "InvokeArg" || pf.Symbols[0].Signature != "annotation class" {
+		t.Errorf("symbols: %+v", pf.Symbols)
+	}
+}

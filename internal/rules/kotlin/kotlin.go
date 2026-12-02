@@ -35,13 +35,13 @@ func Register(r *rules.Registry) error {
 		{Rule: catalog.UnusedExport, Check: unusedExport,
 			Note: "internal top-level functions (visible only to their module, the counterpart of Go's internal/), without annotations, never referenced by name anywhere else in the repository's Kotlin; public functions are not checked"},
 		{Rule: catalog.EmptyHandler, FileLocal: true, Check: emptyHandler,
-			Note: "empty catch blocks (advisory when they hold only a comment), and runCatching { } whose result is dropped as a statement"},
+			Note: "empty catch blocks (advisory when they hold only a comment or name the exception _), and runCatching { } whose result is dropped as a statement"},
 		{Rule: catalog.ErrorToSuccess, FileLocal: true, Check: errorToSuccess,
 			Note: "catch blocks whose only statement returns a constant (null, a literal, emptyList() ...) or nothing, or is a constant used as the try's value; runCatching { }.getOrNull(), .getOrDefault(...) and .getOrElse { } that does not read the exception"},
 		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,
-			Note: "catch blocks that only call println/print, System.out/err, printStackTrace, Log/Timber or a log/logger member, followed by more statements, or that do so and then return or yield a constant (not false); runCatching { }.onFailure { log } dropped as a statement before more statements"},
+			Note: "catch blocks that only call println/print, System.out/err, printStackTrace, Log/Timber or a log/logger member, followed by more statements, or that do so and then return or yield a constant (not false), unless the try has a finally block; runCatching { }.onFailure { log } dropped as a statement before more statements"},
 		{Rule: catalog.UnresolvedImport, Check: unresolvedImport,
-			Note: "an import whose package (the segments before the first capitalised one, or all but the last) is declared by the repository's Kotlin but whose name no Kotlin file of that package declares at top level and no .java file at that path provides; Android-generated R, BuildConfig, Manifest and view-binding classes are skipped"},
+			Note: "an import whose package (the segments before the first capitalised one, or all but the last) is declared by the repository's Kotlin but whose name no Kotlin file of that package declares at top level and no .java file at that path provides; a package with a Kotlin file the rules could not read (syntax errors) is not judged; Android-generated R, BuildConfig, Manifest and view-binding classes are skipped"},
 		{Rule: catalog.TautologicalAssertion, FileLocal: true, Check: tautological,
 			Note: "assertEquals/assertSame/assertNotEquals/assertContentEquals (JUnit, kotlin.test; a JUnit 4 message first is skipped), assertThat(a).isEqualTo(b)/isSameAs, expectThat (Strikt), Hamcrest assertThat(a, equalTo(b)/is(b)) and Kotest shouldBe/shouldNotBe comparing call-free identical expressions or two literals; assertTrue(true), assertFalse(false), assertNull(null)"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
@@ -540,8 +540,11 @@ func emptyCatch(c *rules.Context, f *rules.File, n *sitter.Node) {
 		return
 	}
 	sev, msg := rules.Gate, "empty catch block discards the exception"
-	if rules.HasComment(body) {
+	switch {
+	case rules.HasComment(body):
 		sev, msg = rules.Advisory, msg+" (the block holds only a comment)"
+	case f.Text(firstOf(n, "identifier")) == "_":
+		sev, msg = rules.Advisory, msg+" (it is named _: ignored on purpose)"
 	}
 	c.AtNode(f, n, symbol, "empty-catch", msg, sev)
 }

@@ -67,8 +67,8 @@ func logAndContinue(c *rules.Context) {
 			return
 		}
 		body, try := catchBody(n), n.Parent()
-		if body == nil || try == nil || try.Kind() != "try_expression" {
-			return
+		if body == nil || try == nil || try.Kind() != "try_expression" || firstOf(try, "finally_block") != nil {
+			return // a finally block may be what handles the failure
 		}
 		if what := catchVerdict(f, try, statements(body)); what != "" {
 			c.AtNode(f, n, symbol, "logcont:"+rules.Norm(f.Text(body)), fmt.Sprintf("the catch block only logs: the error is logged and %s as if the try block succeeded. Rethrow, return or handle the error", what), "")

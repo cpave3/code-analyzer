@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	lkt "github.com/cameron/code-evaluator/internal/lang/kotlin"
+	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/catalog"
 	"github.com/cameron/code-evaluator/internal/rules/rulestest"
 )
@@ -434,4 +435,34 @@ class Api
 		"gate app/src/main/kotlin/shop/api/Api.kt:7 import shop.domain.Invoice: package shop.domain is in the repository but declares no Invoice (no Kotlin file of it declares it at top level, and no .java file at that path)",
 		"gate app/src/main/kotlin/shop/api/Api.kt:8 import shop.domain.missingFun: package shop.domain is in the repository but declares no missingFun (no Kotlin file of it declares it at top level, and no .java file at that path)",
 	)
+}
+
+func TestEmptyCatchNamedUnderscore(t *testing.T) {
+	check(t, catalog.EmptyHandler, map[string]string{
+		"A.kt": "package a\n\nfun f(): Int? {\n    try {\n        return g()\n    } catch (_: IllegalStateException) {\n    }\n    return null\n}\n\nfun g() = 1\n",
+	}, "advisory A.kt:6 empty catch block discards the exception (it is named _: ignored on purpose)")
+}
+
+func TestLogAndContinueWithFinally(t *testing.T) {
+	check(t, catalog.LogAndContinue, map[string]string{
+		"A.kt": "package a\n\nfun f(c: java.io.Closeable): Int {\n    try {\n        c.close()\n    } catch (e: Exception) {\n        println(e)\n    } finally {\n        println(\"done\")\n    }\n    return 1\n}\n",
+	})
+}
+
+// A package with a file the rules could not read (a syntax error) may
+// declare the imported name there: its imports are not judged.
+func TestUnresolvedImportUnreadPackage(t *testing.T) {
+	files := map[string]string{
+		"a/Use.kt":   "package a\n\nimport b.Missing\nimport b.Known\n\nfun f(k: Known, m: Missing) = 1\n",
+		"b/Known.kt": "package b\n\nclass Known\n",
+	}
+	ctx := rulestest.Check(t, lkt.New(), Register, catalog.UnresolvedImport, files, nil)
+	if got := rulestest.Summary(ctx.Findings()); len(got) != 1 || !strings.Contains(got[0], "declares no Missing") {
+		t.Errorf("without the broken file: %v", got)
+	}
+	unread := unreadPackages(rules.NewContext(rules.Rule{}, Language, nil, []string{"b/Broken.kt", "b/Known.kt"},
+		func(string) ([]byte, error) { return []byte("package b\n\nobject O { val x = 1 }\n"), nil }, nil))
+	if !unread["b"] {
+		t.Errorf("unread packages: %v", unread)
+	}
 }

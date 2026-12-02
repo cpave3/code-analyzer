@@ -33,6 +33,10 @@ func fileTopNames(f *rules.File) topNames {
 				out.names = append(out.names, f.Text(n.ChildByFieldName("name")))
 			case "property_declaration":
 				out.names = append(out.names, propertyNames(f, n)...)
+			case "annotated_expression", "infix_expression":
+				if name := lkt.MisparsedAnnotationClass(n, f.Source()); name != "" {
+					out.names = append(out.names, name)
+				}
 			}
 		}
 		return out
@@ -94,16 +98,40 @@ func unresolvedImport(c *rules.Context) {
 		}
 	}
 	java := javaSuffixes(c.AllPaths)
+	unread := unreadPackages(c)
 	for _, f := range c.Files {
 		for _, imp := range f.Parsed.Imports {
 			pkg, name, ok := importTarget(imp.Path)
-			if !ok || declared[pkg] == nil || declared[pkg][name] || generatedName(pkg, name) || java[strings.ReplaceAll(pkg, ".", "/")+"/"+name+".java"] {
+			if !ok || declared[pkg] == nil || declared[pkg][name] || unread[pkg] || generatedName(pkg, name) || java[strings.ReplaceAll(pkg, ".", "/")+"/"+name+".java"] {
 				continue
 			}
 			c.Report(rules.Finding{File: f.Path, Line: imp.Line, Key: "import:" + imp.Path,
 				Message: "import " + imp.Path + ": package " + pkg + " is in the repository but declares no " + name + " (no Kotlin file of it declares it at top level, and no .java file at that path)"})
 		}
 	}
+}
+
+// unreadPackages are the packages of the snapshot's Kotlin files that the
+// rules did not get (syntax errors, vendored or excluded): a name one of
+// them declares is not seen, so imports of those packages are not judged.
+func unreadPackages(c *rules.Context) map[string]bool {
+	checked := map[string]bool{}
+	for _, f := range c.Files {
+		checked[f.Path] = true
+	}
+	out := map[string]bool{}
+	ad := lkt.New()
+	for _, p := range c.AllPaths {
+		if !strings.HasSuffix(p, ".kt") || checked[p] {
+			continue
+		}
+		if src, err := c.ReadFile(p); err == nil {
+			if pf, err := ad.Parse(src); err == nil {
+				out[pf.PackageName] = true
+			}
+		}
+	}
+	return out
 }
 
 // javaSuffixes are every trailing run of path segments of the snapshot's
