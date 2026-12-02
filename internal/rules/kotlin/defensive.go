@@ -22,39 +22,42 @@ type nullCheck struct {
 // nullCheckOf reads a null check of a plain name, ok false for anything
 // else.
 func nullCheckOf(f *rules.File, n *sitter.Node) (nullCheck, bool) {
+	var nm, what string
 	switch n.Kind() {
 	case "binary_expression":
-		l, r, op := n.ChildByFieldName("left"), n.ChildByFieldName("right"), n.ChildByFieldName("operator")
-		if l == nil || r == nil || op == nil {
-			return nullCheck{}, false
-		}
-		switch op.Kind() {
-		case "==", "!=", "===", "!==":
-			if f.Text(r) == "null" && name(f, l) != "" {
-				return nullCheck{n, name(f, l), f.Text(n)}, true
-			}
-			if f.Text(l) == "null" && name(f, r) != "" {
-				return nullCheck{n, name(f, r), f.Text(n)}, true
-			}
-		case "?:":
-			if nm := name(f, l); nm != "" {
-				return nullCheck{n, nm, nm + " ?: …"}, true
-			}
-		}
+		nm, what = binaryNullCheck(f, n)
 	case "navigation_expression":
 		if n.ChildCount() >= 2 && n.Child(1).Kind() == "?." {
-			if nm := name(f, n.Child(0)); nm != "" {
-				return nullCheck{n, nm, nm + "?."}, true
-			}
+			nm = name(f, n.Child(0))
+			what = nm + "?."
 		}
 	case "unary_expression":
 		if op := n.ChildByFieldName("operator"); op != nil && op.Kind() == "!!" {
-			if nm := name(f, n.ChildByFieldName("argument")); nm != "" {
-				return nullCheck{n, nm, nm + "!!"}, true
-			}
+			nm = name(f, n.ChildByFieldName("argument"))
+			what = nm + "!!"
 		}
 	}
-	return nullCheck{}, false
+	return nullCheck{n, nm, what}, nm != ""
+}
+
+// equality are the operators of a comparison with null.
+var equality = map[string]bool{"==": true, "!=": true, "===": true, "!==": true}
+
+// binaryNullCheck reads x == null (either way round, any equality) and
+// x ?: y: the name checked and the check as written.
+func binaryNullCheck(f *rules.File, n *sitter.Node) (nm, what string) {
+	l, r, op := n.ChildByFieldName("left"), n.ChildByFieldName("right"), n.ChildByFieldName("operator")
+	switch {
+	case l == nil || r == nil || op == nil:
+	case op.Kind() == "?:":
+		nm = name(f, l)
+		return nm, nm + " ?: …"
+	case equality[op.Kind()] && f.Text(r) == "null":
+		return name(f, l), f.Text(n)
+	case equality[op.Kind()] && f.Text(l) == "null":
+		return name(f, r), f.Text(n)
+	}
+	return "", ""
 }
 
 // declarationKinds bind a name in a function body.
@@ -128,7 +131,7 @@ type once struct {
 func (o *once) at(chk nullCheck, key, msg string) {
 	if !o.seen[chk.node.Id()] {
 		o.seen[chk.node.Id()] = true
-		at(o.c, o.f, chk.node, key, msg, "")
+		o.c.AtNode(o.f, chk.node, symbol, key, msg, "")
 	}
 }
 

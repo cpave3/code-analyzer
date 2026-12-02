@@ -10,6 +10,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/lang/kotlin"
 	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 	"github.com/cameron/code-evaluator/internal/model"
+	"github.com/cameron/code-evaluator/internal/rules"
 )
 
 func init() { grammars[ktID] = ktGrammar }
@@ -145,21 +146,12 @@ func ktArguments(call *sitter.Node, src []byte) ([]*sitter.Node, bool) {
 	var out []*sitter.Node
 	for _, a := range named(ktChild(call, "value_arguments")) {
 		parts := named(a)
-		if len(parts) != 1 || rulesHasChild(a, "=") || rulesHasChild(a, "*") {
+		if len(parts) != 1 || rules.HasChild(a, "=") || rules.HasChild(a, "*") {
 			return nil, false
 		}
 		out = append(out, parts[0])
 	}
 	return out, true
-}
-
-func rulesHasChild(n *sitter.Node, kind string) bool {
-	for i := uint(0); i < n.ChildCount(); i++ {
-		if n.Child(i).Kind() == kind {
-			return true
-		}
-	}
-	return false
 }
 
 // ktLiteral is an argument's text when it is a literal: a number,
@@ -270,25 +262,8 @@ func ktElements(n *sitter.Node) []*sitter.Node {
 func ktAssignment(n *sitter.Node) ([]*sitter.Node, [][]*sitter.Node, bool) {
 	switch n.Kind() {
 	case "property_declaration":
-		var targets []*sitter.Node
-		var value *sitter.Node
-		eq := false
-		for i := uint(0); i < n.ChildCount(); i++ {
-			c := n.Child(i)
-			switch {
-			case c.Kind() == "variable_declaration":
-				targets = append(targets, ktChild(c, "identifier"))
-			case c.Kind() == "multi_variable_declaration":
-				for _, v := range named(c) {
-					targets = append(targets, ktChild(v, "identifier"))
-				}
-			case c.Kind() == "=":
-				eq = true
-			case eq && c.IsNamed() && value == nil:
-				value = c
-			}
-		}
-		if value == nil || len(targets) == 0 || targets[0] == nil {
+		targets, value := ktDeclared(n)
+		if value == nil || len(targets) == 0 {
 			return nil, nil, false
 		}
 		return targets, [][]*sitter.Node{{value}}, true
@@ -310,6 +285,28 @@ func ktAssignment(n *sitter.Node) ([]*sitter.Node, [][]*sitter.Node, bool) {
 		return []*sitter.Node{v}, [][]*sitter.Node{{coll}}, true
 	}
 	return nil, nil, false
+}
+
+// ktDeclared are the names a val/var declaration declares (each of a
+// destructuring declaration's) and the value after its =.
+func ktDeclared(n *sitter.Node) (targets []*sitter.Node, value *sitter.Node) {
+	eq := false
+	for i := uint(0); i < n.ChildCount(); i++ {
+		c := n.Child(i)
+		switch {
+		case c.Kind() == "=":
+			eq = true
+		case eq && c.IsNamed():
+			return targets, c
+		case c.Kind() == "variable_declaration":
+			targets = append(targets, ktChild(c, "identifier"))
+		case c.Kind() == "multi_variable_declaration":
+			for _, v := range named(c) {
+				targets = append(targets, ktChild(v, "identifier"))
+			}
+		}
+	}
+	return targets, nil
 }
 
 func ktCondition(n *sitter.Node) *sitter.Node {

@@ -67,7 +67,13 @@ func Register(r *rules.Registry) error {
 			return err
 		}
 	}
-	r.Prepare(Language, func(f *rules.File) { fileNames(f); filePrivate(f); fileInternal(f); fileKeyReads(f); fileTopNames(f) })
+	r.Prepare(Language, func(f *rules.File) {
+		fileNames(f)
+		fileFunctions(f, "private")
+		fileFunctions(f, "internal")
+		fileKeyReads(f)
+		fileTopNames(f)
+	})
 	return nil
 }
 
@@ -118,10 +124,6 @@ func symbol(f *rules.File, n *sitter.Node) string {
 		return mem
 	}
 	return typ
-}
-
-func at(c *rules.Context, f *rules.File, n *sitter.Node, key, msg string, sev rules.Severity) {
-	c.At(f, n, symbol(f, n), key, msg, sev)
 }
 
 // statements are a block's or lambda's statements.
@@ -280,7 +282,7 @@ func unreachable(c *rules.Context) {
 					case "function_declaration", "class_declaration", "object_declaration":
 						continue
 					}
-					at(c, f, next, "after:"+rules.Norm(f.Text(s))+"|"+rules.Norm(f.Text(next)),
+					c.AtNode(f, next, symbol, "after:"+rules.Norm(f.Text(s))+"|"+rules.Norm(f.Text(next)),
 						"unreachable: `"+rules.Norm(f.Text(next))+"` follows `"+rules.Norm(f.Text(s))+"`", "")
 					break
 				}
@@ -316,34 +318,44 @@ func identifierCounts(f *rules.File, n *sitter.Node, skip ...string) map[string]
 	return out
 }
 
+// outerCallable reports a declaration with a body of its own that is not a
+// local function: locals are counted across all of it.
+func outerCallable(m *sitter.Node) bool {
+	if m.Kind() == "function_declaration" {
+		return m.Parent() == nil || memberParents[m.Parent().Kind()]
+	}
+	return callableKinds[m.Kind()]
+}
+
 func unusedVariable(c *rules.Context) {
 	for _, f := range c.Files {
 		rules.Walk(f.Root(), func(m *sitter.Node) bool {
-			if !callableKinds[m.Kind()] || m.Kind() == "function_declaration" && member(f, m) == "" && m.Parent() != nil && !memberParents[m.Parent().Kind()] {
+			if !outerCallable(m) {
 				return true
 			}
-			names := identifierCounts(f, m)
-			rules.Walk(m, func(n *sitter.Node) bool {
-				if n != m && callableKinds[n.Kind()] && n.Kind() != "function_declaration" {
-					return false
-				}
-				if n.Kind() != "property_declaration" || n.Parent() == nil || !ktBlocks[n.Parent().Kind()] {
-					return true
-				}
-				v := firstOf(n, "variable_declaration")
-				nm := firstOf(v, "identifier")
-				if v == nil || nm == nil {
-					return true
-				}
-				local := f.Text(nm)
-				if !strings.HasPrefix(local, "_") && names[local] <= 1 {
-					at(c, f, nm, "var:"+local, "local variable "+local+" is declared and never used", "")
-				}
-				return true
-			})
+			unusedLocals(c, f, m)
 			return false
 		})
 	}
+}
+
+// unusedLocals reports the locals of callable m whose name occurs once in
+// it (their declaration).
+func unusedLocals(c *rules.Context, f *rules.File, m *sitter.Node) {
+	names := identifierCounts(f, m)
+	rules.Walk(m, func(n *sitter.Node) bool {
+		if n != m && outerCallable(n) {
+			return false // an accessor of a local object, counted on its own
+		}
+		if n.Kind() != "property_declaration" || n.Parent() == nil || !ktBlocks[n.Parent().Kind()] {
+			return true
+		}
+		nm := firstOf(firstOf(n, "variable_declaration"), "identifier")
+		if local := f.Text(nm); nm != nil && !strings.HasPrefix(local, "_") && names[local] <= 1 {
+			c.AtNode(f, nm, symbol, "var:"+local, "local variable "+local+" is declared and never used", "")
+		}
+		return true
+	})
 }
 
 // fileNames counts identifiers and $name templates in a file (cached by
@@ -369,9 +381,11 @@ type function struct {
 	line      int
 }
 
-// functions lists the file's function declarations with a body whose
-// modifiers include visibility and none of skip, without annotations.
-func functions(f *rules.File, visibility string, topLevel bool) []function {
+// functions lists the file's function declarations with a body and the
+// visibility modifier (internal ones at top level only), without
+// annotations, override, operator, external, expect or actual.
+func functions(f *rules.File, visibility string) []function {
+	topLevel := visibility == "internal"
 	var out []function
 	rules.Walk(f.Root(), func(n *sitter.Node) bool {
 		if n.Kind() != "function_declaration" {
@@ -393,21 +407,16 @@ func functions(f *rules.File, visibility string, topLevel bool) []function {
 	return out
 }
 
-// filePrivate lists private functions that are candidates for the unused
-// check (cached by content).
-func filePrivate(f *rules.File) []function {
-	return f.Memo("kt:private", func() any { return functions(f, "private", false) }).([]function)
-}
-
-// fileInternal lists internal top-level functions (cached by content).
-func fileInternal(f *rules.File) []function {
-	return f.Memo("kt:internal", func() any { return functions(f, "internal", true) }).([]function)
+// fileFunctions lists the private functions, or the internal top-level
+// ones, that are candidates for the unused checks (cached by content).
+func fileFunctions(f *rules.File, visibility string) []function {
+	return f.Memo("kt:"+visibility, func() any { return functions(f, visibility) }).([]function)
 }
 
 func unusedPrivate(c *rules.Context) {
 	total := allNames(c)
 	for _, f := range c.Files {
-		for _, m := range filePrivate(f) {
+		for _, m := range fileFunctions(f, "private") {
 			if total[m.name] > 1 {
 				continue
 			}
@@ -423,7 +432,7 @@ func unusedExport(c *rules.Context) {
 		if f.Test() {
 			continue
 		}
-		for _, m := range fileInternal(f) {
+		for _, m := range fileFunctions(f, "internal") {
 			if total[m.name] > 1 {
 				continue
 			}
@@ -441,39 +450,45 @@ var kdocLink = regexp.MustCompile(`\[([A-Za-z_][A-Za-z0-9_]*)`)
 
 func unusedImport(c *rules.Context) {
 	for _, f := range c.Files {
-		var imports []*sitter.Node
-		for _, n := range rules.Named(f.Root()) {
-			if n.Kind() == "import" {
-				imports = append(imports, n)
-			}
-		}
-		if len(imports) == 0 {
-			continue
-		}
-		used := identifierCounts(f, f.Root(), "import", "package_header")
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() == "block_comment" || n.Kind() == "line_comment" {
-				for _, m := range kdocLink.FindAllStringSubmatch(f.Text(n), -1) {
-					used[m[1]]++
-				}
-			}
-			return true
-		})
-		for _, imp := range imports {
-			if rules.HasChild(imp, "*") {
+		var used map[string]int
+		for _, imp := range rules.Named(f.Root()) {
+			if imp.Kind() != "import" || rules.HasChild(imp, "*") {
 				continue
 			}
-			path := f.Text(firstOf(imp, "qualified_identifier", "identifier"))
-			nm := path[strings.LastIndex(path, ".")+1:]
-			if alias := aliasOf(f, imp); alias != "" {
-				nm = alias
+			if used == nil {
+				used = importUses(f)
 			}
-			if used[nm] > 0 || operatorNames.MatchString(nm) {
-				continue
+			path, nm := importedName(f, imp)
+			if used[nm] == 0 && !operatorNames.MatchString(nm) {
+				c.AtNode(f, imp, symbol, "import:"+path, "import "+rules.Norm(strings.TrimPrefix(f.Text(imp), "import "))+" is never used in the file", "")
 			}
-			at(c, f, imp, "import:"+path, "import "+rules.Norm(strings.TrimPrefix(f.Text(imp), "import "))+" is never used in the file", "")
 		}
 	}
+}
+
+// importUses counts the names a file uses outside its imports: identifiers,
+// $name templates and KDoc [links].
+func importUses(f *rules.File) map[string]int {
+	used := identifierCounts(f, f.Root(), "import", "package_header")
+	rules.Walk(f.Root(), func(n *sitter.Node) bool {
+		if rules.IsComment(n.Kind()) {
+			for _, m := range kdocLink.FindAllStringSubmatch(f.Text(n), -1) {
+				used[m[1]]++
+			}
+		}
+		return true
+	})
+	return used
+}
+
+// importedName is an import's path and the name it brings into the file
+// (its alias, or its last segment).
+func importedName(f *rules.File, imp *sitter.Node) (path, name string) {
+	path = f.Text(firstOf(imp, "qualified_identifier", "identifier"))
+	if alias := aliasOf(f, imp); alias != "" {
+		return path, alias
+	}
+	return path, path[strings.LastIndex(path, ".")+1:]
 }
 
 func aliasOf(f *rules.File, imp *sitter.Node) string {
@@ -523,10 +538,10 @@ func emptyHandler(c *rules.Context) {
 				if rules.HasComment(body) {
 					sev, msg = rules.Advisory, msg+" (the block holds only a comment)"
 				}
-				at(c, f, n, "empty-catch", msg, sev)
+				c.AtNode(f, n, symbol, "empty-catch", msg, sev)
 			case "call_expression":
 				if nm, obj := callee(f, n); nm == "runCatching" && lambdaArg(n) != nil && (obj == nil || obj.Kind() != "call_expression") && discarded(n) {
-					at(c, f, n, "runCatching-dropped", "the result of runCatching { } is dropped: every exception the block throws is discarded", "")
+					c.AtNode(f, n, symbol, "runCatching-dropped", "the result of runCatching { } is dropped: every exception the block throws is discarded", "")
 				}
 			}
 			return true
@@ -542,42 +557,52 @@ func valueUsed(try *sitter.Node) bool {
 }
 
 func errorToSuccess(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			switch n.Kind() {
-			case "catch_block":
-				stmts := statements(catchBody(n))
-				if len(stmts) != 1 {
-					return true
-				}
-				s := stmts[0]
-				switch {
-				case s.Kind() == "return_expression" && (len(returnValue(s)) == 0 || constant(f, returnValue(s)[0])):
-				case s.Kind() != "return_expression" && valueUsed(n.Parent()) && constant(f, s):
-				default:
-					return true
-				}
-				at(c, f, n, "catch:"+rules.Norm(f.Text(s)),
-					"catch block only does `"+rules.Norm(f.Text(s))+"`: the failure becomes an ordinary value and the exception is not used", "")
-			case "call_expression":
-				nm, obj := callee(f, n)
-				if obj == nil || runCatchingRoot(f, obj) == nil {
-					return true
-				}
-				switch nm {
-				case "getOrNull", "getOrDefault":
-				case "getOrElse":
-					if l := lambdaArg(n); l == nil || readsException(f, l) {
-						return true
-					}
-				default:
-					return true
-				}
-				at(c, f, n, "runCatching:"+nm, "runCatching { }."+nm+" turns every failure into a fallback value without using the exception", "")
-			}
-			return true
-		})
+	c.EachNode(false, []string{"catch_block", "call_expression"}, func(f *rules.File, n *sitter.Node) {
+		if n.Kind() == "catch_block" {
+			catchToValue(c, f, n)
+		} else {
+			runCatchingFallback(c, f, n)
+		}
+	})
+}
+
+// catchToValue reports a catch block whose only statement returns a
+// constant or nothing, or is a constant used as the try's value.
+func catchToValue(c *rules.Context, f *rules.File, n *sitter.Node) {
+	stmts := statements(catchBody(n))
+	if len(stmts) != 1 {
+		return
 	}
+	s, v := stmts[0], stmts[0]
+	if s.Kind() == "return_expression" {
+		vals := returnValue(s)
+		v = nil
+		if len(vals) > 0 {
+			v = vals[0]
+		}
+	} else if !valueUsed(n.Parent()) {
+		return
+	}
+	if v == nil || constant(f, v) {
+		c.AtNode(f, n, symbol, "catch:"+rules.Norm(f.Text(s)),
+			"catch block only does `"+rules.Norm(f.Text(s))+"`: the failure becomes an ordinary value and the exception is not used", "")
+	}
+}
+
+// fallbacks are the Result accessors that give a value for a failure.
+var fallbacks = map[string]bool{"getOrNull": true, "getOrDefault": true, "getOrElse": true}
+
+// runCatchingFallback reports runCatching { }.getOrNull(), .getOrDefault()
+// and .getOrElse { } that does not read the exception.
+func runCatchingFallback(c *rules.Context, f *rules.File, n *sitter.Node) {
+	nm, obj := callee(f, n)
+	if !fallbacks[nm] || obj == nil || runCatchingRoot(f, obj) == nil {
+		return
+	}
+	if l := lambdaArg(n); nm == "getOrElse" && (l == nil || readsException(f, l)) {
+		return
+	}
+	c.AtNode(f, n, symbol, "runCatching:"+nm, "runCatching { }."+nm+" turns every failure into a fallback value without using the exception", "")
 }
 
 // returnValue is a return expression's value (empty for a bare return).
@@ -611,46 +636,58 @@ var assertEqual = map[string]bool{"assertEquals": true, "assertSame": true, "ass
 var fluentEqual = map[string]bool{"isEqualTo": true, "isSameAs": true, "isSameInstanceAs": true, "isNotEqualTo": true, "isNotSameAs": true}
 var kotestEqual = map[string]bool{"shouldBe": true, "shouldNotBe": true, "shouldBeSameInstanceAs": true, "shouldEqual": true}
 
-func literal(f *rules.File) func(*sitter.Node) bool {
-	return func(n *sitter.Node) bool { return constant(f, n) && n.Kind() != "call_expression" }
-}
+// constantAsserts are the assertions that pass for one constant argument.
+var constantAsserts = map[string]string{"assertTrue": "true", "assert": "true", "assertFalse": "false", "assertNull": "null"}
+
+// matchers are Hamcrest's equality matchers: assertThat(a, equalTo(b)).
+var matchers = map[string]bool{"equalTo": true, "is": true, "`is`": true}
+
+// subjects start a fluent assertion: assertThat(a).isEqualTo(b).
+var subjects = map[string]bool{"assertThat": true, "expectThat": true}
 
 // assertion returns the operands an assertion compares, or a reason for a
 // constant assertion.
 func assertion(f *rules.File, n *sitter.Node) (a, b *sitter.Node, why string) {
 	if n.Kind() == "infix_expression" {
-		parts := rules.Named(n)
-		if len(parts) == 3 && kotestEqual[f.Text(parts[1])] {
+		if parts := rules.Named(n); len(parts) == 3 && kotestEqual[f.Text(parts[1])] {
 			return parts[0], parts[2], ""
 		}
 		return nil, nil, ""
 	}
 	nm, recv := callee(f, n)
 	as := args(n)
-	switch {
-	case assertEqual[nm] && len(as) >= 2:
-		if len(as) == 3 && as[0].Kind() == "string_literal" {
-			return as[1], as[2], "" // JUnit 4: message, expected, actual
-		}
-		return as[0], as[1], ""
-	case nm == "assertThat" && len(as) == 2 && as[1].Kind() == "call_expression":
-		if inner, _ := callee(f, as[1]); inner == "equalTo" || inner == "`is`" || inner == "is" {
-			if ia := args(as[1]); len(ia) == 1 {
-				return as[0], ia[0], ""
-			}
-		}
-	case (nm == "assertTrue" || nm == "assert") && len(as) >= 1 && f.Text(as[0]) == "true",
-		nm == "assertFalse" && len(as) >= 1 && f.Text(as[0]) == "false",
-		nm == "assertNull" && len(as) >= 1 && f.Text(as[0]) == "null":
+	if want, ok := constantAsserts[nm]; ok && len(as) >= 1 && f.Text(as[0]) == want {
 		return nil, nil, "asserts a constant"
-	case fluentEqual[nm] && len(as) == 1 && recv != nil && recv.Kind() == "call_expression":
-		if subj, _ := callee(f, recv); (subj == "assertThat" || subj == "expectThat") && len(args(recv)) == 1 {
-			return args(recv)[0], as[0], ""
-		}
-	case kotestEqual[nm] && len(as) == 1 && recv != nil:
+	}
+	switch {
+	case assertEqual[nm] && len(as) == 3 && as[0].Kind() == "string_literal":
+		return as[1], as[2], "" // JUnit 4: message, expected, actual
+	case assertEqual[nm] && len(as) >= 2:
+		return as[0], as[1], ""
+	case nm == "assertThat" && len(as) == 2:
+		return as[0], matched(f, as[1]), ""
+	case fluentEqual[nm] && len(as) == 1:
+		return subject(f, recv), as[0], ""
+	case kotestEqual[nm] && len(as) == 1:
 		return recv, as[0], ""
 	}
 	return nil, nil, ""
+}
+
+// matched is what a Hamcrest equality matcher compares with, or nil.
+func matched(f *rules.File, m *sitter.Node) *sitter.Node {
+	if nm, _ := callee(f, m); matchers[nm] && len(args(m)) == 1 {
+		return args(m)[0]
+	}
+	return nil
+}
+
+// subject is a fluent assertion's subject: a in assertThat(a), or nil.
+func subject(f *rules.File, recv *sitter.Node) *sitter.Node {
+	if nm, _ := callee(f, recv); subjects[nm] && len(args(recv)) == 1 {
+		return args(recv)[0]
+	}
+	return nil
 }
 
 func tautological(c *rules.Context) {
@@ -664,13 +701,14 @@ func tautological(c *rules.Context) {
 			}
 			a, b, why := assertion(f, n)
 			if a != nil {
-				why = rules.Tautology(a, b, f.Source(), literal(f), "call_expression", "object_literal")
+				literal := func(n *sitter.Node) bool { return constant(f, n) && n.Kind() != "call_expression" }
+				why = rules.Tautology(a, b, f.Source(), literal, "call_expression", "object_literal")
 			}
 			if why == "" {
 				return true
 			}
 			text := rules.Norm(f.Text(n))
-			at(c, f, n, "assert:"+text, "`"+text+"` "+why+" and cannot fail", "")
+			c.AtNode(f, n, symbol, "assert:"+text, "`"+text+"` "+why+" and cannot fail", "")
 			return false
 		})
 	}
@@ -678,6 +716,20 @@ func tautological(c *rules.Context) {
 
 // assertionCall matches the names of assertion calls.
 var assertionCall = regexp.MustCompile(`^(?:assert\w*|fail|verify|expect\w*|should\w*)$`)
+
+// calledName is what a call or an infix call (a shouldBe b) calls, or "".
+func calledName(f *rules.File, n *sitter.Node) string {
+	switch n.Kind() {
+	case "call_expression":
+		nm, _ := callee(f, n)
+		return nm
+	case "infix_expression":
+		if parts := rules.Named(n); len(parts) == 3 {
+			return f.Text(parts[1])
+		}
+	}
+	return ""
+}
 
 // threadCall names a call whose lambda runs on another thread, or "".
 func threadCall(f *rules.File, call *sitter.Node) string {
@@ -710,21 +762,12 @@ func lostAsync(c *rules.Context) {
 				return true
 			}
 			rules.Walk(lambdaArg(n), func(a *sitter.Node) bool {
-				var nm string
-				switch a.Kind() {
-				case "call_expression":
-					nm, _ = callee(f, a)
-				case "infix_expression":
-					if parts := rules.Named(a); len(parts) == 3 {
-						nm = f.Text(parts[1])
-					}
+				if !assertionCall.MatchString(calledName(f, a)) {
+					return true
 				}
-				if nm != "" && assertionCall.MatchString(nm) {
-					text := rules.Norm(f.Text(a))
-					at(c, f, a, "thread:"+text, "`"+text+"` runs inside `"+where+"`, on another thread: its failure does not fail the test", "")
-					return false
-				}
-				return true
+				text := rules.Norm(f.Text(a))
+				c.AtNode(f, a, symbol, "thread:"+text, "`"+text+"` runs inside `"+where+"`, on another thread: its failure does not fail the test", "")
+				return false
 			})
 			return false
 		})

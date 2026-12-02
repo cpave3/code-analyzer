@@ -142,7 +142,7 @@ func TestSymbols(t *testing.T) {
 		"69 method List.totalOf [List<Order>.()] exported params=0",
 		"71 function hidden [()] params=0",
 		"73 function shared [()] exported params=0",
-		"75 function short [] exported params=0",
+		"75 method Order.short [] exported params=0", // an extension property belongs to its receiver
 		"78 type Secret [class]",
 		"79 method Secret.open [()] params=0",
 	}

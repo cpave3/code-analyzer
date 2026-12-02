@@ -18,6 +18,7 @@ package kotlin
 
 import (
 	"bytes"
+	"errors"
 	"path"
 	"regexp"
 	"sort"
@@ -200,40 +201,70 @@ func Annotated(n *sitter.Node) bool {
 // enclosing types are visible outside their file, iface whether the
 // container is an interface (its members are public).
 func (p *fileParser) declaration(n *sitter.Node, container string, visible, iface bool) {
-	mods := Modifiers(n, p.src)
-	exported := visible && !mods["private"]
+	private := Modifiers(n, p.src)["private"]
+	exported := visible && !private
 	switch n.Kind() {
 	case "class_declaration", "object_declaration", "companion_object", "type_alias":
 		p.typeDecl(n, container, exported)
+		return
+	case "function_declaration", "property_declaration":
+		exported = exported || iface && !private
+	case "anonymous_initializer":
+		exported = false
+	}
+	if callableBody(n) == nil {
+		return // abstract and interface functions, plain properties
+	}
+	name, owner := callableName(n, p.src), container
+	if recv := Receiver(n); recv != nil && container == "" {
+		owner = baseType(p.text(recv)) // a top-level extension: its receiver
+	}
+	p.callable(n, name, owner, exported)
+}
+
+// callableBody is what a callable declaration's metrics measure: a
+// function's body, a constructor's or init block's block, a property with
+// accessor bodies as a whole; nil for a declaration without one.
+func callableBody(n *sitter.Node) *sitter.Node {
+	switch n.Kind() {
 	case "function_declaration":
-		body := firstOf(n, "function_body")
-		if body == nil {
-			return
-		}
-		name := p.text(n.ChildByFieldName("name"))
-		owner := container
-		if recv := Receiver(n); recv != nil && container == "" {
-			owner = baseType(p.text(recv)) // a top-level extension: its receiver
-		}
-		sig := strings.Join(strings.Fields(p.text(firstOf(n, "function_value_parameters"))), " ")
-		if recv := Receiver(n); recv != nil {
-			sig = strings.Join(strings.Fields(p.text(recv)), "") + "." + sig
-		}
-		p.callable(n, name, owner, exported || iface && !mods["private"], firstOf(n, "function_value_parameters"), body, sig)
+		return firstOf(n, "function_body")
 	case "property_declaration":
 		if accessorBody(n) {
-			p.callable(n, PropertyName(n, p.src), container, exported || iface && !mods["private"], nil, n, "")
+			return n
 		}
-	case "secondary_constructor":
-		if b := firstOf(n, "block"); b != nil {
-			params := firstOf(n, "function_value_parameters")
-			p.callable(n, "constructor", container, exported, params, b, strings.Join(strings.Fields(p.text(params)), " "))
-		}
-	case "anonymous_initializer":
-		if b := firstOf(n, "block"); b != nil {
-			p.callable(n, "init", container, false, nil, b, "")
-		}
+	case "secondary_constructor", "anonymous_initializer":
+		return firstOf(n, "block")
 	}
+	return nil
+}
+
+// callableName names a callable declaration: its name, a property's name,
+// or constructor and init.
+func callableName(n *sitter.Node, src []byte) string {
+	switch n.Kind() {
+	case "property_declaration":
+		return PropertyName(n, src)
+	case "secondary_constructor":
+		return "constructor"
+	case "anonymous_initializer":
+		return "init"
+	}
+	return text(n.ChildByFieldName("name"), src)
+}
+
+// signature is a callable's parameter list as written, after an
+// extension's receiver ("" without parameters).
+func signature(n *sitter.Node, src []byte) string {
+	params := firstOf(n, "function_value_parameters")
+	if params == nil {
+		return ""
+	}
+	sig := strings.Join(strings.Fields(text(params, src)), " ")
+	if recv := Receiver(n); recv != nil {
+		sig = strings.Join(strings.Fields(text(recv, src)), "") + "." + sig
+	}
+	return sig
 }
 
 // Receiver is an extension function's receiver type, or nil.
@@ -381,20 +412,13 @@ func memberName(m *sitter.Node, src []byte) string {
 }
 
 // named are a node's named children, comments left out.
-func named(n *sitter.Node) []*sitter.Node {
-	var out []*sitter.Node
-	for i := uint(0); n != nil && i < n.NamedChildCount(); i++ {
-		if c := n.NamedChild(i); !sitterutil.IsComment(c.Kind()) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
+var named = sitterutil.Named
 
-// callable records a callable symbol: decl spans its lines, body is
-// measured, params are its parameters (nil for none).
-func (p *fileParser) callable(decl *sitter.Node, name, container string, exported bool, params, body *sitter.Node, sig string) {
-	sym := model.Symbol{Name: name, Container: container, Kind: model.KindMethod, Exported: exported, StartLine: line(decl), EndLine: endLine(decl), Signature: sig}
+// callable records a callable symbol: decl spans its lines; its body
+// (callableBody) is measured.
+func (p *fileParser) callable(decl *sitter.Node, name, container string, exported bool) {
+	params, body := firstOf(decl, "function_value_parameters"), callableBody(decl)
+	sym := model.Symbol{Name: name, Container: container, Kind: model.KindMethod, Exported: exported, StartLine: line(decl), EndLine: endLine(decl), Signature: signature(decl, p.src)}
 	if container == "" {
 		sym.Kind = model.KindFunction
 	}
@@ -596,14 +620,7 @@ func (p *fileParser) refs(root *sitter.Node) {
 				p.pf.Refs[name]++
 			}
 		case k == "navigation_expression":
-			obj, name := Navigation(n)
-			if obj != nil && name != nil && obj.Kind() == "identifier" && !keywords[p.text(obj)] {
-				p.pf.Refs[p.text(obj)+"."+p.text(name)]++
-			}
-			if name != nil {
-				p.pf.Refs[p.text(name)]++
-			}
-			if obj != nil {
+			if obj := p.member(n); obj != nil {
 				visit(obj)
 			}
 			return
@@ -618,6 +635,20 @@ func (p *fileParser) refs(root *sitter.Node) {
 		}
 	}
 	visit(root)
+}
+
+// member records a navigation's member name, and object.Name when the
+// object is a plain name; it returns the object, whose uses are visited.
+func (p *fileParser) member(n *sitter.Node) *sitter.Node {
+	obj, name := Navigation(n)
+	if name == nil {
+		return obj
+	}
+	if obj.Kind() == "identifier" && !keywords[p.text(obj)] {
+		p.pf.Refs[p.text(obj)+"."+p.text(name)]++
+	}
+	p.pf.Refs[p.text(name)]++
+	return obj
 }
 
 // Navigation is a navigation expression's object and member name.
@@ -713,35 +744,38 @@ func (a *Adapter) BuildGraph(in lang.GraphInput) (*lang.Graph, []model.Diagnosti
 	}
 	mods, diags := readModules(in)
 	for _, f := range in.Files {
-		if !inGraph(f) {
-			continue
-		}
-		from := path.Dir(f.Path)
-		edge := func(to string, line int) {
-			if mods.allows(from, to) {
-				g.AddEdge(from, to, model.Location{File: f.Path, Line: line})
-			}
-		}
-		for _, imp := range f.Parsed.Imports {
-			targets, ok := pk.resolve(imp.Path, f.Parsed)
-			if !ok {
-				ext := g.External[from]
-				if ext == nil {
-					ext = map[string]bool{}
-					g.External[from] = ext
-				}
-				ext[externalPackage(imp.Path)] = true
-				continue
-			}
-			for _, to := range targets {
-				edge(to, imp.Line)
-			}
-		}
-		for _, to := range pk.samePackage(from, f.Parsed) {
-			edge(to, 1)
+		if inGraph(f) {
+			pk.link(g, mods, f)
 		}
 	}
 	return g, diags
+}
+
+// link adds a file's edges: to the directories its imports resolve to
+// (external packages for the others), and to the other directories of its
+// own package whose names it uses.
+func (pk *packages) link(g *lang.Graph, mods *modules, f lang.GraphFile) {
+	from := path.Dir(f.Path)
+	edge := func(to string, line int) {
+		if mods.allows(from, to) {
+			g.AddEdge(from, to, model.Location{File: f.Path, Line: line})
+		}
+	}
+	for _, imp := range f.Parsed.Imports {
+		targets, ok := pk.resolve(imp.Path, f.Parsed)
+		if !ok {
+			if g.External[from] == nil {
+				g.External[from] = map[string]bool{}
+			}
+			g.External[from][externalPackage(imp.Path)] = true
+		}
+		for _, to := range targets {
+			edge(to, imp.Line)
+		}
+	}
+	for _, to := range pk.samePackage(from, f.Parsed) {
+		edge(to, 1)
+	}
 }
 
 // packages are the repository's packages: the directories declaring each,
@@ -871,46 +905,66 @@ type modules struct {
 	open  map[string]bool            // modules whose dependencies are not all read
 }
 
+var errNoReader = errors.New("no reader for build files")
+
 // projectRe matches a project dependency: project(":core"), project(path = ":a:b").
 var projectRe = regexp.MustCompile(`\bproject\(\s*(?:path\s*[=:]\s*)?["'](:[^"']*)["']`)
 
 // accessorRe matches type-safe project accessors (projects.core).
 var accessorRe = regexp.MustCompile(`\bprojects\.[a-zA-Z]`)
 
-func readModules(in lang.GraphInput) (*modules, []model.Diagnostic) {
-	ms := &modules{reach: map[string]map[string]bool{}, open: map[string]bool{}}
+// gradleRoot is the directory of the outermost settings.gradle(.kts), from
+// which project paths (":a:b") are resolved ("." without one).
+func gradleRoot(paths []string) string {
 	root := "."
-	for _, p := range in.AllPaths {
+	for _, p := range paths {
 		if b := path.Base(p); (b == "settings.gradle" || b == "settings.gradle.kts") && (root == "." || len(path.Dir(p)) < len(root)) {
 			root = path.Dir(p)
 		}
 	}
+	return root
+}
+
+// buildFile reports a module's build script (not one under buildSrc or a
+// build output directory).
+func buildFile(p string) bool {
+	b := path.Base(p)
+	return (b == "build.gradle" || b == "build.gradle.kts") && !strings.Contains("/"+p, "/buildSrc/") && !strings.Contains("/"+p, "/build/")
+}
+
+// projectDeps reads the project dependencies of a build script, as module
+// directories; open is true when it uses type-safe project accessors,
+// which are not read.
+func projectDeps(data []byte, root string) (deps []string, open bool) {
+	for _, m := range projectRe.FindAllSubmatch(data, -1) {
+		rel := strings.ReplaceAll(strings.TrimPrefix(string(m[1]), ":"), ":", "/")
+		deps = append(deps, path.Clean(path.Join(root, rel)))
+	}
+	return deps, accessorRe.Match(data)
+}
+
+func readModules(in lang.GraphInput) (*modules, []model.Diagnostic) {
+	ms := &modules{reach: map[string]map[string]bool{}, open: map[string]bool{}}
+	root := gradleRoot(in.AllPaths)
 	direct := map[string][]string{}
 	var diags []model.Diagnostic
 	for _, p := range in.AllPaths {
-		b := path.Base(p)
-		if b != "build.gradle" && b != "build.gradle.kts" || strings.Contains("/"+p, "/buildSrc/") || strings.Contains("/"+p, "/build/") {
+		if !buildFile(p) {
 			continue
 		}
 		dir := path.Dir(p)
 		ms.dirs = append(ms.dirs, dir)
-		if in.ReadFile == nil {
-			ms.open[dir] = true
-			continue
+		var data []byte
+		err := errNoReader
+		if in.ReadFile != nil {
+			data, err = in.ReadFile(p)
 		}
-		data, err := in.ReadFile(p)
 		if err != nil {
 			diags = append(diags, model.Diagnostic{Severity: model.SevWarning, Code: "gradle_unreadable", Message: err.Error(), File: p, Language: "kotlin"})
 			ms.open[dir] = true
 			continue
 		}
-		if accessorRe.Match(data) {
-			ms.open[dir] = true
-		}
-		for _, m := range projectRe.FindAllSubmatch(data, -1) {
-			rel := strings.ReplaceAll(strings.TrimPrefix(string(m[1]), ":"), ":", "/")
-			direct[dir] = append(direct[dir], path.Clean(path.Join(root, rel)))
-		}
+		direct[dir], ms.open[dir] = projectDeps(data, root)
 	}
 	sort.Slice(ms.dirs, func(i, j int) bool { return len(ms.dirs[i]) > len(ms.dirs[j]) })
 	var walk func(from, m string)
@@ -929,20 +983,10 @@ func readModules(in lang.GraphInput) (*modules, []model.Diagnostic) {
 	return ms, diags
 }
 
-// module is the module directory containing dir ("" when none).
-func (ms *modules) module(dir string) string {
-	for _, m := range ms.dirs {
-		if m == "." || dir == m || strings.HasPrefix(dir, m+"/") {
-			return m
-		}
-	}
-	return ""
-}
-
 // allows reports whether code in from may depend on code in to: the same
 // module, a module it depends on, a module whose dependencies are not all
 // read, or either outside any module.
 func (ms *modules) allows(from, to string) bool {
-	a, b := ms.module(from), ms.module(to)
+	a, b := lang.Owner(ms.dirs, from), lang.Owner(ms.dirs, to)
 	return a == "" || b == "" || a == b || ms.reach[a][b] || ms.open[a]
 }

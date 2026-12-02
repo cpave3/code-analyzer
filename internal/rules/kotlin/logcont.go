@@ -15,14 +15,10 @@ import (
 // a log or logger value's members.
 var logCallee = regexp.MustCompile(`^(?:println|print|System\.(?:out|err)\.print(?:ln)?|(?:\w+\.)*_?(?:[lL]og(?:ger)?|LOG(?:GER)?|Timber)\.\w+|\w+\.printStackTrace)$`)
 
-func logStatement(f *rules.File, s *sitter.Node) bool {
-	return s.Kind() == "call_expression" && logCallee.MatchString(f.Text(lkt.Callee(s)))
-}
-
-// logs counts the logging statements a list starts with.
+// logs counts the logging calls a list of statements starts with.
 func logs(f *rules.File, stmts []*sitter.Node) int {
 	n := 0
-	for n < len(stmts) && logStatement(f, stmts[n]) {
+	for n < len(stmts) && stmts[n].Kind() == "call_expression" && logCallee.MatchString(f.Text(lkt.Callee(stmts[n]))) {
 		n++
 	}
 	return n
@@ -75,7 +71,7 @@ func logAndContinue(c *rules.Context) {
 			return
 		}
 		if what := catchVerdict(f, try, statements(body)); what != "" {
-			at(c, f, n, "logcont:"+rules.Norm(f.Text(body)), fmt.Sprintf("the catch block only logs: the error is logged and %s as if the try block succeeded. Rethrow, return or handle the error", what), "")
+			c.AtNode(f, n, symbol, "logcont:"+rules.Norm(f.Text(body)), fmt.Sprintf("the catch block only logs: the error is logged and %s as if the try block succeeded. Rethrow, return or handle the error", what), "")
 		}
 	})
 }
@@ -87,6 +83,6 @@ func onFailureLogs(c *rules.Context, f *rules.File, n *sitter.Node) {
 		return
 	}
 	if stmts := statements(l); len(stmts) > 0 && logs(f, stmts) == len(stmts) {
-		at(c, f, n, "logcont:onFailure:"+rules.Norm(f.Text(l)), "runCatching { }.onFailure only logs: the error is logged and execution continues as if the block succeeded. Rethrow, return or handle the error", "")
+		c.AtNode(f, n, symbol, "logcont:onFailure:"+rules.Norm(f.Text(l)), "runCatching { }.onFailure only logs: the error is logged and execution continues as if the block succeeded. Rethrow, return or handle the error", "")
 	}
 }

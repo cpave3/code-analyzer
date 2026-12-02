@@ -242,44 +242,58 @@ var detektSections = map[string]bool{"build": true, "config": true, "processors"
 // detektConfig reads a detekt YAML config by indentation: `active: false`
 // directly under a rule set or a rule, and build.maxIssues above 0.
 func detektConfig(c *rules.Context, p string, data []byte) {
-	type key struct {
-		name   string
-		indent int
-	}
-	var stack []key
+	var y yamlPath
 	for i, raw := range strings.Split(string(data), "\n") {
-		l := rules.StripYAMLComment(raw)
-		t := strings.TrimSpace(l)
-		if t == "" || strings.HasPrefix(t, "- ") || t == "---" {
-			continue
-		}
-		indent := len(l) - len(strings.TrimLeft(l, " "))
-		for len(stack) > 0 && stack[len(stack)-1].indent >= indent {
-			stack = stack[:len(stack)-1]
-		}
-		k, v, ok := strings.Cut(t, ":")
+		path, k, v, ok := y.line(raw)
 		if !ok {
 			continue
 		}
-		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"'`)
-		path := make([]string, 0, len(stack))
-		for _, s := range stack {
-			path = append(path, s.name)
-		}
+		dotted := strings.Join(path, ".")
 		switch {
-		case k == "active" && v == "false" && len(path) == 1 && !detektSections[path[0]]:
-			relaxed(c, p, i+1, "detekt:"+path[0], "detekt config turns the rule set "+path[0]+" off (active: false)")
+		case k == "active" && v == "false" && len(path) == 1 && !detektSections[dotted]:
+			relaxed(c, p, i+1, "detekt:"+dotted, "detekt config turns the rule set "+dotted+" off (active: false)")
 		case k == "active" && v == "false" && len(path) == 2 && !detektSections[path[0]]:
-			relaxed(c, p, i+1, "detekt:"+path[0]+"."+path[1], "detekt config turns the rule "+path[0]+"."+path[1]+" off (active: false)")
-		case k == "maxIssues" && len(path) == 1 && path[0] == "build":
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				relaxed(c, p, i+1, "detekt:build.maxIssues", "detekt config lets the build pass with up to "+v+" issues (build.maxIssues)")
-			}
-		}
-		if v == "" {
-			stack = append(stack, key{k, indent})
+			relaxed(c, p, i+1, "detekt:"+dotted, "detekt config turns the rule "+dotted+" off (active: false)")
+		case k == "maxIssues" && dotted == "build" && positive(v):
+			relaxed(c, p, i+1, "detekt:build.maxIssues", "detekt config lets the build pass with up to "+v+" issues (build.maxIssues)")
 		}
 	}
+}
+
+func positive(v string) bool {
+	n, err := strconv.Atoi(v)
+	return err == nil && n > 0
+}
+
+// yamlPath follows the keys of a block-mapping YAML file line by line, by
+// indentation (sequences, flow collections and anchors are not followed).
+type yamlPath struct {
+	keys    []string
+	indents []int
+}
+
+// line reads one line: the keys of the mappings it is in, its key and its
+// value (quotes and comment removed); ok is false for a line without a key.
+func (y *yamlPath) line(raw string) (path []string, key, value string, ok bool) {
+	l := rules.StripYAMLComment(raw)
+	t := strings.TrimSpace(l)
+	if t == "" || strings.HasPrefix(t, "- ") || t == "---" {
+		return nil, "", "", false
+	}
+	indent := len(l) - len(strings.TrimLeft(l, " "))
+	for len(y.indents) > 0 && y.indents[len(y.indents)-1] >= indent {
+		y.keys, y.indents = y.keys[:len(y.keys)-1], y.indents[:len(y.indents)-1]
+	}
+	key, value, ok = strings.Cut(t, ":")
+	if !ok {
+		return nil, "", "", false
+	}
+	key, value = strings.TrimSpace(key), strings.Trim(strings.TrimSpace(value), `"'`)
+	path = append([]string(nil), y.keys...)
+	if value == "" {
+		y.keys, y.indents = append(y.keys, key), append(y.indents, indent)
+	}
+	return path, key, value, true
 }
 
 // editorConfig reads ktlint switches from .editorconfig: ktlint_* =
