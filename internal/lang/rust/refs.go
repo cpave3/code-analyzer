@@ -212,7 +212,8 @@ func (p *fileParser) use(n *sitter.Node, mod []string) {
 	}
 }
 
-// codePaths records the paths code uses outside use declarations
+// codePaths records the use declarations inside functions and blocks, and
+// the paths code uses outside use declarations
 // (crate::a::f(), super::T, serde_json::to_string, log::warn!) as imports
 // with Name "path", once per file: a module path through crate, self or
 // super, or a lower-case first name that may be a crate or module.
@@ -220,9 +221,14 @@ func (p *fileParser) codePaths(n *sitter.Node, mod []string) {
 	sitterutil.Walk(n, func(c *sitter.Node) bool {
 		k := c.Kind()
 		switch {
-		case k == "use_declaration", k == "attribute_item", k == "inner_attribute_item", sitterutil.IsComment(k):
-			return false
 		case itemKinds[k] && TestItem(c, p.src):
+			return false
+		case k == "use_declaration":
+			if c.Id() != n.Id() {
+				p.use(c, mod) // a use inside a function body imports as one at module level does
+			}
+			return false
+		case k == "attribute_item", k == "inner_attribute_item", sitterutil.IsComment(k):
 			return false
 		case k == "scoped_identifier" || k == "scoped_type_identifier":
 			segs := Segments(c, p.src)

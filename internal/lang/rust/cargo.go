@@ -85,9 +85,16 @@ func ParseManifest(p string, data []byte) *Manifest {
 			continue
 		}
 		raw := strings.TrimSpace(l[eq+1:])
-		for !balanced(raw) && i+1 < len(lines) { // a multi-line array
-			i++
-			raw += "\n" + stripComment(lines[i])
+		for i+1 < len(lines) {
+			if open := openString(raw); open { // a multi-line string: its lines are its value
+				i++
+				raw += "\n" + lines[i]
+			} else if !balanced(raw) { // a multi-line array or inline table
+				i++
+				raw += "\n" + stripComment(lines[i])
+			} else {
+				break
+			}
 		}
 		v, _ := parseAt(raw, 0)
 		r.assign(splitKey(strings.TrimSpace(l[:eq])), v, lineNo)
@@ -296,6 +303,17 @@ func indexOutside(s string, c byte) int {
 		}
 	}
 	return -1
+}
+
+// openString: a triple-quoted string ("""...""" or ”'...”') is opened and
+// not closed.
+func openString(s string) bool {
+	for _, q := range []string{`"""`, "'''"} {
+		if i := strings.Index(s, q); i >= 0 && !strings.Contains(s[i+3:], q) {
+			return true
+		}
+	}
+	return false
 }
 
 // balanced: brackets and braces outside strings are closed.

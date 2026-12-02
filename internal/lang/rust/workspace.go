@@ -203,8 +203,10 @@ func (w *Workspace) walk(c *Crate, file string, modPath []string, dir string) {
 		}
 		mp := append(append([]string{}, modPath...), segs...)
 		w.modules[target] = Module{Crate: c, Path: mp}
+		// children live in foo/ beside foo.rs, or beside a mod.rs or a file
+		// loaded through #[path]
 		next := strings.TrimSuffix(target, ".rs")
-		if path.Base(target) == "mod.rs" {
+		if path.Base(target) == "mod.rs" || strings.HasPrefix(imp.Name, "mod path=") {
 			next = path.Dir(target)
 		}
 		w.walk(c, target, mp, next)
@@ -249,15 +251,35 @@ func (w *Workspace) ModuleOf(file string) (Module, bool) {
 
 // fileOf is the file of a module path in a crate ("" when unknown).
 func (w *Workspace) fileOf(c *Crate, modPath []string) string {
-	cur := c.Root
+	at := place{file: c.Root}
 	for _, s := range modPath {
-		next, ok := w.children[cur][s]
+		next, ok := w.step(at, s)
 		if !ok {
 			return ""
 		}
-		cur = next
+		at = next
 	}
-	return cur
+	return at.file
+}
+
+// place is a module: its file, and the inline modules within it.
+type place struct {
+	file   string
+	inline []string
+}
+
+// step goes from a module to its child module of that name: another file,
+// or an inline module of the same file.
+func (w *Workspace) step(at place, name string) (place, bool) {
+	segs := append(append([]string{}, at.inline...), name)
+	target, ok := w.children[at.file][strings.Join(segs, "::")]
+	switch {
+	case !ok:
+		return at, false
+	case target == at.file:
+		return place{file: target, inline: segs}, true
+	}
+	return place{file: target}, true
 }
 
 // ManifestOf is the package manifest governing a file: the nearest Cargo.toml
@@ -336,8 +358,8 @@ func (w *Workspace) anchor(from string, segs []string) (string, []string) {
 // use brought in, a workspace library, or an external crate.
 func (w *Workspace) named(from string, segs []string, depth int) (Resolution, bool) {
 	head, rest := segs[0], segs[1:]
-	if child, isChild := w.children[from][head]; isChild {
-		return w.descend(child, rest, depth), true
+	if child, isChild := w.step(place{file: from}, head); isChild {
+		return w.walkPath(child, rest, depth), true
 	}
 	if p, imported := w.imported(from, head); imported && !slices.Equal(p, segs[:1]) {
 		return w.resolve(from, append(append([]string{}, p...), rest...), depth+1)
@@ -356,20 +378,29 @@ func (w *Workspace) named(from string, segs []string, depth int) (Resolution, bo
 // descend follows names from a module file through child modules, then
 // through a re-export of the first name that is not a module.
 func (w *Workspace) descend(cur string, rest []string, depth int) Resolution {
+	return w.walkPath(place{file: cur}, rest, depth)
+}
+
+// walkPath follows names from a module through child modules (inline ones
+// included); at a name that is not a module it follows a re-export of it
+// and goes on from where that leads (pub use real as alias; alias::leaf).
+func (w *Workspace) walkPath(at place, rest []string, depth int) Resolution {
 	for i, s := range rest {
 		if s == "*" {
-			return Resolution{File: cur}
+			return Resolution{File: at.file}
 		}
-		if next, isChild := w.children[cur][s]; isChild {
-			cur = next
+		if next, isChild := w.step(at, s); isChild {
+			at = next
 			continue
 		}
-		if target := w.reexport(cur, s, depth); target != "" {
-			return Resolution{File: target, Rest: rest[i+1:]}
+		if len(at.inline) == 0 && depth <= 6 {
+			if target := w.reexport(at.file, s, depth); target != "" {
+				return w.descend(target, rest[i+1:], depth+1)
+			}
 		}
-		return Resolution{File: cur, Rest: rest[i:]}
+		return Resolution{File: at.file, Rest: rest[i:]}
 	}
-	return Resolution{File: cur}
+	return Resolution{File: at.file}
 }
 
 // binding reads a use import: its path, the name it binds (the last
@@ -455,10 +486,40 @@ func (w *Workspace) crateNamed(from, name string) *Crate {
 	if d == nil {
 		return nil
 	}
-	if d.Package != "" {
-		name = strings.ReplaceAll(d.Package, "-", "_")
+	dir, rel, pkg := m.Dir, d.Path, d.Package
+	if root := w.workspaceRoot(m); d.Workspace && root != nil {
+		// inherited: the workspace entry gives the path (from the root) and
+		// the package
+		wd := root.WorkspaceDeps[d.Key]
+		dir, rel, pkg = root.Dir, wd.Path, cmpOr(pkg, wd.Package)
 	}
-	return w.libs[name]
+	if c := w.libAt(path.Join(dir, rel)); rel != "" && c != nil {
+		return c
+	}
+	return w.libs[strings.ReplaceAll(cmpOr(pkg, name), "-", "_")]
+}
+
+// workspaceRoot is the nearest manifest with a [workspace] table at or above
+// a package's directory (nil when none).
+func (w *Workspace) workspaceRoot(m *Manifest) *Manifest {
+	var best *Manifest
+	for _, r := range w.Manifests {
+		if r.Workspace && (r.Dir == "." || r.Dir == m.Dir || strings.HasPrefix(m.Dir, r.Dir+"/")) && (best == nil || len(r.Dir) > len(best.Dir)) {
+			best = r
+		}
+	}
+	return best
+}
+
+// libAt is the library target of the package in a directory (nil when none).
+func (w *Workspace) libAt(dir string) *Crate {
+	dir = path.Clean(dir)
+	for _, c := range w.Crates {
+		if c.Kind == "lib" && c.Package != nil && c.Package.Dir == dir {
+			return c
+		}
+	}
+	return nil
 }
 
 // dep is the dependency code names as name (nil when none).

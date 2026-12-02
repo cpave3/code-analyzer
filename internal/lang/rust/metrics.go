@@ -28,6 +28,17 @@ var cognitiveSpec = &sitterutil.CognitiveSpec{
 	Call:        "call_expression",
 	Parens:      "parenthesized_expression",
 	Conditional: letElse,
+	Callee:      callee,
+}
+
+// callee is what a call calls, its explicit generic arguments left out
+// (f::<T>(x) calls f).
+func callee(call *sitter.Node) *sitter.Node {
+	fn := call.ChildByFieldName("function")
+	if fn != nil && fn.Kind() == "generic_function" {
+		return fn.ChildByFieldName("function")
+	}
+	return fn
 }
 
 // labelled: break 'outer or continue 'outer.

@@ -1,7 +1,7 @@
 package rust
 
 import (
-	"regexp"
+	"slices"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -54,11 +54,6 @@ func AttrArgs(attr *sitter.Node, src []byte) string {
 	return ""
 }
 
-var (
-	testWord = regexp.MustCompile(`\btest\b`)
-	notCall  = regexp.MustCompile(`\bnot\s*\(`)
-)
-
 // testAttr reports an attribute that marks test code: #[test] and the test
 // macros of the common async runtimes and test crates (#[tokio::test],
 // #[rstest], #[test_case(..)], #[bench], ...), or #[cfg(...)] whose
@@ -69,8 +64,63 @@ func testAttr(attr *sitter.Node, src []byte) bool {
 	case p == "test" || p == "bench" || strings.HasSuffix(p, "::test") || p == "rstest" || p == "test_case" || p == "quickcheck" || p == "proptest":
 		return true
 	case p == "cfg":
-		args := AttrArgs(attr, src)
-		return testWord.MatchString(args) && !notCall.MatchString(args)
+		preds := predicates(attrArguments(attr))
+		return len(preds) == 1 && testOnly(preds[0], src)
+	}
+	return false
+}
+
+// attrArguments is an attribute's argument token tree (nil when none).
+func attrArguments(attr *sitter.Node) *sitter.Node {
+	for i := uint(0); i < attr.NamedChildCount(); i++ {
+		if a := attr.NamedChild(i); a.Kind() == "attribute" {
+			return a.ChildByFieldName("arguments")
+		}
+	}
+	return nil
+}
+
+// predicates splits a token tree's contents at its top-level commas.
+func predicates(tt *sitter.Node) [][]*sitter.Node {
+	if tt == nil || tt.Kind() != "token_tree" {
+		return nil
+	}
+	var out [][]*sitter.Node
+	var cur []*sitter.Node
+	for i := uint(1); i+1 < tt.ChildCount(); i++ { // inside the delimiters
+		if c := tt.Child(i); c.Kind() == "," {
+			out, cur = append(out, cur), nil
+		} else {
+			cur = append(cur, c)
+		}
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// testOnly: a cfg predicate that holds only when compiling tests: `test`,
+// all(..) with one such operand, any(..) whose operands all are. A key-value
+// predicate (feature = "test"), not(..) and any other name are not.
+func testOnly(pred []*sitter.Node, src []byte) bool {
+	if len(pred) == 0 || pred[0].Kind() != "identifier" {
+		return false
+	}
+	name := pred[0].Utf8Text(src)
+	if len(pred) == 1 {
+		return name == "test"
+	}
+	if len(pred) != 2 || pred[1].Kind() != "token_tree" {
+		return false
+	}
+	ops := predicates(pred[1])
+	only := func(p []*sitter.Node) bool { return testOnly(p, src) }
+	switch name {
+	case "all":
+		return slices.ContainsFunc(ops, only)
+	case "any":
+		return len(ops) > 0 && !slices.ContainsFunc(ops, func(p []*sitter.Node) bool { return !only(p) })
 	}
 	return false
 }
