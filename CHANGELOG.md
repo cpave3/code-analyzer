@@ -14,10 +14,13 @@ All versions are local proof-of-concept builds; there is no remote or release.
   errors, and list exported API changes (with the files using a removed or
   re-signed name) and internal dependency changes, all information, never a
   failure (JSON `size.changedTestFiles`, `size.changedTestLines`,
-  `size.syntaxErrorFiles`, `apiChanges`, `dependencyChanges`, all omitted
-  when empty, so other check output is unchanged); two new judgement
-  detectors, `judgement/unrelated-churn` and `judgement/left-unused`,
-  advisory by default. The v1 configuration keys are accepted and ignored
+  `size.syntaxErrorFiles`, `size.baseSyntaxErrorFiles`, `apiChanges`,
+  `dependencyChanges` (an edge in scope through any of its import sites),
+  all omitted when empty, so other check output is unchanged); two new
+  judgement detectors, `judgement/unrelated-churn` and
+  `judgement/left-unused`, advisory by default, which read only names,
+  references and the dependency graph and so cover C# as well as Go and
+  TypeScript. The v1 configuration keys are accepted and ignored
   (the default hash is unchanged, `a656fa0ae8e4c954`) and no longer
   reported as relaxed thresholds. The v1 reports in `examples/legato` and
   `examples/fixtures` are kept, with a note, as historical records. Every
@@ -37,18 +40,18 @@ All versions are local proof-of-concept builds; there is no remote or release.
   | Complexity: per-callable before/after rows (cognitive, cyclomatic, decision points, nesting, lines, statements) | In v2: changed-callable totals (`check`), and every callable above a threshold as a factor with these metrics; rows of callables below every threshold are dropped (no threshold crossed, nothing to act on; the diff shows them) |
   | Complexity: hotspots added or deleted, hotspot transitions in existing code | In v2: complexity factors introduced/worsened and improved, structure cases (a) and (b) |
   | Complexity: "removed from modified callables, matched by added ones: redistribution" | In v2: the relocated-debt note, `judgement/flat-split`, `judgement/moved-code` |
-  | Complexity: metrics of changed callables in a syntax-error region (diagnostic) | Carried over: `check` and `analyze` name changed files with syntax errors, whose metrics are unreliable |
+  | Complexity: metrics of changed callables in a syntax-error region (diagnostic); base-side parse errors | Carried over: `check` and `analyze` name changed files with syntax errors on either side, base-only paths included, whose metrics are unreliable |
   | Dependencies: internal units and edges, before/after | In v2: ledger components (`score`, `check`) |
   | Dependencies: internal edges added and removed | Carried over: `check` and `analyze` list dependency changes (never a failure) |
-  | Dependencies: fan-in and fan-out of touched units | Dropped: derivable from the edge changes above, reported only as information in v1; the dashboard's Dependencies view shows who uses what per commit |
+  | Dependencies: fan-in and fan-out of touched units | Dropped from the CLI, deliberately: only their change is derivable from the dependency changes `check` lists; the absolute values need the snapshot graph, which the dashboard's Dependencies view shows per commit. v1 reported them as information only |
   | Dependencies: external dependency references (a count) | Dropped: a count with no judgement; external dependency problems are the defect rules `dependencies/*` |
   | Dependencies: cycles introduced/removed; rule violations introduced/resolved/pre-existing | In v2: cycle and violation factors, improved factors, gates, structure case (d), `architecture/import-policy` |
   | Scope: files and lines changed by class | In v2 for source and unsupported languages (`check` Change line); test files carried over (below); docs, build and generated counts dropped (counts with no judgement; `git diff --stat`) |
   | Scope: symbols by status (added, deleted, modified, renamed, moved, formatting-only) | In v2: modified/added/deleted callables and their cognitive totals; renames and moves feed lineage; the per-status counts are dropped (a diff summary) |
   | Scope: exported API added, removed, renamed, signature changed, with name-based referencing files | Carried over: `check` and `analyze` list exported API changes (information, never a failure) |
   | Scope: changed units disconnected from the main change (information, low confidence) | Dropped: v1 did not score it and called it low confidence |
-  | Scope: formatting- or rename-only churn in units unrelated to the main change | Carried over: `judgement/unrelated-churn` (a question) |
-  | Obsolete: non-exported callables referenced before and unreferenced after, left in place | In v2: `dead-code/unused-private-function` introduced in change mode covers functions nothing references any more; carried over: `judgement/left-unused` for what it misses (a function only tests call now; a Go unexported method no longer called) |
+  | Scope: formatting- or rename-only churn in units unrelated to the main change | Carried over: `judgement/unrelated-churn` (a question): churn on any symbol, types included; units from changed symbols and changed files (an import-only change is a unit); every language with a dependency graph, C# included; in a `--path` scope where any member of the group is |
+  | Obsolete: non-exported callables referenced before and unreferenced after, left in place | In v2: `dead-code/unused-private-function` introduced in change mode covers functions nothing references any more; carried over: `judgement/left-unused` for what it misses (a function or method only tests call now; a Go unexported method no longer called), in every language whose adapter has references, C# included |
   | Obsolete: credit for deleting callables that were already unreferenced | In v2: the dead-code findings it resolves (`defects`, `analyze`: resolved) |
   | Correctness: "not assessed" | In v2: every report's notes say nothing checks behaviour |
   | Correctness: test-file churn as context | Carried over: `check` and `analyze` state test files and lines changed |
