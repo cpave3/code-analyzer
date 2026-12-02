@@ -9,6 +9,7 @@ import (
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
+	lkt "github.com/cameron/code-evaluator/internal/lang/kotlin"
 	"github.com/cameron/code-evaluator/internal/rules"
 )
 
@@ -66,29 +67,23 @@ func trailingComments(f *rules.File) map[uint]*sitter.Node {
 // suppressAnnotation reports @Suppress, @file:Suppress and
 // @SuppressWarnings with the names they list.
 func suppressAnnotation(c *rules.Context, f *rules.File, n *sitter.Node, trailing map[uint]*sitter.Node) {
-	inv := firstOf(n, "constructor_invocation")
-	if inv == nil {
-		return
-	}
-	kind := suppressAnnotations[f.Text(firstOf(inv, "user_type"))]
+	typ, argList, target := annotationParts(n)
+	kind := suppressAnnotations[f.Text(typ)]
 	if kind == "" {
 		return
 	}
 	var names []string
-	for _, a := range args(inv) {
-		rules.Walk(a, func(s *sitter.Node) bool {
-			if s.Kind() == "string_literal" {
-				names = append(names, strings.Trim(f.Text(s), `"`))
-				return false
-			}
-			return true
-		})
-	}
-	scope, target := rules.ScopeFile, n
+	rules.Walk(argList, func(s *sitter.Node) bool {
+		if s.Kind() == "string_literal" {
+			names = append(names, strings.Trim(f.Text(s), `"`))
+			return false
+		}
+		return true
+	})
+	scope := rules.ScopeFile
 	if n.Kind() == "file_annotation" {
 		kind = strings.Replace(kind, "@", "@file:", 1)
 	} else {
-		target = annotated(n)
 		scope = rules.ScopeLine
 		if target.EndPosition().Row > codeStart(target) {
 			scope = rules.ScopeBlock
@@ -101,17 +96,25 @@ func suppressAnnotation(c *rules.Context, f *rules.File, n *sitter.Node, trailin
 	c.ReportDirective(f, n, symbol(f, target), rules.Directive{Kind: kind, Tool: suppressTool(names), Scope: scope, Rules: names, Reason: reason})
 }
 
-// annotated is what an annotation applies to: the declaration whose
-// modifiers hold it, or the annotated expression.
-func annotated(n *sitter.Node) *sitter.Node {
-	p := n.Parent()
-	if p != nil && p.Kind() == "modifiers" && p.Parent() != nil {
-		return p.Parent()
+// annotationParts are an annotation's type, its argument list and what it
+// applies to: the declaration whose modifiers hold it, the declaration the
+// grammar detached it from (lkt.DetachedAnnotation), or the annotated
+// expression. The type is nil for an annotation without arguments.
+func annotationParts(n *sitter.Node) (typ, argList, target *sitter.Node) {
+	if inv := firstOf(n, "constructor_invocation"); inv != nil {
+		typ, argList = firstOf(inv, "user_type"), firstOf(inv, "value_arguments")
 	}
-	if p != nil {
-		return p
+	target = n
+	switch p := n.Parent(); {
+	case p == nil:
+	case p.Kind() == "modifiers" && p.Parent() != nil:
+		target = p.Parent()
+	case lkt.DetachedAnnotation(p) != nil:
+		typ, argList, target = firstOf(n, "user_type"), rules.Named(p)[1], lkt.DetachedAnnotation(p)
+	default:
+		target = p
 	}
-	return n
+	return typ, argList, target
 }
 
 // codeStart is the row a declaration's code starts on, after its

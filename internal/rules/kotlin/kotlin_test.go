@@ -466,3 +466,66 @@ func TestUnresolvedImportUnreadPackage(t *testing.T) {
 		t.Errorf("unread packages: %v", unread)
 	}
 }
+
+// A signed number is a constant: `return -1` from a catch hides the failure
+// as much as `return 0`.
+func TestErrorToSuccessNegativeConstant(t *testing.T) {
+	check(t, catalog.ErrorToSuccess, map[string]string{
+		"A.kt": `package a
+
+import java.io.File
+
+fun size(): Int {
+    try {
+        return File("f").readText().length
+    } catch (e: Exception) {
+        return -1
+    }
+}
+
+fun value(): Int = try {
+    File("f").readText().length
+} catch (e: Exception) {
+    -1
+}
+
+fun fallback(): Int = runCatching { File("f").readText().length }.getOrElse { -1 }
+`,
+	},
+		"advisory A.kt:8 catch block only does `return -1`: the failure becomes an ordinary value and the exception is not used",
+		"advisory A.kt:15 catch block only does `-1`: the failure becomes an ordinary value and the exception is not used",
+		"advisory A.kt:19 runCatching { }.getOrElse turns every failure into a fallback value without using the exception",
+	)
+}
+
+// The grammar reads `@Suppress("X")` before a top-level `fun` without other
+// modifiers as an annotated parenthesized expression followed by the
+// function; it is still the function's annotation.
+func TestSuppressBeforeBareTopLevelFun(t *testing.T) {
+	files := map[string]string{
+		"B.kt": `package p
+
+@Suppress("MagicNumber")
+fun d(): Int {
+    try {
+        return compute()
+    } catch (e: Exception) {
+        return 0
+    }
+}
+
+@Suppress("UNUSED")
+private fun e() { TODO() }
+
+@Suppress("unused")
+private fun f() = 1
+
+fun compute(): Int = 3
+`,
+	}
+	check(t, catalog.SuppressionDirective, files,
+		"advisory B.kt:3 `@Suppress` turns off compiler warnings and inspections MagicNumber for a block, with no reason given",
+		"advisory B.kt:12 `@Suppress` turns off compiler warnings and inspections UNUSED for one line, with no reason given",
+		"advisory B.kt:15 `@Suppress` turns off compiler warnings and inspections unused for one line, with no reason given",
+	)
+}

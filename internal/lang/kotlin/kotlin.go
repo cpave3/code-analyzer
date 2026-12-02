@@ -197,10 +197,44 @@ func Modifiers(n *sitter.Node, src []byte) map[string]bool {
 	return out
 }
 
-// Annotated reports whether a declaration carries an annotation.
+// Annotated reports whether a declaration carries an annotation, also one
+// the grammar detached from it (see DetachedAnnotation).
 func Annotated(n *sitter.Node) bool {
-	mods := firstOf(n, "modifiers")
-	return mods != nil && firstOf(mods, "annotation") != nil
+	if mods := firstOf(n, "modifiers"); mods != nil && firstOf(mods, "annotation") != nil {
+		return true
+	}
+	prev := n.PrevNamedSibling()
+	for prev != nil && sitterutil.IsComment(prev.Kind()) {
+		prev = prev.PrevNamedSibling()
+	}
+	d := DetachedAnnotation(prev)
+	return d != nil && d.Id() == n.Id()
+}
+
+// declarationKinds are the top-level and member declarations.
+var declarationKinds = sitterutil.Kinds("function_declaration", "class_declaration", "object_declaration", "property_declaration", "type_alias")
+
+// DetachedAnnotation is the declaration an annotation with one argument
+// belongs to when the grammar read it as an annotated parenthesized
+// expression followed by the declaration (it does so for `@Suppress("X")`
+// before a top-level `fun` without other modifiers), or nil when n is not
+// such an expression.
+func DetachedAnnotation(n *sitter.Node) *sitter.Node {
+	if n == nil || n.Kind() != "annotated_expression" {
+		return nil
+	}
+	parts := named(n)
+	if len(parts) != 2 || parts[0].Kind() != "annotation" || firstOf(parts[0], "constructor_invocation") != nil || parts[1].Kind() != "parenthesized_expression" {
+		return nil
+	}
+	next := n.NextNamedSibling()
+	for next != nil && sitterutil.IsComment(next.Kind()) {
+		next = next.NextNamedSibling()
+	}
+	if next == nil || !declarationKinds[next.Kind()] {
+		return nil
+	}
+	return next
 }
 
 // declaration records a declaration of a file, class body or object.

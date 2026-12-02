@@ -362,3 +362,22 @@ func TestMisparsedAnnotationClass(t *testing.T) {
 		t.Errorf("symbols: %+v", pf.Symbols)
 	}
 }
+
+func TestDetachedAnnotation(t *testing.T) {
+	src := []byte("package p\n\n@Suppress(\"X\")\nfun d() = 1\n\nfun plain() = 2\n")
+	tree, err := New().ParseSyntax(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	var got []string
+	root := tree.RootNode()
+	for i := uint(0); i < root.NamedChildCount(); i++ {
+		if c := root.NamedChild(i); c.Kind() == "function_declaration" {
+			got = append(got, fmt.Sprintf("%s %v", c.ChildByFieldName("name").Utf8Text(src), Annotated(c)))
+		}
+	}
+	if strings.Join(got, ", ") != "d true, plain false" {
+		t.Errorf("annotated: %v", got)
+	}
+}

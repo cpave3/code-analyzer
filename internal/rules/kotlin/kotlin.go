@@ -234,6 +234,9 @@ func constant(f *rules.File, n *sitter.Node) bool {
 		return t == "true" || t == "false" || t == "null"
 	case "parenthesized_expression":
 		return len(rules.Named(n)) == 1 && constant(f, rules.Named(n)[0])
+	case "unary_expression": // -1, +0.5
+		op, arg := n.ChildByFieldName("operator"), n.ChildByFieldName("argument")
+		return op != nil && (op.Kind() == "-" || op.Kind() == "+") && arg != nil && (arg.Kind() == "number_literal" || arg.Kind() == "float_literal")
 	case "call_expression":
 		nm, obj := callee(f, n)
 		return obj == nil && emptyCollection.MatchString(nm) && len(args(n)) == 0
