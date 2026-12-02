@@ -361,20 +361,12 @@ func unusedLocals(c *rules.Context, f *rules.File, m *sitter.Node) {
 // fileNames counts identifiers and $name templates in a file (cached by
 // content).
 func fileNames(f *rules.File) map[string]int {
-	return f.Memo("kt:names", func() any { return identifierCounts(f, f.Root()) }).(map[string]int)
+	return f.Counts("kt:names", func(f *rules.File) map[string]int { return identifierCounts(f, f.Root()) })
 }
 
-func allNames(c *rules.Context) map[string]int {
-	return c.Memo("kt:allNames", func() any {
-		out := map[string]int{}
-		for _, f := range c.Files {
-			for k, v := range fileNames(f) {
-				out[k] += v
-			}
-		}
-		return out
-	}).(map[string]int)
-}
+// allNames counts identifiers and $name templates across the repository's
+// Kotlin.
+func allNames(c *rules.Context) map[string]int { return c.SumCounts("kt:allNames", fileNames) }
 
 type function struct {
 	name, sym string
