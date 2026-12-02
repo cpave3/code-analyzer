@@ -322,10 +322,22 @@ func editorConfig(c *rules.Context, p string, data []byte) {
 	}
 }
 
+// xmlComments are XML comments, which configure nothing.
+var xmlComments = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+// blankRune blanks a character but keeps line breaks.
+func blankRune(r rune) rune {
+	if r == '\n' {
+		return r
+	}
+	return ' '
+}
+
 var lintIgnoreRe = regexp.MustCompile(`<issue\s+[^>]*\bid\s*=\s*"([^"]+)"[^>]*\bseverity\s*=\s*"ignore"|<issue\s+[^>]*\bseverity\s*=\s*"ignore"[^>]*\bid\s*=\s*"([^"]+)"`)
 
 // lintXML reads Android lint.xml issues set to severity ignore.
 func lintXML(c *rules.Context, p string, data []byte) {
+	data = xmlComments.ReplaceAllFunc(data, func(m []byte) []byte { return bytes.Map(blankRune, m) })
 	for _, m := range lintIgnoreRe.FindAllSubmatchIndex(data, -1) {
 		id := ""
 		for g := 2; g < len(m); g += 2 {
@@ -355,13 +367,17 @@ var quotedRe = regexp.MustCompile(`["']([\w-]+)["']`)
 // lists from a Gradle build file.
 func gradleBuild(c *rules.Context, p string, data []byte) {
 	lineAt := func(i int) int { return bytes.Count(data[:i], []byte{'\n'}) + 1 }
+	noComments, code := lkt.GradleText(data) // settings in comments and strings are not active
 	for _, s := range gradleSwitches {
-		for _, m := range s.re.FindAllIndex(data, -1) {
+		for _, m := range s.re.FindAllIndex(code, -1) {
 			relaxed(c, p, lineAt(m[0]), "gradle:"+s.key, "Gradle build "+s.msg)
 		}
 	}
-	for _, m := range lintDisableRe.FindAllSubmatchIndex(data, -1) {
-		for _, q := range quotedRe.FindAllSubmatch(data[m[2]:m[3]], -1) {
+	for _, m := range lintDisableRe.FindAllSubmatchIndex(noComments, -1) {
+		if code[m[0]] == ' ' {
+			continue // inside a string
+		}
+		for _, q := range quotedRe.FindAllSubmatch(noComments[m[2]:m[3]], -1) {
 			id := string(q[1])
 			relaxed(c, p, lineAt(m[0]), "lint:"+id, "Android lint config turns the check "+id+" off (disable)")
 		}

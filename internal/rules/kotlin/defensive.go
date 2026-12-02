@@ -2,6 +2,7 @@ package kotlin
 
 import (
 	"fmt"
+	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
@@ -98,7 +99,47 @@ func nonNullType(f *rules.File, t *sitter.Node, tps map[string]bool) bool {
 	if t == nil || t.Kind() != "user_type" {
 		return t != nil && t.Kind() == "function_type"
 	}
-	return !tps[f.Text(t)] && f.Text(t) != "dynamic"
+	name := f.Text(t)
+	if i := strings.Index(name, "<"); i >= 0 {
+		name = name[:i]
+	}
+	return !tps[name[strings.LastIndex(name, ".")+1:]] && name != "dynamic"
+}
+
+// mayBeNull adds the repository's type aliases to a function's type
+// parameters: names whose nullability syntax does not tell.
+func mayBeNull(tps, aliases map[string]bool) map[string]bool {
+	for a := range aliases {
+		tps[a] = true
+	}
+	return tps
+}
+
+// fileAliases are the type aliases a file declares (cached by content).
+func fileAliases(f *rules.File) []string {
+	return f.Memo("kt:aliases", func() any {
+		var out []string
+		for _, n := range rules.Named(f.Root()) {
+			if n.Kind() == "type_alias" {
+				out = append(out, lkt.TypeName(n, f.Source()))
+			}
+		}
+		return out
+	}).([]string)
+}
+
+// aliases are the type aliases the repository's Kotlin declares: one may
+// stand for a nullable type (typealias Maybe = String?).
+func aliases(c *rules.Context) map[string]bool {
+	return c.Memo("kt:allAliases", func() any {
+		out := map[string]bool{}
+		for _, f := range c.Files {
+			for _, a := range fileAliases(f) {
+				out[a] = true
+			}
+		}
+		return out
+	}).(map[string]bool)
 }
 
 // declaredType is a declaration's type node (the type after its name).
@@ -114,7 +155,7 @@ func needlessCheck(c *rules.Context) {
 			if fn.Kind() != "function_declaration" || firstOf(fn, "function_body") == nil {
 				return true
 			}
-			checkFunction(c, f, fn)
+			checkFunction(c, f, fn, aliases(c))
 			return true
 		})
 	}
@@ -139,8 +180,8 @@ func (o *once) at(chk nullCheck, key, msg string) {
 	}
 }
 
-func checkFunction(c *rules.Context, f *rules.File, fn *sitter.Node) {
-	o := &once{c: c, f: f, fn: fn, binds: bound(f, fn), tps: typeParams(f, fn), seen: map[uintptr]bool{}}
+func checkFunction(c *rules.Context, f *rules.File, fn *sitter.Node, aliases map[string]bool) {
+	o := &once{c: c, f: f, fn: fn, binds: bound(f, fn), tps: mayBeNull(typeParams(f, fn), aliases), seen: map[uintptr]bool{}}
 	binds, tps := o.binds, o.tps
 	body := firstOf(fn, "function_body")
 	// Parameters declared non-null: every check in the body is needless.

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	lkt "github.com/cameron/code-evaluator/internal/lang/kotlin"
+	"github.com/cameron/code-evaluator/internal/model"
 	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/catalog"
 	"github.com/cameron/code-evaluator/internal/rules/rulestest"
@@ -528,4 +529,93 @@ fun compute(): Int = 3
 		"advisory B.kt:12 `@Suppress` turns off compiler warnings and inspections UNUSED for one line, with no reason given",
 		"advisory B.kt:15 `@Suppress` turns off compiler warnings and inspections unused for one line, with no reason given",
 	)
+}
+
+// K6: a type alias may be nullable (typealias Maybe = String?), so a check
+// of a name declared with one is not judged.
+func TestNeedlessCheckTypeAlias(t *testing.T) {
+	check(t, catalog.NeedlessCheck, map[string]string{
+		"A.kt": "package a\n\nfun aliasCheck(x: Maybe): Int = if (x == null) 0 else x.length\n\nfun plain(x: String): Int = if (x == null) 0 else x.length\n",
+		"B.kt": "package a\n\ntypealias Maybe = String?\n",
+	}, "advisory A.kt:5 `x == null` checks parameter x for null, but it is declared `String`, which cannot be null: the check is dead code")
+}
+
+// K7: runCatching on a computed receiver dropped as a statement drops its
+// failures as much as one on a plain receiver.
+func TestDroppedRunCatchingComputedReceiver(t *testing.T) {
+	check(t, catalog.EmptyHandler, map[string]string{
+		"A.kt": "package a\n\nfun f() {\n    \"abc\".lowercase().runCatching { error(\"failed\") }\n    println(1)\n}\n",
+	}, "gate A.kt:4 the result of runCatching { } is dropped: every exception the block throws is discarded")
+}
+
+// K9: a failure rethrown (or handled) before the fallback is not turned
+// into the fallback value.
+func TestRunCatchingHandledBeforeFallback(t *testing.T) {
+	check(t, catalog.ErrorToSuccess, map[string]string{
+		"A.kt": `package a
+
+fun rethrown(): Int? = runCatching { error("failed") }.onFailure { throw it }.getOrNull()
+
+fun recovered(): Int = runCatching { 1 }.recover { 2 }.getOrDefault(3)
+
+fun mapped(): Int? = runCatching { 1 }.map { it + 1 }.getOrNull()
+`,
+	}, "advisory A.kt:7 runCatching { }.getOrNull turns every failure into a fallback value without using the exception")
+}
+
+// K11: an it inside a nested lambda is that lambda's, not the exception.
+func TestGetOrElseNestedIt(t *testing.T) {
+	check(t, catalog.ErrorToSuccess, map[string]string{
+		"A.kt": `package a
+
+fun nested(): Int = runCatching { error("failed") }.getOrElse { listOf(1).sumOf { it } }
+
+fun reads(): String = runCatching { error("failed") }.getOrElse { it.message ?: "" }
+
+fun named(): String = runCatching { error("failed") }.getOrElse { e -> listOf(e).joinToString { it.toString() } }
+`,
+	}, "advisory A.kt:3 runCatching { }.getOrElse turns every failure into a fallback value without using the exception")
+}
+
+// K12: a try that is a lambda's last expression is its value.
+func TestCatchConstantAsLambdaValue(t *testing.T) {
+	check(t, catalog.ErrorToSuccess, map[string]string{
+		"A.kt": "package a\n\nfun f(): Int? = run {\n    try {\n        1\n    } catch (e: Exception) {\n        null\n    }\n}\n",
+	}, "advisory A.kt:6 catch block only does `null`: the failure becomes an ordinary value and the exception is not used")
+}
+
+// The unresolved-import rule itself skips a package with a file it could
+// not read, not only the helper.
+func TestUnresolvedImportRuleSkipsUnreadPackage(t *testing.T) {
+	ad := lkt.New()
+	parse := func(p, src string) *rules.File {
+		pf, err := ad.Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := ad.ParseSyntax([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(tree.Close)
+		return rules.NewFile(p, model.ClassSource, pf, []byte(src), tree)
+	}
+	files := map[string]string{
+		"a/Use.kt":    "package a\n\nimport b.Missing\nimport c.Gone\n\nfun f(m: Missing, g: Gone) = 1\n",
+		"b/Known.kt":  "package b\n\nclass Known\n",
+		"b/Broken.kt": "package b\n\nobject O { val x = 1 }\n",
+		"c/C.kt":      "package c\n\nclass C\n",
+	}
+	ctx := rules.NewContext(catalog.Rules[0], Language,
+		[]*rules.File{parse("a/Use.kt", files["a/Use.kt"]), parse("b/Known.kt", files["b/Known.kt"]), parse("c/C.kt", files["c/C.kt"])},
+		[]string{"a/Use.kt", "b/Broken.kt", "b/Known.kt", "c/C.kt"},
+		func(p string) ([]byte, error) { return []byte(files[p]), nil }, nil)
+	unresolvedImport(ctx)
+	var got []string
+	for _, f := range ctx.Findings() {
+		got = append(got, f.Key)
+	}
+	if strings.Join(got, ",") != "import:c.Gone" {
+		t.Errorf("findings: %v (b has an unread file; c does not)", got)
+	}
 }

@@ -420,17 +420,22 @@ func ktDeclName(n *sitter.Node, src []byte) string {
 func ktSupertypes(n *sitter.Node, src []byte) []string {
 	var out []string
 	for _, d := range named(ktChild(n, "delegation_specifiers")) {
-		sitterutil.Walk(d, func(t *sitter.Node) bool {
-			if t.Kind() == "user_type" {
-				name := t.Utf8Text(src)
-				if i := strings.Index(name, "<"); i >= 0 {
-					name = name[:i]
-				}
-				out = append(out, strings.TrimSpace(name[strings.LastIndex(name, ".")+1:]))
-				return false
+		// Its own type: Iface, Base(...), Iface by x; not a type inside a
+		// superclass constructor's arguments.
+		t := ktChild(d, "user_type")
+		for _, wrap := range []string{"constructor_invocation", "explicit_delegation"} {
+			if w := ktChild(d, wrap); t == nil && w != nil {
+				t = ktChild(w, "user_type")
 			}
-			return true
-		})
+		}
+		if t == nil {
+			continue
+		}
+		name := t.Utf8Text(src)
+		if i := strings.Index(name, "<"); i >= 0 {
+			name = name[:i]
+		}
+		out = append(out, strings.TrimSpace(name[strings.LastIndex(name, ".")+1:]))
 	}
 	return out
 }

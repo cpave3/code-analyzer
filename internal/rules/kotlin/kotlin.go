@@ -9,6 +9,7 @@ package kotlin
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -56,8 +57,8 @@ func Register(r *rules.Registry) error {
 			Note: "comments in function bodies and lambdas above a one-line statement"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "functions whose block or expression body is only TODO(), throw NotImplementedError(...), another throw or error(...) whose message marks it unimplemented, or a TODO/FIXME comment"},
-		{Rule: catalog.NeedlessCheck, FileLocal: true, Check: needlessCheck,
-			Note: "a null check (== null, != null, ?., ?:, !!) of a parameter or local whose declared type is not nullable (type parameters excepted), or of a parameter or local val after an `if (x == null)` guard that returns, throws, breaks or continues, or after requireNotNull(x)/checkNotNull(x), earlier in the same block; a same-named declaration elsewhere in the function cancels it. The compiler warns about the first kind; it is reported because a build may not fail on warnings"},
+		{Rule: catalog.NeedlessCheck, Check: needlessCheck,
+			Note: "a null check (== null, != null, ?., ?:, !!) of a parameter or local whose declared type is not nullable (type parameters excepted), or of a parameter or local val after an `if (x == null)` guard that returns, throws, breaks or continues, or after requireNotNull(x)/checkNotNull(x), earlier in the same block; a same-named declaration elsewhere in the function cancels it, and a type alias declared in the repository's Kotlin (it may stand for a nullable type) is not judged; a library's alias is not seen. The compiler warns about the first kind; it is reported because a build may not fail on warnings"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
 			Note: "System.getenv(\"K\") (also java.lang.System, or getenv imported) with a literal key, in non-test files; System.getProperty reads JVM properties, not the environment, and is not read"},
 	}
@@ -73,6 +74,7 @@ func Register(r *rules.Registry) error {
 		fileFunctions(f, "internal")
 		fileKeyReads(f)
 		fileTopNames(f)
+		fileAliases(f)
 	})
 	return nil
 }
@@ -507,15 +509,19 @@ func aliasOf(f *rules.File, imp *sitter.Node) string {
 // catchBody is a catch block's block.
 func catchBody(n *sitter.Node) *sitter.Node { return firstOf(n, "block") }
 
+// handlers deal with a Result's failure before the rest of a chain sees it.
+var handlers = map[string]bool{"onFailure": true, "recover": true, "recoverCatching": true, "fold": true}
+
 // runCatchingRoot is the runCatching call a call chain starts from
-// (runCatching { }.map { }.getOrNull()), or nil.
+// (runCatching { }.map { }.getOrNull()), or nil; also nil when a call on
+// the way handles the failure (onFailure, recover, recoverCatching, fold).
 func runCatchingRoot(f *rules.File, call *sitter.Node) *sitter.Node {
 	for n := call; n != nil && n.Kind() == "call_expression"; {
 		nm, obj := callee(f, n)
-		if nm == "runCatching" && lambdaArg(n) != nil {
+		switch {
+		case nm == "runCatching" && lambdaArg(n) != nil:
 			return n
-		}
-		if obj == nil {
+		case obj == nil || handlers[nm]:
 			return nil
 		}
 		n = obj
@@ -529,7 +535,7 @@ func emptyHandler(c *rules.Context) {
 			emptyCatch(c, f, n)
 			return
 		}
-		if nm, obj := callee(f, n); nm == "runCatching" && lambdaArg(n) != nil && (obj == nil || obj.Kind() != "call_expression") && discarded(n) {
+		if nm, _ := callee(f, n); nm == "runCatching" && lambdaArg(n) != nil && discarded(n) {
 			c.AtNode(f, n, symbol, "runCatching-dropped", "the result of runCatching { } is dropped: every exception the block throws is discarded", "")
 		}
 	})
@@ -556,6 +562,9 @@ func emptyCatch(c *rules.Context, f *rules.File, n *sitter.Node) {
 // statement of a block or lambda).
 func valueUsed(try *sitter.Node) bool {
 	par := try.Parent()
+	if par != nil && par.Kind() == "lambda_literal" {
+		return !rules.Followed(try) // a lambda's last expression is its value
+	}
 	return par != nil && !ktBlocks[par.Kind()]
 }
 
@@ -629,8 +638,42 @@ func readsException(f *rules.File, l *sitter.Node) bool {
 			param = f.Text(firstOf(v, "identifier"))
 		}
 	}
-	counts := identifierCounts(f, l, "lambda_parameters")
-	return counts[param] > 0
+	return reads(f, l, param)
+}
+
+// reads reports whether lambda l reads name, outside nested lambdas that
+// rebind it (an implicit it, or a parameter of the same name).
+func reads(f *rules.File, l *sitter.Node, name string) bool {
+	found := false
+	rules.Walk(l, func(n *sitter.Node) bool {
+		switch {
+		case found, n.Kind() == "lambda_parameters":
+			return false
+		case n != l && n.Kind() == "lambda_literal" && rebinds(f, n, name):
+			return false
+		case n.Kind() == "identifier" && f.Text(n) == name:
+			found = true
+		case n.Kind() == "string_literal" || n.Kind() == "multiline_string_literal":
+			found = slices.Contains(lkt.TemplateNames(n, f.Source()), name)
+		}
+		return !found
+	})
+	return found
+}
+
+// rebinds reports whether a lambda binds name: it as its implicit
+// parameter, or a parameter of that name.
+func rebinds(f *rules.File, l *sitter.Node, name string) bool {
+	ps := firstOf(l, "lambda_parameters")
+	if ps == nil {
+		return name == "it"
+	}
+	bound := false
+	rules.Walk(ps, func(n *sitter.Node) bool {
+		bound = bound || n.Kind() == "identifier" && f.Text(n) == name
+		return !bound
+	})
+	return bound
 }
 
 // ---- test oracle ----

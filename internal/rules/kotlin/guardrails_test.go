@@ -186,3 +186,29 @@ class A<T>(val t: T) {
 		"advisory A.kt:26 `other?.` checks other for null, but `requireNotNull(other)` above already excluded null: the check is dead code",
 	)
 }
+
+// K8: settings in comments and strings are not active.
+func TestRelaxedConfigCommentsAndStrings(t *testing.T) {
+	check(t, catalog.RelaxedAnalysisConfig, map[string]string{
+		"build.gradle.kts": `detekt {
+    // ignoreFailures = true
+    /* suppressWarnings = true */
+}
+val example = "allWarningsAsErrors = false"
+android {
+    lint {
+        // disable += "Commented"
+        abortOnError = false
+    }
+}
+`,
+		"lint.xml": `<lint>
+    <!-- <issue id="UnusedResources" severity="ignore" /> -->
+    <issue id="HardcodedText" severity="ignore" />
+</lint>
+`,
+	},
+		"advisory build.gradle.kts:9 Gradle build sets abortOnError = false: Android lint errors do not fail the build",
+		"advisory lint.xml:3 Android lint config turns the check HardcodedText off (severity ignore)",
+	)
+}
