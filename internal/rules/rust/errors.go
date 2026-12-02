@@ -117,16 +117,11 @@ func emptyHandler(c *rules.Context) {
 		c.At(f, h.node, symbol(f, h.node), "empty-err", msg, sev)
 	})
 	c.EachNode(false, []string{"expression_statement"}, func(f *rules.File, n *sitter.Node) {
-		if e := statement(n); okDiscard(f, e) {
+		if e := statement(n); method(f, e) == "ok" && len(rules.Named(e.ChildByFieldName("arguments"))) == 0 {
 			text := rules.Norm(f.Text(e))
 			c.At(f, n, symbol(f, n), "ok-discard:"+text, "`"+text+";` turns a Result into an Option and drops it: the error is discarded (name-based: .ok() is Result's)", rules.Advisory)
 		}
 	})
-}
-
-// okDiscard: x.ok() without arguments.
-func okDiscard(f *rules.File, e *sitter.Node) bool {
-	return method(f, e) == "ok" && len(rules.Named(e.ChildByFieldName("arguments"))) == 0
 }
 
 // method is the method a call calls (x.name(...)), "" for anything else.
@@ -204,7 +199,8 @@ func fallible(f *rules.File, n *sitter.Node) bool {
 
 func errorToSuccess(c *rules.Context) {
 	eachHandler(c, func(f *rules.File, h handler) {
-		if !constantArm(f, h) {
+		// an Err(..) arm that gives a constant without using the error
+		if h.node.Kind() != "match_arm" || !constant(f, h.body) || h.binding != "_" && names(f, h.body)[h.binding] > 0 {
 			return
 		}
 		text := rules.Norm(f.Text(h.body))
@@ -216,12 +212,6 @@ func errorToSuccess(c *rules.Context) {
 			c.At(f, n, symbol(f, n), "or-const:"+text, "`"+text+"`: "+why+"; the caller cannot tell the operation failed", "")
 		}
 	})
-}
-
-// constantArm: an Err(..) match arm that gives a constant without using the
-// error.
-func constantArm(f *rules.File, h handler) bool {
-	return h.node.Kind() == "match_arm" && constant(f, h.body) && (h.binding == "_" || names(f, h.body)[h.binding] == 0)
 }
 
 // orConstant explains how a call turns a Result's error into a value

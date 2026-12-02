@@ -76,8 +76,11 @@ func anchoredUse(imp model.Import) []string {
 // file no target reaches).
 func missingName(w *lrust.Workspace, read func(string) ([]byte, error), from string, imp model.Import) string {
 	res, ok := w.Resolve(from, strings.Split(imp.Path, "::"))
-	if !ok || res.File == "" || len(res.Rest) == 0 || res.Rest[0] == "*" || res.Rest[0] == "self" || globImports(w.Parsed(res.File)) {
+	if !ok || res.File == "" || len(res.Rest) == 0 || res.Rest[0] == "*" || res.Rest[0] == "self" {
 		return ""
+	}
+	if pf := w.Parsed(res.File); pf == nil || slices.ContainsFunc(pf.Imports, func(imp model.Import) bool { return strings.HasSuffix(imp.Path, "::*") }) {
+		return "" // a glob import may bring the name in
 	}
 	src, err := read(res.File)
 	if err != nil {
@@ -95,12 +98,6 @@ func missingName(w *lrust.Workspace, read func(string) ([]byte, error), from str
 		return ""
 	}
 	return res.File + " has no module or item named " + name
-}
-
-// globImports: a file (with a parse result) has a glob import that may
-// bring names in.
-func globImports(pf *model.ParsedFile) bool {
-	return pf == nil || slices.ContainsFunc(pf.Imports, func(imp model.Import) bool { return strings.HasSuffix(imp.Path, "::*") })
 }
 
 // ---- dependencies ----

@@ -175,7 +175,7 @@ func (p *fileParser) items(n *sitter.Node, mod []string) {
 		case "extern_crate_declaration":
 			p.externCrate(c)
 		}
-		p.refs(c)
+		sitterutil.Walk(c, p.ref)
 		p.codePaths(c, mod)
 	}
 }

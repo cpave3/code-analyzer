@@ -50,13 +50,9 @@ func FormatNames(n *sitter.Node, src []byte) []string {
 // skipRefs are kinds that hold no references (comments aside).
 var skipRefs = map[string]bool{"attribute_item": true, "inner_attribute_item": true, "raw_string_literal": true, "char_literal": true}
 
-// refs records name-based identifier uses under n, skipping declaration
-// names, comments, attributes and test code.
-func (p *fileParser) refs(n *sitter.Node) {
-	sitterutil.Walk(n, p.ref)
-}
-
-// ref records what node n uses and reports whether its children hold more.
+// ref records what node n uses (identifier references, declaration names,
+// comments, attributes and test code skipped) and reports whether its
+// children hold more.
 func (p *fileParser) ref(n *sitter.Node) bool {
 	k := n.Kind()
 	switch {
