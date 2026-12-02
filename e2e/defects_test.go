@@ -122,13 +122,13 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 	if list.code != 0 {
 		t.Fatalf("rules: %s", list.stderr)
 	}
-	// "not implemented" appears only for the recorded C# gaps.
+	// "not implemented" appears only for the recorded C# and Kotlin gaps.
 	rule := ""
 	for _, line := range strings.Split(list.stdout, "\n") {
 		if strings.Contains(line, "  [") && !strings.HasPrefix(line, " ") {
 			rule = strings.Fields(line)[0]
 		}
-		if strings.Contains(line, "not implemented") && !(strings.Contains(line, "csharp") && csharpGaps[rule]) {
+		if strings.Contains(line, "not implemented") && !(strings.Contains(line, "csharp") && csharpGaps[rule]) && !(strings.Contains(line, "kotlin") && kotlinGaps[rule]) {
 			t.Errorf("unexpected gap under %s: %s", rule, line)
 		}
 	}

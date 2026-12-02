@@ -6,6 +6,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/lang/csharp"
 	"github.com/cameron/code-evaluator/internal/lang/golang"
+	"github.com/cameron/code-evaluator/internal/lang/kotlin"
 	"github.com/cameron/code-evaluator/internal/lang/typescript"
 )
 
@@ -17,10 +18,10 @@ func Default() *lang.Registry {
 	must(r.Register(golang.New()))
 	must(r.Register(typescript.New()))
 	must(r.Register(csharp.New()))
+	must(r.Register(kotlin.New()))
 
 	// Other recognised languages, reported as unsupported coverage.
 	r.Declare(lang.Declared{ID: "javascript", Extensions: []string{".js", ".jsx", ".mjs", ".cjs"}, Note: "no adapter"})
-	r.Declare(lang.Declared{ID: "kotlin", Extensions: []string{".kt", ".kts"}, Note: "no adapter"})
 	r.Declare(lang.Declared{ID: "rust", Extensions: []string{".rs"}, Note: "no adapter"})
 	r.Declare(lang.Declared{ID: "python", Extensions: []string{".py"}, Note: "no adapter"})
 	r.Declare(lang.Declared{ID: "swift", Extensions: []string{".swift"}, Note: "no adapter"})
