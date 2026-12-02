@@ -21,6 +21,7 @@ package rust
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"sort"
 	"strings"
@@ -44,15 +45,16 @@ func (a *Adapter) ID() string           { return "rust" }
 func (a *Adapter) Version() string      { return "rust-adapter/1+tree-sitter-rust/0.24.2" }
 func (a *Adapter) Extensions() []string { return []string{".rs"} }
 
-func (a *Adapter) Capabilities() map[lang.Capability]string {
-	return map[lang.Capability]string{
-		lang.CapSymbols:      "free functions, impl and trait (default) methods, structs, enums, unions, traits and type aliases (items of inline modules named mod.Item; trait impl methods under <Type as Trait>); test code (#[cfg(test)], #[test]) left out",
-		lang.CapComplexity:   "cognitive: if/if let/else if/else, match, while/while let, loop, for, let-else, runs of &&/||, labelled break/continue, direct recursion, closures and nested fns nest; `?` is free; cyclomatic = 1 + if/while/for/match arm (not a bare `_`)/let-else/`?`/&&/||",
-		lang.CapFingerprints: "exact token text and structural kinds (identifiers/literals abstracted), comments and attributes ignored; macro arguments are token trees",
-		lang.CapDependencies: "module-level graph (unit = module file): use declarations and crate::/self::/super:: paths resolved through each Cargo target's mod tree, re-exports (pub use) followed; workspace crates through path or workspace dependencies; mod declarations are structure, not edges; test code and test files excluded",
-		lang.CapReferences:   "name-based identifier references, including names in use declarations and in format strings ({name}); member access as object.field, paths as module.Name; no type or trait resolution; test code left out",
-	}
+// capabilities are what the adapter extracts, with how faithfully.
+var capabilities = map[lang.Capability]string{
+	lang.CapSymbols:      "free functions, impl and trait (default) methods, structs, enums, unions, traits and type aliases (items of inline modules named mod.Item; trait impl methods under <Type as Trait>); test code (#[cfg(test)], #[test]) left out",
+	lang.CapComplexity:   "cognitive: if/if let/else if/else, match, while/while let, loop, for, let-else, runs of &&/||, labelled break/continue, direct recursion, closures and nested fns nest; `?` is free; cyclomatic = 1 + if/while/for/match arm (not a bare `_`)/let-else/`?`/&&/||",
+	lang.CapFingerprints: "exact token text and structural kinds (identifiers/literals abstracted), comments and attributes ignored; macro arguments are token trees",
+	lang.CapDependencies: "module-level graph (unit = module file): use declarations and crate::/self::/super:: paths resolved through each Cargo target's mod tree, re-exports (pub use) followed; workspace crates through path or workspace dependencies; mod declarations are structure, not edges; test code and test files excluded",
+	lang.CapReferences:   "name-based identifier references, including names in use declarations and in format strings ({name}); member access as object.field, paths as module.Name; no type or trait resolution; test code left out",
 }
+
+func (a *Adapter) Capabilities() map[lang.Capability]string { return maps.Clone(capabilities) }
 
 func (a *Adapter) Limits() []string {
 	return []string{
@@ -163,35 +165,48 @@ func (p *fileParser) items(n *sitter.Node, mod []string) {
 		case "struct_item", "enum_item", "union_item", "type_item":
 			p.typeDecl(c, container, strings.TrimSuffix(c.Kind(), "_item"), Visible(c))
 		case "mod_item":
-			name := p.text(c.ChildByFieldName("name"))
-			if body := c.ChildByFieldName("body"); body != nil {
-				p.pf.Imports = append(p.pf.Imports, model.Import{Path: strings.Join(append(append([]string{"self"}, mod...), name), "::"), Name: "mod inline", Line: line(c)})
-				p.items(body, append(append([]string{}, mod...), name))
-				continue
-			}
-			imp := model.Import{Path: strings.Join(append(append([]string{"self"}, mod...), name), "::"), Name: "mod", Line: line(c)}
-			for _, a := range Attributes(c) {
-				switch AttrPath(a, p.src) {
-				case "path":
-					imp.Name = "mod path=" + strings.Trim(AttrArgs(a, p.src), `"`)
-				case "cfg":
-					imp.Name += " cfg"
-				}
-			}
-			p.pf.Imports = append(p.pf.Imports, imp)
+			p.module(c, mod)
 			continue
 		case "use_declaration":
 			p.use(c, mod)
 		case "extern_crate_declaration":
-			imp := model.Import{Path: p.text(c.ChildByFieldName("name")), Name: "extern", Line: line(c)}
-			if a := c.ChildByFieldName("alias"); a != nil {
-				imp.Name += " as " + p.text(a)
-			}
-			p.pf.Imports = append(p.pf.Imports, imp)
+			p.externCrate(c)
 		}
-		p.refs(c, true)
+		p.refs(c)
 		p.codePaths(c, mod)
 	}
+}
+
+// module records a mod declaration: an inline module's items under its
+// name, or the import of a module file (with its #[path] and whether a
+// #[cfg] gates it).
+func (p *fileParser) module(c *sitter.Node, mod []string) {
+	name := p.text(c.ChildByFieldName("name"))
+	imp := model.Import{Path: strings.Join(append(append([]string{"self"}, mod...), name), "::"), Name: "mod", Line: line(c)}
+	if body := c.ChildByFieldName("body"); body != nil {
+		imp.Name = "mod inline"
+		p.pf.Imports = append(p.pf.Imports, imp)
+		p.items(body, append(append([]string{}, mod...), name))
+		return
+	}
+	for _, a := range Attributes(c) {
+		switch AttrPath(a, p.src) {
+		case "path":
+			imp.Name = "mod path=" + strings.Trim(AttrArgs(a, p.src), `"`)
+		case "cfg":
+			imp.Name += " cfg"
+		}
+	}
+	p.pf.Imports = append(p.pf.Imports, imp)
+}
+
+// externCrate records `extern crate name (as alias);`.
+func (p *fileParser) externCrate(c *sitter.Node) {
+	imp := model.Import{Path: p.text(c.ChildByFieldName("name")), Name: "extern", Line: line(c)}
+	if a := c.ChildByFieldName("alias"); a != nil {
+		imp.Name += " as " + p.text(a)
+	}
+	p.pf.Imports = append(p.pf.Imports, imp)
 }
 
 func (p *fileParser) impl(n *sitter.Node, mod []string) {

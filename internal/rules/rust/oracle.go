@@ -59,7 +59,7 @@ func tautological(c *rules.Context) {
 			return
 		}
 		text := rules.Norm(f.Text(n))
-		at(c, f, n, "assert:"+text, "`"+text+"` "+why+" and cannot fail", "")
+		c.At(f, n, symbol(f, n), "assert:"+text, "`"+text+"` "+why+" and cannot fail", "")
 	})
 }
 
@@ -93,6 +93,6 @@ func lostAsync(c *rules.Context) {
 			return
 		}
 		text := rules.Norm(f.Text(e))
-		at(c, f, n, "spawned:"+text, "`"+text+"` asserts in a spawned thread or task whose JoinHandle is dropped: a failure there panics that thread, not the test. Join or await the handle", "")
+		c.At(f, n, symbol(f, n), "spawned:"+text, "`"+text+"` asserts in a spawned thread or task whose JoinHandle is dropped: a failure there panics that thread, not the test. Join or await the handle", "")
 	})
 }

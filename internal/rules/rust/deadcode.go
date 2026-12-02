@@ -1,6 +1,7 @@
 package rust
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -31,20 +32,7 @@ func names(f *rules.File, n *sitter.Node) map[string]int {
 
 // fileIdents counts a file's identifiers (cached by content).
 func fileIdents(f *rules.File) map[string]int {
-	return f.Memo("rs:idents", func() any { return names(f, f.Root()) }).(map[string]int)
-}
-
-// allIdents sums the identifiers of every Rust file in the run.
-func allIdents(c *rules.Context) map[string]int {
-	return c.Memo("rs:allIdents", func() any {
-		out := map[string]int{}
-		for _, f := range c.Files {
-			for k, v := range fileIdents(f) {
-				out[k] += v
-			}
-		}
-		return out
-	}).(map[string]int)
+	return f.Counts("rs:idents", func(f *rules.File) map[string]int { return names(f, f.Root()) })
 }
 
 // ---- unused imports ----
@@ -55,17 +43,7 @@ func allIdents(c *rules.Context) map[string]int {
 func importUses(f *rules.File, n *sitter.Node) map[string]int {
 	out := map[string]int{}
 	rules.Walk(n, func(c *sitter.Node) bool {
-		switch c.Kind() {
-		case "identifier", "type_identifier":
-			p := c.Parent()
-			if prev := c.PrevSibling(); prev != nil && prev.Kind() == "::" {
-				return true
-			}
-			if p != nil && (p.Kind() == "scoped_identifier" || p.Kind() == "scoped_type_identifier") && p.ChildByFieldName("path") != nil {
-				if nm := p.ChildByFieldName("name"); nm != nil && nm.StartByte() == c.StartByte() {
-					return true
-				}
-			}
+		if (c.Kind() == "identifier" || c.Kind() == "type_identifier") && !pathTail(c) {
 			out[f.Text(c)]++
 		}
 		for _, name := range lrust.FormatNames(c, f.Source()) {
@@ -76,28 +54,50 @@ func importUses(f *rules.File, n *sitter.Node) map[string]int {
 	return out
 }
 
+// pathTail: an identifier after :: (a path's later segment, or one in a
+// macro's tokens), which names something inside the path, not an import.
+func pathTail(c *sitter.Node) bool {
+	if prev := c.PrevSibling(); prev != nil && prev.Kind() == "::" {
+		return true
+	}
+	p := c.Parent()
+	if p == nil || p.Kind() != "scoped_identifier" && p.Kind() != "scoped_type_identifier" || p.ChildByFieldName("path") == nil {
+		return false
+	}
+	nm := p.ChildByFieldName("name")
+	return nm != nil && nm.StartByte() == c.StartByte()
+}
+
 func unusedImport(c *rules.Context) {
 	w := workspace(c)
 	for _, f := range c.Files {
-		idents := importUses(f, f.Root())
+		uses := importUses(f, f.Root())
 		rules.Walk(f.Root(), func(n *sitter.Node) bool {
 			if n.Kind() != "use_declaration" {
 				return true
 			}
-			if lrust.Visible(n) {
-				return false // a re-export
-			}
-			own := importUses(f, n)
-			for _, t := range lrust.UseTrees(n.ChildByFieldName("argument"), f.Source(), nil) {
-				name := importedName(t)
-				if name == "" || idents[name] > own[name] || !reportable(w, f, t, name) {
-					continue
-				}
-				at(c, f, n, "import:"+strings.Join(t.Path, "::"), "use of "+strings.Join(t.Path, "::")+" is never referenced: nothing in the file names "+name, "")
+			for _, t := range unusedTrees(w, f, n, uses) {
+				c.At(f, n, symbol(f, n), "import:"+strings.Join(t.Path, "::"), "use of "+strings.Join(t.Path, "::")+" is never referenced: nothing in the file names "+importedName(t), "")
 			}
 			return false
 		})
 	}
+}
+
+// unusedTrees are the names a use declaration (not a re-export) imports and
+// nothing else in the file uses; uses counts the file's uses.
+func unusedTrees(w *lrust.Workspace, f *rules.File, n *sitter.Node, uses map[string]int) []lrust.UseTree {
+	if lrust.Visible(n) {
+		return nil
+	}
+	own := importUses(f, n)
+	var out []lrust.UseTree
+	for _, t := range lrust.UseTrees(n.ChildByFieldName("argument"), f.Source(), nil) {
+		if name := importedName(t); name != "" && uses[name] <= own[name] && reportable(w, f, t, name) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // importedName is the name a use tree binds ("" for a glob or `as _`).
@@ -141,36 +141,33 @@ func reportable(w *lrust.Workspace, f *rules.File, t lrust.UseTree, name string)
 // ---- unused variables ----
 
 func unusedVariable(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(fn *sitter.Node) bool {
-			if fn.Kind() != "function_item" {
-				return true
+	c.EachNode(false, []string{"function_item"}, func(f *rules.File, fn *sitter.Node) {
+		body := fn.ChildByFieldName("body")
+		if body == nil {
+			return
+		}
+		used := names(f, body)
+		for _, pat := range lets(body) {
+			if name := f.Text(pat); !strings.HasPrefix(name, "_") && used[name] <= 1 {
+				c.At(f, pat, symbol(f, pat), "var:"+name, "local variable "+name+" is bound and never used", "")
 			}
-			body := fn.ChildByFieldName("body")
-			if body == nil {
-				return false
+		}
+	})
+}
+
+// lets are the names `let name = ...` binds in a body, nested functions
+// left out (they are checked on their own).
+func lets(body *sitter.Node) []*sitter.Node {
+	var out []*sitter.Node
+	rules.Walk(body, func(n *sitter.Node) bool {
+		if n.Kind() == "let_declaration" {
+			if pat := n.ChildByFieldName("pattern"); pat != nil && pat.Kind() == "identifier" {
+				out = append(out, pat)
 			}
-			used := names(f, body)
-			rules.Walk(body, func(n *sitter.Node) bool {
-				if n.Kind() == "function_item" {
-					return false // checked on its own
-				}
-				if n.Kind() != "let_declaration" {
-					return true
-				}
-				pat := n.ChildByFieldName("pattern")
-				if pat == nil || pat.Kind() != "identifier" {
-					return true
-				}
-				name := f.Text(pat)
-				if !strings.HasPrefix(name, "_") && used[name] <= 1 {
-					at(c, f, pat, "var:"+name, "local variable "+name+" is bound and never used", "")
-				}
-				return true
-			})
-			return true
-		})
-	}
+		}
+		return n.Kind() != "function_item"
+	})
+	return out
 }
 
 // ---- unreachable code ----
@@ -189,36 +186,33 @@ func terminator(f *rules.File, s *sitter.Node) bool {
 	return false
 }
 
-// reachable kinds that can follow a terminator without being code.
-func notCode(n *sitter.Node) bool {
-	k := n.Kind()
-	return strings.HasSuffix(k, "_item") || k == "macro_definition" || k == "attribute_item" || k == "empty_statement" || k == "inner_attribute_item"
-}
+// notCode are kinds after a terminator that are not run there, besides any
+// *_item declaration: macro definitions, attributes (they belong to what
+// follows) and empty statements.
+var notCode = map[string]bool{"macro_definition": true, "attribute_item": true, "inner_attribute_item": true, "empty_statement": true}
 
 func unreachable(c *rules.Context) {
-	for _, f := range c.Files {
-		rules.Walk(f.Root(), func(n *sitter.Node) bool {
-			if n.Kind() != "block" {
-				return true
-			}
-			stmts := rules.Named(n)
-			for i, s := range stmts {
-				if !terminator(f, s) {
-					continue
-				}
-				for _, next := range stmts[i+1:] {
-					if notCode(next) {
-						continue
-					}
-					at(c, f, next, "after:"+rules.Norm(f.Text(s))+"|"+rules.Norm(f.Text(next)),
-						"unreachable: `"+rules.Norm(f.Text(next))+"` follows `"+rules.Norm(f.Text(s))+"`", "")
-					break
-				}
-				break
-			}
-			return true
-		})
+	c.EachNode(false, []string{"block"}, func(f *rules.File, n *sitter.Node) {
+		if term, next := afterTerminator(f, rules.Named(n)); next != nil {
+			c.At(f, next, symbol(f, next), "after:"+rules.Norm(f.Text(term))+"|"+rules.Norm(f.Text(next)),
+				"unreachable: `"+rules.Norm(f.Text(next))+"` follows `"+rules.Norm(f.Text(term))+"`", "")
+		}
+	})
+}
+
+// afterTerminator is a block's first terminating statement and the first
+// statement after it that is code (nil when there is none).
+func afterTerminator(f *rules.File, stmts []*sitter.Node) (*sitter.Node, *sitter.Node) {
+	i := slices.IndexFunc(stmts, func(s *sitter.Node) bool { return terminator(f, s) })
+	if i < 0 {
+		return nil, nil
 	}
+	for _, next := range stmts[i+1:] {
+		if !notCode[next.Kind()] && !strings.HasSuffix(next.Kind(), "_item") {
+			return stmts[i], next
+		}
+	}
+	return nil, nil
 }
 
 // ---- unused functions ----
@@ -276,7 +270,7 @@ func quiet(f *rules.File, n *sitter.Node) bool {
 }
 
 func unusedPrivate(c *rules.Context) {
-	total := allIdents(c)
+	total := c.SumCounts("rs:allIdents", fileIdents)
 	for _, f := range c.Files {
 		if f.Test() {
 			continue
@@ -296,7 +290,7 @@ func unusedPrivate(c *rules.Context) {
 }
 
 func unusedExport(c *rules.Context) {
-	total := allIdents(c)
+	total := c.SumCounts("rs:allIdents", fileIdents)
 	w := workspace(c)
 	for _, f := range c.Files {
 		if f.Class != model.ClassSource {

@@ -47,45 +47,57 @@ func FormatNames(n *sitter.Node, src []byte) []string {
 	return out
 }
 
+// skipRefs are kinds that hold no references (comments aside).
+var skipRefs = map[string]bool{"attribute_item": true, "inner_attribute_item": true, "raw_string_literal": true, "char_literal": true}
+
 // refs records name-based identifier uses under n, skipping declaration
 // names, comments, attributes and test code.
-func (p *fileParser) refs(n *sitter.Node, _ bool) {
-	var visit func(n *sitter.Node)
-	visit = func(n *sitter.Node) {
-		k := n.Kind()
-		switch {
-		case sitterutil.IsComment(k), k == "attribute_item", k == "inner_attribute_item", k == "raw_string_literal", k == "char_literal":
-			return
-		case itemKinds[k] && TestItem(n, p.src):
-			return
-		case k == "string_literal":
-			for _, name := range FormatNames(n, p.src) {
-				p.pf.Refs[name]++
-			}
-			return
-		case k == "field_expression":
-			obj, field := n.ChildByFieldName("value"), n.ChildByFieldName("field")
-			if obj != nil && field != nil && obj.Kind() == "identifier" {
-				p.pf.Refs[p.text(obj)+"."+p.text(field)]++
-			}
-		case k == "scoped_identifier" || k == "scoped_type_identifier":
-			path, name := n.ChildByFieldName("path"), n.ChildByFieldName("name")
-			if path != nil && name != nil {
-				if q := lastSegment(p, path); q != "" {
-					p.pf.Refs[q+"."+p.text(name)]++
-				}
-			}
-		case identKinds[k]:
-			if !DeclName(n) {
-				p.pf.Refs[p.text(n)]++
-			}
-			return
+func (p *fileParser) refs(n *sitter.Node) {
+	sitterutil.Walk(n, p.ref)
+}
+
+// ref records what node n uses and reports whether its children hold more.
+func (p *fileParser) ref(n *sitter.Node) bool {
+	k := n.Kind()
+	switch {
+	case skipRefs[k], sitterutil.IsComment(k), itemKinds[k] && TestItem(n, p.src):
+		return false
+	case k == "string_literal":
+		for _, name := range FormatNames(n, p.src) {
+			p.pf.Refs[name]++
 		}
-		for i := uint(0); i < n.ChildCount(); i++ {
-			visit(n.Child(i))
+		return false
+	case identKinds[k]:
+		if !DeclName(n) {
+			p.pf.Refs[p.text(n)]++
+		}
+		return false
+	}
+	if q := p.qualified(n); q != "" {
+		p.pf.Refs[q]++
+	}
+	return true
+}
+
+// qualified is the qualified name a member access or path uses: obj.field
+// for x.field, module.Name for a::module::Name; "" for anything else.
+func (p *fileParser) qualified(n *sitter.Node) string {
+	switch n.Kind() {
+	case "field_expression":
+		obj, field := n.ChildByFieldName("value"), n.ChildByFieldName("field")
+		if obj != nil && field != nil && obj.Kind() == "identifier" {
+			return p.text(obj) + "." + p.text(field)
+		}
+	case "scoped_identifier", "scoped_type_identifier":
+		path, name := n.ChildByFieldName("path"), n.ChildByFieldName("name")
+		if path == nil || name == nil {
+			return ""
+		}
+		if q := lastSegment(p, path); q != "" {
+			return q + "." + p.text(name)
 		}
 	}
-	visit(n)
+	return ""
 }
 
 // lastSegment is the last name of a path (b of a::b), "" for crate, self,

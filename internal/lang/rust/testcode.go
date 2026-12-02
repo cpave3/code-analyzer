@@ -97,20 +97,6 @@ func InTest(n *sitter.Node, src []byte) bool {
 	return false
 }
 
-// TestFunction reports a function with a test attribute (#[test],
-// #[tokio::test], ...), not merely one inside a cfg(test) module.
-func TestFunction(n *sitter.Node, src []byte) bool {
-	if n.Kind() != "function_item" {
-		return false
-	}
-	for _, a := range Attributes(n) {
-		if testAttr(a, src) && AttrPath(a, src) != "cfg" {
-			return true
-		}
-	}
-	return false
-}
-
 // itemKinds are the item kinds attributes can mark.
 var itemKinds = map[string]bool{
 	"function_item": true, "mod_item": true, "impl_item": true, "struct_item": true, "enum_item": true, "union_item": true,
@@ -122,34 +108,35 @@ var itemKinds = map[string]bool{
 // symbol: fn, Type.fn, <Type as Trait>.fn, Trait.fn, inner.fn for an inline
 // module; "" outside any.
 func SymbolName(n *sitter.Node, src []byte) string {
-	var parts []string
-	fn := ""
-	for p := n; p != nil; p = p.Parent() {
-		switch p.Kind() {
-		case "function_item":
-			if fn == "" && len(parts) == 0 {
-				fn = p.ChildByFieldName("name").Utf8Text(src)
-			}
-		case "struct_item", "enum_item", "union_item", "trait_item", "type_item":
-			if fn == "" && len(parts) == 0 {
-				fn = p.ChildByFieldName("name").Utf8Text(src)
-			} else if p.Kind() == "trait_item" {
-				parts = append([]string{p.ChildByFieldName("name").Utf8Text(src)}, parts...)
-			}
-		case "impl_item":
-			if fn != "" {
-				parts = append([]string{implContainer(p, src)}, parts...)
-			}
-		case "mod_item":
-			if fn != "" || len(parts) > 0 {
-				parts = append([]string{p.ChildByFieldName("name").Utf8Text(src)}, parts...)
-			}
-		}
+	d := n
+	for d != nil && !namedItems[d.Kind()] {
+		d = d.Parent()
 	}
-	if fn == "" {
+	if d == nil {
 		return ""
 	}
-	return strings.Join(append(parts, fn), ".")
+	parts := []string{d.ChildByFieldName("name").Utf8Text(src)}
+	for p := d.Parent(); p != nil; p = p.Parent() {
+		if c := containerName(p, src); c != "" {
+			parts = append([]string{c}, parts...)
+		}
+	}
+	return strings.Join(parts, ".")
+}
+
+// namedItems are the declarations a symbol is named after.
+var namedItems = map[string]bool{"function_item": true, "struct_item": true, "enum_item": true, "union_item": true, "trait_item": true, "type_item": true}
+
+// containerName is the part of a symbol's name an enclosing impl, trait or
+// module adds ("" for anything else).
+func containerName(p *sitter.Node, src []byte) string {
+	switch p.Kind() {
+	case "impl_item":
+		return implContainer(p, src)
+	case "trait_item", "mod_item":
+		return p.ChildByFieldName("name").Utf8Text(src)
+	}
+	return ""
 }
 
 // implContainer is an impl block's symbol container: Type, or <Type as

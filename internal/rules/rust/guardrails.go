@@ -201,26 +201,30 @@ func rustflags(c *rules.Context, p string) {
 			continue
 		}
 		start, text := i, lines[i]
-		for strings.Count(text, "[") > strings.Count(text, "]") && i+1 < len(lines) {
+		for strings.Count(text, "[") > strings.Count(text, "]") && i+1 < len(lines) { // a multi-line array
 			i++
 			text += "\n" + lines[i]
 		}
-		var flags []string
-		for _, m := range flagValue.FindAllStringSubmatch(text[strings.Index(text, "rustflags"):], -1) {
-			flags = append(flags, m[1]+m[2])
-		}
-		for j, fl := range flags {
-			lint := ""
-			switch {
-			case (fl == "-A" || fl == "--allow" || fl == "--cap-lints") && j+1 < len(flags):
-				lint = fl + " " + flags[j+1]
-			case strings.HasPrefix(fl, "-A") && len(fl) > 2, strings.HasPrefix(fl, "--cap-lints="):
-				lint = fl
-			default:
-				continue
-			}
+		for _, lint := range lintFlags(flagValue.FindAllStringSubmatch(text[strings.Index(text, "rustflags"):], -1)) {
 			c.Report(rules.Finding{File: p, Line: start + 1, Key: "rustflags:" + lint,
 				Message: path.Base(p) + " passes `" + lint + "` to rustc in rustflags: lints are off for every build that reads it"})
 		}
 	}
+}
+
+// lintFlags are the lint switches among quoted flags, each with its value.
+func lintFlags(quoted [][]string) []string {
+	var flags, out []string
+	for _, m := range quoted {
+		flags = append(flags, m[1]+m[2])
+	}
+	for j, fl := range flags {
+		switch {
+		case (fl == "-A" || fl == "--allow" || fl == "--cap-lints") && j+1 < len(flags):
+			out = append(out, fl+" "+flags[j+1])
+		case strings.HasPrefix(fl, "-A") && len(fl) > 2, strings.HasPrefix(fl, "--cap-lints="):
+			out = append(out, fl)
+		}
+	}
+	return out
 }

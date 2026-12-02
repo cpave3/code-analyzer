@@ -1,6 +1,7 @@
 package rust
 
 import (
+	"slices"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -112,14 +113,19 @@ func emptyHandler(c *rules.Context) {
 		if h.body != nil && h.body.Kind() == "block" && rules.HasComment(h.body) {
 			sev, msg = rules.Advisory, msg+" (the block holds only a comment)"
 		}
-		at(c, f, h.node, "empty-err", msg, sev)
+		c.At(f, h.node, symbol(f, h.node), "empty-err", msg, sev)
 	})
 	c.EachNode(false, []string{"expression_statement"}, func(f *rules.File, n *sitter.Node) {
-		e := statement(n)
-		if method(f, e) == "ok" && len(rules.Named(e.ChildByFieldName("arguments"))) == 0 {
-			at(c, f, n, "ok-discard:"+rules.Norm(f.Text(e)), "`"+rules.Norm(f.Text(e))+";` turns a Result into an Option and drops it: the error is discarded (name-based: .ok() is Result's)", rules.Advisory)
+		if e := statement(n); okDiscard(f, e) {
+			text := rules.Norm(f.Text(e))
+			c.At(f, n, symbol(f, n), "ok-discard:"+text, "`"+text+";` turns a Result into an Option and drops it: the error is discarded (name-based: .ok() is Result's)", rules.Advisory)
 		}
 	})
+}
+
+// okDiscard: x.ok() without arguments.
+func okDiscard(f *rules.File, e *sitter.Node) bool {
+	return method(f, e) == "ok" && len(rules.Named(e.ChildByFieldName("arguments"))) == 0
 }
 
 // method is the method a call calls (x.name(...)), "" for anything else.
@@ -197,26 +203,40 @@ func fallible(f *rules.File, n *sitter.Node) bool {
 
 func errorToSuccess(c *rules.Context) {
 	eachHandler(c, func(f *rules.File, h handler) {
-		if h.node.Kind() != "match_arm" || !constant(f, h.body) || h.binding != "_" && names(f, h.body)[h.binding] > 0 {
+		if !constantArm(f, h) {
 			return
 		}
 		text := rules.Norm(f.Text(h.body))
-		at(c, f, h.node, "err-const:"+text, h.what+" only gives `"+text+"`: the failure becomes an ordinary value and the error is not used", "")
+		c.At(f, h.node, symbol(f, h.node), "err-const:"+text, h.what+" only gives `"+text+"`: the failure becomes an ordinary value and the error is not used", "")
 	})
 	c.EachNode(false, []string{"call_expression"}, func(f *rules.File, n *sitter.Node) {
-		as := rules.Named(n.ChildByFieldName("arguments"))
-		var why string
-		switch m := method(f, n); {
-		case m == "unwrap_or_else" && len(as) == 1 && ignoresArg(f, as[0]):
-			why = "the closure ignores the error and gives a constant"
-		case (m == "unwrap_or_default" || m == "unwrap_or" && len(as) == 1 && constant(f, as[0])) && fallible(f, receiver(n)):
-			why = "the call returns a Result, and its error becomes a default value"
-		default:
-			return
+		if why := orConstant(f, n); why != "" {
+			text := rules.Norm(f.Text(n))
+			c.At(f, n, symbol(f, n), "or-const:"+text, "`"+text+"`: "+why+"; the caller cannot tell the operation failed", "")
 		}
-		text := rules.Norm(f.Text(n))
-		at(c, f, n, "or-const:"+text, "`"+text+"`: "+why+"; the caller cannot tell the operation failed", "")
 	})
+}
+
+// constantArm: an Err(..) match arm that gives a constant without using the
+// error.
+func constantArm(f *rules.File, h handler) bool {
+	return h.node.Kind() == "match_arm" && constant(f, h.body) && (h.binding == "_" || names(f, h.body)[h.binding] == 0)
+}
+
+// orConstant explains how a call turns a Result's error into a value
+// (unwrap_or_else(|_| constant), unwrap_or_default() or unwrap_or(constant)
+// on a call that returns a Result), or "".
+func orConstant(f *rules.File, n *sitter.Node) string {
+	as := rules.Named(n.ChildByFieldName("arguments"))
+	switch m := method(f, n); {
+	case m == "unwrap_or_else" && len(as) == 1 && ignoresArg(f, as[0]):
+		return "the closure ignores the error and gives a constant"
+	case m != "unwrap_or_default" && (m != "unwrap_or" || len(as) != 1 || !constant(f, as[0])):
+		return ""
+	case fallible(f, receiver(n)):
+		return "the call returns a Result, and its error becomes a default value"
+	}
+	return ""
 }
 
 // ignoresArg: a closure |_| constant (or |_e|) — a one-argument closure is
@@ -255,32 +275,33 @@ func logs(f *rules.File, s *sitter.Node) bool {
 
 func logAndContinue(c *rules.Context) {
 	eachHandler(c, func(f *rules.File, h handler) {
-		stmts := code(h.body)
-		if len(stmts) == 0 {
-			return
+		if msg := onlyLogs(f, h); msg != "" {
+			c.At(f, h.node, symbol(f, h.node), "log-continue", h.what+" only logs: the error is logged and "+msg+" as if the operation succeeded. Return or propagate the error, or handle it", "")
 		}
-		last := statement(stmts[len(stmts)-1])
-		returnsConst := last.Kind() == "return_expression" && last.NamedChildCount() > 0 && constant(f, last)
-		if returnsConst {
-			stmts = stmts[:len(stmts)-1]
-		}
-		if len(stmts) == 0 {
-			return
-		}
-		for _, s := range stmts {
-			if !logs(f, s) {
-				return
-			}
-		}
-		var msg string
-		switch {
-		case returnsConst:
-			msg = h.what + " only logs: the error is logged and a constant (`" + rules.Norm(f.Text(last)) + "`) is returned as if the operation succeeded. Return or propagate the error, or handle it"
-		case h.stmt != nil && rules.Followed(h.stmt):
-			msg = h.what + " only logs: the error is logged and execution continues as if the operation succeeded. Return or propagate the error, or handle it"
-		default:
-			return // the last statement of its block: logging at the top of a call chain
-		}
-		at(c, f, h.node, "log-continue", msg, "")
 	})
+}
+
+// onlyLogs says what a handler that only logs does next: returns a constant,
+// or lets execution continue; "" when it does anything else, or is the last
+// statement of its block (logging at the top of a call chain).
+func onlyLogs(f *rules.File, h handler) string {
+	stmts := code(h.body)
+	if len(stmts) == 0 {
+		return ""
+	}
+	last := statement(stmts[len(stmts)-1])
+	returnsConst := last.Kind() == "return_expression" && last.NamedChildCount() > 0 && constant(f, last)
+	if returnsConst {
+		stmts = stmts[:len(stmts)-1]
+	}
+	if len(stmts) == 0 || slices.ContainsFunc(stmts, func(s *sitter.Node) bool { return !logs(f, s) }) {
+		return ""
+	}
+	switch {
+	case returnsConst:
+		return "a constant (`" + rules.Norm(f.Text(last)) + "`) is returned"
+	case h.stmt != nil && rules.Followed(h.stmt):
+		return "execution continues"
+	}
+	return ""
 }

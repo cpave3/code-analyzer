@@ -76,10 +76,6 @@ var blocks = map[string]bool{"block": true}
 
 func symbol(f *rules.File, n *sitter.Node) string { return lrust.SymbolName(n, f.Source()) }
 
-func at(c *rules.Context, f *rules.File, n *sitter.Node, key, msg string, sev rules.Severity) {
-	c.At(f, n, symbol(f, n), key, msg, sev)
-}
-
 // testCode: a test file, or test code in a source file.
 func testCode(f *rules.File, n *sitter.Node) bool {
 	return f.Class == model.ClassTest || lrust.InTest(n, f.Source())

@@ -226,10 +226,6 @@ func (d *Dep) setKey(key []string, v value) {
 		d.set(key[0], v)
 		return
 	}
-	d.setAll(v)
-}
-
-func (d *Dep) setAll(v value) {
 	for k, x := range v.table {
 		d.set(k, x)
 	}

@@ -59,6 +59,30 @@ func LoadWorkspace(paths []string, read func(string) ([]byte, error), parsed fun
 	for _, p := range paths {
 		w.exists[p] = true
 	}
+	w.readManifests(paths, read)
+	for _, m := range w.Manifests {
+		if m.Package != "" {
+			w.targets(m, paths)
+		}
+	}
+	if len(w.Manifests) == 0 {
+		w.inferCrates(paths)
+	}
+	// libraries first, so a module shared by targets belongs to the library
+	sort.SliceStable(w.Crates, func(i, j int) bool { return w.Crates[i].Kind == "lib" && w.Crates[j].Kind != "lib" })
+	for _, c := range w.Crates {
+		if _, dup := w.libs[c.Name]; c.Kind == "lib" && !dup {
+			w.libs[c.Name] = c
+		}
+		if _, seen := w.modules[c.Root]; !seen {
+			w.modules[c.Root] = Module{Crate: c}
+			w.walk(c, c.Root, nil, path.Dir(c.Root))
+		}
+	}
+	return w
+}
+
+func (w *Workspace) readManifests(paths []string, read func(string) ([]byte, error)) {
 	for _, p := range paths {
 		if path.Base(p) != "Cargo.toml" || skipped(p) {
 			continue
@@ -70,42 +94,23 @@ func LoadWorkspace(paths []string, read func(string) ([]byte, error), parsed fun
 		}
 		w.Manifests = append(w.Manifests, ParseManifest(p, data))
 	}
-	for _, m := range w.Manifests {
-		if m.Package != "" {
-			w.targets(m, paths)
-		}
-	}
-	if len(w.Manifests) == 0 {
-		// No manifest: every lib.rs and main.rs is a crate root, named after
-		// the directory above src/ (or its own directory).
-		for _, p := range paths {
-			if b := path.Base(p); (b == "lib.rs" || b == "main.rs") && !skipped(p) {
-				dir := path.Dir(p)
-				if path.Base(dir) == "src" {
-					dir = path.Dir(dir)
-				}
-				kind := map[string]string{"lib.rs": "lib", "main.rs": "bin"}[b]
-				w.Crates = append(w.Crates, &Crate{Name: strings.ReplaceAll(path.Base(dir), "-", "_"), Root: p, Kind: kind})
-			}
-		}
-	}
-	// libraries first, so a module shared by targets belongs to the library
-	sort.SliceStable(w.Crates, func(i, j int) bool { return w.Crates[i].Kind == "lib" && w.Crates[j].Kind != "lib" })
-	for _, c := range w.Crates {
-		if c.Kind == "lib" {
-			if _, dup := w.libs[c.Name]; !dup {
-				w.libs[c.Name] = c
-			}
-		}
-	}
-	for _, c := range w.Crates {
-		if _, seen := w.modules[c.Root]; seen || !w.exists[c.Root] {
+}
+
+// inferCrates makes, without any manifest, every lib.rs and main.rs a crate
+// root, named after the directory above src/ (or its own directory).
+func (w *Workspace) inferCrates(paths []string) {
+	kinds := map[string]string{"lib.rs": "lib", "main.rs": "bin"}
+	for _, p := range paths {
+		kind := kinds[path.Base(p)]
+		if kind == "" || skipped(p) {
 			continue
 		}
-		w.modules[c.Root] = Module{Crate: c}
-		w.walk(c, c.Root, nil, path.Dir(c.Root))
+		dir := path.Dir(p)
+		if path.Base(dir) == "src" {
+			dir = path.Dir(dir)
+		}
+		w.Crates = append(w.Crates, &Crate{Name: strings.ReplaceAll(path.Base(dir), "-", "_"), Root: p, Kind: kind})
 	}
-	return w
 }
 
 func skipped(p string) bool {
@@ -116,50 +121,51 @@ func skipped(p string) bool {
 // targets adds a package's crates: [lib] or src/lib.rs, src/main.rs, [[bin]]
 // and src/bin, examples, tests, benches and the build script.
 func (w *Workspace) targets(m *Manifest, paths []string) {
-	under := func(rel string) string { return path.Clean(path.Join(m.Dir, rel)) }
-	add := func(name, root, kind string) {
-		if w.exists[root] {
-			w.Crates = append(w.Crates, &Crate{Name: strings.ReplaceAll(name, "-", "_"), Root: root, Kind: kind, Package: m})
-		}
-	}
-	lib := under("src/lib.rs")
-	libName := m.Package
+	lib, libName := "src/lib.rs", m.Package
 	if m.Lib != nil {
-		if m.Lib.Path != "" {
-			lib = under(m.Lib.Path)
-		}
-		if m.Lib.Name != "" {
-			libName = m.Lib.Name
-		}
+		lib, libName = cmpOr(m.Lib.Path, lib), cmpOr(m.Lib.Name, libName)
 	}
-	add(libName, lib, "lib")
-	add(m.Package, under("src/main.rs"), "bin")
+	w.addCrate(m, libName, lib, "lib")
+	w.addCrate(m, m.Package, "src/main.rs", "bin")
 	for _, b := range m.Bins {
 		if b.Path != "" {
-			add(cmpOr(b.Name, m.Package), under(b.Path), "bin")
+			w.addCrate(m, cmpOr(b.Name, m.Package), b.Path, "bin")
 		}
 	}
 	for _, dir := range []struct{ dir, kind string }{{"src/bin", "bin"}, {"examples", "example"}, {"tests", "test"}, {"benches", "bench"}} {
-		prefix := under(dir.dir) + "/"
+		prefix := path.Join(m.Dir, dir.dir) + "/"
 		for _, p := range paths {
-			rest, ok := strings.CutPrefix(p, prefix)
-			if !ok || !strings.HasSuffix(p, ".rs") {
-				continue
-			}
-			switch parts := strings.Split(rest, "/"); {
-			case len(parts) == 1:
-				add(strings.TrimSuffix(rest, ".rs"), p, dir.kind)
-			case len(parts) == 2 && parts[1] == "main.rs":
-				add(parts[0], p, dir.kind)
+			if name := targetName(p, prefix); name != "" {
+				w.addCrate(m, name, strings.TrimPrefix(p, m.Dir+"/"), dir.kind)
 			}
 		}
 	}
-	switch m.Build {
-	case "false":
-	case "":
-		add("build_script_build", under("build.rs"), "build")
-	default:
-		add("build_script_build", under(m.Build), "build")
+	if m.Build != "false" {
+		w.addCrate(m, "build_script_build", cmpOr(m.Build, "build.rs"), "build")
+	}
+}
+
+// targetName is the target a file under a target directory roots: x for
+// prefix/x.rs and prefix/x/main.rs, "" for anything else.
+func targetName(p, prefix string) string {
+	rest, ok := strings.CutPrefix(p, prefix)
+	if !ok || !strings.HasSuffix(p, ".rs") {
+		return ""
+	}
+	switch parts := strings.Split(rest, "/"); {
+	case len(parts) == 1:
+		return strings.TrimSuffix(rest, ".rs")
+	case len(parts) == 2 && parts[1] == "main.rs":
+		return parts[0]
+	}
+	return ""
+}
+
+// addCrate adds a target whose root (relative to the manifest) exists.
+func (w *Workspace) addCrate(m *Manifest, name, rel, kind string) {
+	root := path.Clean(path.Join(m.Dir, rel))
+	if w.exists[root] {
+		w.Crates = append(w.Crates, &Crate{Name: strings.ReplaceAll(name, "-", "_"), Root: root, Kind: kind, Package: m})
 	}
 }
 
@@ -178,54 +184,53 @@ func (w *Workspace) walk(c *Crate, file string, modPath []string, dir string) {
 		return
 	}
 	for _, imp := range pf.Imports {
-		if !strings.HasPrefix(imp.Name, "mod") {
-			continue
-		}
 		segs := strings.Split(imp.Path, "::")[1:] // drop self
-		if len(segs) == 0 {
+		if !strings.HasPrefix(imp.Name, "mod") || len(segs) == 0 {
 			continue
 		}
 		if imp.Name == "mod inline" {
 			w.child(file, strings.Join(segs, "::"), file)
 			continue
 		}
-		name := segs[len(segs)-1]
-		inline := segs[:len(segs)-1]
-		childDir := path.Join(append([]string{dir}, inline...)...)
-		var tried []string
-		if attr, ok := strings.CutPrefix(imp.Name, "mod path="); ok {
-			attr = strings.TrimSuffix(attr, " cfg")
-			base := path.Dir(file)
-			if len(inline) > 0 {
-				base = childDir
-			}
-			tried = []string{path.Clean(path.Join(base, attr))}
-		} else {
-			tried = []string{path.Join(childDir, name+".rs"), path.Join(childDir, name, "mod.rs")}
-		}
-		target := ""
-		for _, t := range tried {
-			if w.exists[t] {
-				target = t
-				break
-			}
-		}
+		target, tried := w.locate(file, dir, imp.Name, segs)
 		if target == "" {
-			w.Missing = append(w.Missing, MissingMod{File: file, Name: name, Line: imp.Line, Cfg: strings.HasSuffix(imp.Name, " cfg"), Tried: tried})
+			w.Missing = append(w.Missing, MissingMod{File: file, Name: segs[len(segs)-1], Line: imp.Line, Cfg: strings.HasSuffix(imp.Name, " cfg"), Tried: tried})
 			continue
 		}
 		w.child(file, strings.Join(segs, "::"), target)
 		if _, seen := w.modules[target]; seen {
 			continue
 		}
-		mp := append(append(append([]string{}, modPath...), inline...), name)
+		mp := append(append([]string{}, modPath...), segs...)
 		w.modules[target] = Module{Crate: c, Path: mp}
-		next := path.Join(path.Dir(target), strings.TrimSuffix(path.Base(target), ".rs"))
+		next := strings.TrimSuffix(target, ".rs")
 		if path.Base(target) == "mod.rs" {
 			next = path.Dir(target)
 		}
 		w.walk(c, target, mp, next)
 	}
+}
+
+// locate finds the file of `mod name;` declared in file (inside the inline
+// modules segs[:len-1]): name.rs or name/mod.rs in the child directory, or
+// the #[path] given. It returns the paths it tried.
+func (w *Workspace) locate(file, dir, decl string, segs []string) (string, []string) {
+	name, inline := segs[len(segs)-1], segs[:len(segs)-1]
+	childDir := path.Join(append([]string{dir}, inline...)...)
+	tried := []string{path.Join(childDir, name+".rs"), path.Join(childDir, name, "mod.rs")}
+	if attr, ok := strings.CutPrefix(decl, "mod path="); ok {
+		base := path.Dir(file)
+		if len(inline) > 0 {
+			base = childDir
+		}
+		tried = []string{path.Clean(path.Join(base, strings.TrimSuffix(attr, " cfg")))}
+	}
+	for _, t := range tried {
+		if w.exists[t] {
+			return t, tried
+		}
+	}
+	return "", tried
 }
 
 func (w *Workspace) child(file, name, target string) {
@@ -289,84 +294,109 @@ func (w *Workspace) resolve(from string, segs []string, depth int) (Resolution, 
 	if len(segs) == 0 || depth > 6 {
 		return Resolution{}, false
 	}
-	mod, ok := w.modules[from]
-	head, rest := segs[0], segs[1:]
-	cur := ""
-	switch head {
-	case "crate", "$crate":
-		if !ok {
-			return Resolution{}, false
-		}
-		cur = mod.Crate.Root
-	case "self":
-		cur = from
-	case "super":
-		if !ok {
-			return Resolution{}, false
-		}
-		up := 0
-		for up < len(segs) && segs[up] == "super" {
-			up++
-		}
-		if up > len(mod.Path) {
-			return Resolution{}, false
-		}
-		cur, rest = w.fileOf(mod.Crate, mod.Path[:len(mod.Path)-up]), segs[up:]
+	var cur string
+	var rest []string
+	switch segs[0] {
+	case "crate", "$crate", "self", "super":
+		cur, rest = w.anchor(from, segs)
 	default:
-		if child, isChild := w.children[from][head]; isChild {
-			cur = child
-			break
-		}
-		if p, imported := w.imported(from, head); imported && !slices.Equal(p, segs[:1]) {
-			return w.resolve(from, append(append([]string{}, p...), rest...), depth+1)
-		}
-		if c := w.crateNamed(from, head); c != nil {
-			if _, walked := w.modules[c.Root]; walked {
-				cur = c.Root
-				break
-			}
-		}
-		if Builtin[head] || w.declares(from, head) {
-			return Resolution{External: head, Rest: rest}, true
-		}
-		return Resolution{}, false
+		return w.named(from, segs, depth)
 	}
 	if cur == "" {
 		return Resolution{}, false
 	}
+	return w.descend(cur, rest, depth), true
+}
+
+// anchor is the module file a path through crate, self or super starts
+// from, and the names after it ("" when the file is in no module tree or
+// climbs above its crate).
+func (w *Workspace) anchor(from string, segs []string) (string, []string) {
+	if segs[0] == "self" {
+		return from, segs[1:]
+	}
+	mod, ok := w.modules[from]
+	if !ok {
+		return "", nil
+	}
+	if segs[0] != "super" {
+		return mod.Crate.Root, segs[1:]
+	}
+	up := 0
+	for up < len(segs) && segs[up] == "super" {
+		up++
+	}
+	if up > len(mod.Path) {
+		return "", nil
+	}
+	return w.fileOf(mod.Crate, mod.Path[:len(mod.Path)-up]), segs[up:]
+}
+
+// named resolves a path that starts with a name: a child module, a name a
+// use brought in, a workspace library, or an external crate.
+func (w *Workspace) named(from string, segs []string, depth int) (Resolution, bool) {
+	head, rest := segs[0], segs[1:]
+	if child, isChild := w.children[from][head]; isChild {
+		return w.descend(child, rest, depth), true
+	}
+	if p, imported := w.imported(from, head); imported && !slices.Equal(p, segs[:1]) {
+		return w.resolve(from, append(append([]string{}, p...), rest...), depth+1)
+	}
+	if c := w.crateNamed(from, head); c != nil {
+		if _, walked := w.modules[c.Root]; walked {
+			return w.descend(c.Root, rest, depth), true
+		}
+	}
+	if m := w.ManifestOf(from); Builtin[head] || m != nil && m.dep(head) != nil {
+		return Resolution{External: head, Rest: rest}, true
+	}
+	return Resolution{}, false
+}
+
+// descend follows names from a module file through child modules, then
+// through a re-export of the first name that is not a module.
+func (w *Workspace) descend(cur string, rest []string, depth int) Resolution {
 	for i, s := range rest {
 		if s == "*" {
-			return Resolution{File: cur}, true
+			return Resolution{File: cur}
 		}
 		if next, isChild := w.children[cur][s]; isChild {
 			cur = next
 			continue
 		}
 		if target := w.reexport(cur, s, depth); target != "" {
-			return Resolution{File: target, Rest: rest[i+1:]}, true
+			return Resolution{File: target, Rest: rest[i+1:]}
 		}
-		return Resolution{File: cur, Rest: rest[i:]}, true
+		return Resolution{File: cur, Rest: rest[i:]}
 	}
-	return Resolution{File: cur}, true
+	return Resolution{File: cur}
+}
+
+// binding reads a use import: its path, the name it binds (the last
+// segment, its alias, or * for a glob) and whether it is pub. ok is false
+// for imports that are not use declarations.
+func binding(imp model.Import) (segs []string, name string, pub, ok bool) {
+	kind, alias, aliased := strings.Cut(imp.Name, " as ")
+	if kind != "use" && kind != "pub use" {
+		return nil, "", false, false
+	}
+	segs = strings.Split(imp.Path, "::")
+	name = segs[len(segs)-1]
+	if aliased {
+		name = alias
+	}
+	return segs, name, kind == "pub use", true
 }
 
 // imported is the full path a name was brought into a file by (use a::b::Name
 // or use a::b::X as Name).
 func (w *Workspace) imported(file, name string) ([]string, bool) {
 	pf := w.parsed(file)
-	if pf == nil {
+	if pf == nil || name == "*" || name == "self" {
 		return nil, false
 	}
 	for _, imp := range pf.Imports {
-		if imp.Name != "use" && !strings.HasPrefix(imp.Name, "use as ") && imp.Name != "pub use" && !strings.HasPrefix(imp.Name, "pub use as ") {
-			continue
-		}
-		segs := strings.Split(imp.Path, "::")
-		alias := segs[len(segs)-1]
-		if _, a, has := strings.Cut(imp.Name, " as "); has {
-			alias = a
-		}
-		if alias == name && alias != "*" && alias != "self" {
+		if segs, bound, _, ok := binding(imp); ok && bound == name {
 			return segs, true
 		}
 	}
@@ -378,28 +408,17 @@ func (w *Workspace) imported(file, name string) ([]string, bool) {
 // or does not re-export it.
 func (w *Workspace) reexport(file, name string, depth int) string {
 	pf := w.parsed(file)
-	if pf == nil {
+	if pf == nil || w.declaresItem(file, name) {
 		return ""
-	}
-	for _, s := range pf.Symbols {
-		if s.Name == name && s.Container == "" {
-			return ""
-		}
 	}
 	var globs [][]string
 	for _, imp := range pf.Imports {
-		if !strings.HasPrefix(imp.Name, "pub use") {
-			continue
-		}
-		segs := strings.Split(imp.Path, "::")
-		alias := segs[len(segs)-1]
-		if _, a, has := strings.Cut(imp.Name, " as "); has {
-			alias = a
-		}
+		segs, bound, pub, ok := binding(imp)
 		switch {
-		case alias == "*":
+		case !ok || !pub:
+		case bound == "*":
 			globs = append(globs, segs[:len(segs)-1])
-		case alias == name:
+		case bound == name:
 			if r, ok := w.resolve(file, segs, depth+1); ok && r.File != "" {
 				return r.File
 			}
@@ -417,15 +436,7 @@ func (w *Workspace) reexport(file, name string, depth int) string {
 // declaresItem: a file has a top-level symbol of that name.
 func (w *Workspace) declaresItem(file, name string) bool {
 	pf := w.parsed(file)
-	if pf == nil {
-		return false
-	}
-	for _, s := range pf.Symbols {
-		if s.Name == name && s.Container == "" {
-			return true
-		}
-	}
-	return false
+	return pf != nil && slices.ContainsFunc(pf.Symbols, func(s model.Symbol) bool { return s.Name == name && s.Container == "" })
 }
 
 // crateNamed is the workspace library a file may name: its own package's
@@ -440,33 +451,24 @@ func (w *Workspace) crateNamed(from, name string) *Crate {
 	if c := w.libs[name]; c != nil && c.Package == m {
 		return c
 	}
-	for _, d := range m.Deps {
-		if d.CrateName() != name {
-			continue
-		}
-		target := name
-		if d.Package != "" {
-			target = strings.ReplaceAll(d.Package, "-", "_")
-		}
-		if c := w.libs[target]; c != nil {
-			return c
+	d := m.dep(name)
+	if d == nil {
+		return nil
+	}
+	if d.Package != "" {
+		name = strings.ReplaceAll(d.Package, "-", "_")
+	}
+	return w.libs[name]
+}
+
+// dep is the dependency code names as name (nil when none).
+func (m *Manifest) dep(name string) *Dep {
+	for i := range m.Deps {
+		if m.Deps[i].CrateName() == name {
+			return &m.Deps[i]
 		}
 	}
 	return nil
-}
-
-// declares: the governing manifest declares a dependency of that crate name.
-func (w *Workspace) declares(from, name string) bool {
-	m := w.ManifestOf(from)
-	if m == nil {
-		return false
-	}
-	for _, d := range m.Deps {
-		if d.CrateName() == name {
-			return true
-		}
-	}
-	return false
 }
 
 // Lib is the library crate of that name in the workspace (nil when none).

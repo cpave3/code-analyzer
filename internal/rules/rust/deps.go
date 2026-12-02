@@ -2,6 +2,7 @@ package rust
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -28,63 +29,64 @@ func workspace(c *rules.Context) *lrust.Workspace {
 
 func unresolvedImport(c *rules.Context) {
 	w := workspace(c)
-	checked := map[string]*rules.File{}
-	for _, f := range c.Files {
-		checked[f.Path] = f
-	}
-	for _, m := range w.Missing {
-		if m.Cfg || checked[m.File] == nil {
-			continue
-		}
-		c.Report(rules.Finding{File: m.File, Line: m.Line, Key: "mod:" + m.Name,
-			Message: "`mod " + m.Name + ";` has no file: none of " + strings.Join(m.Tried, ", ") + " is in the snapshot"})
-	}
+	missingMods(c, w)
 	for _, f := range c.Files {
 		if f.Parsed == nil {
 			continue
 		}
 		for _, imp := range f.Parsed.Imports {
-			if imp.Name != "use" && !strings.HasPrefix(imp.Name, "use as") && !strings.HasPrefix(imp.Name, "pub use") {
-				continue
-			}
-			segs := strings.Split(imp.Path, "::")
-			if segs[0] != "crate" && segs[0] != "self" && segs[0] != "super" {
-				continue
-			}
-			if missing := missingName(w, c, segs, f.Path, imp.Line); missing != "" {
-				c.Report(rules.Finding{File: f.Path, Line: imp.Line, Key: "use:" + imp.Path,
-					Message: "use " + imp.Path + " does not resolve: " + missing})
+			if segs := anchoredUse(imp); segs != nil {
+				if missing := missingName(w, c.ReadFile, f.Path, imp); missing != "" {
+					c.Report(rules.Finding{File: f.Path, Line: imp.Line, Key: "use:" + imp.Path,
+						Message: "use " + imp.Path + " does not resolve: " + missing})
+				}
 			}
 		}
 	}
 }
 
-// missingName explains why a crate::, self:: or super:: path names nothing:
-// the module it reaches has no child module, item or word of the next name.
-// "" when it may resolve (or cannot be judged: a glob re-export, a file no
-// target reaches).
-func missingName(w *lrust.Workspace, c *rules.Context, segs []string, from string, line int) string {
-	res, ok := w.Resolve(from, segs)
-	if !ok || res.File == "" || len(res.Rest) == 0 || res.Rest[0] == "*" || res.Rest[0] == "self" {
-		return ""
+// missingMods reports the mod declarations of checked files that have no
+// file, cfg-gated ones left out.
+func missingMods(c *rules.Context, w *lrust.Workspace) {
+	checked := map[string]bool{}
+	for _, f := range c.Files {
+		checked[f.Path] = true
 	}
-	pf := w.Parsed(res.File)
-	if pf == nil {
-		return ""
-	}
-	for _, imp := range pf.Imports {
-		if strings.HasSuffix(imp.Path, "::*") {
-			return "" // a glob may bring the name in
+	for _, m := range w.Missing {
+		if !m.Cfg && checked[m.File] {
+			c.Report(rules.Finding{File: m.File, Line: m.Line, Key: "mod:" + m.Name,
+				Message: "`mod " + m.Name + ";` has no file: none of " + strings.Join(m.Tried, ", ") + " is in the snapshot"})
 		}
 	}
-	src, err := c.ReadFile(res.File)
+}
+
+// anchoredUse is a use import's path when it starts at crate, self or super.
+func anchoredUse(imp model.Import) []string {
+	kind, _, _ := strings.Cut(imp.Name, " as ")
+	segs := strings.Split(imp.Path, "::")
+	if kind != "use" && kind != "pub use" || segs[0] != "crate" && segs[0] != "self" && segs[0] != "super" {
+		return nil
+	}
+	return segs
+}
+
+// missingName explains why a crate::, self:: or super:: use path names
+// nothing: the module it reaches has no child module, item or word of the
+// next name. "" when it may resolve (or cannot be judged: a glob import, a
+// file no target reaches).
+func missingName(w *lrust.Workspace, read func(string) ([]byte, error), from string, imp model.Import) string {
+	res, ok := w.Resolve(from, strings.Split(imp.Path, "::"))
+	if !ok || res.File == "" || len(res.Rest) == 0 || res.Rest[0] == "*" || res.Rest[0] == "self" || globImports(w.Parsed(res.File)) {
+		return ""
+	}
+	src, err := read(res.File)
 	if err != nil {
 		return ""
 	}
 	if res.File == from { // the use declaration itself names it
 		lines := strings.Split(string(src), "\n")
-		if line-1 < len(lines) {
-			lines[line-1] = ""
+		if imp.Line-1 < len(lines) {
+			lines[imp.Line-1] = ""
 		}
 		src = []byte(strings.Join(lines, "\n"))
 	}
@@ -95,35 +97,29 @@ func missingName(w *lrust.Workspace, c *rules.Context, segs []string, from strin
 	return res.File + " has no module or item named " + name
 }
 
+// globImports: a file (with a parse result) has a glob import that may
+// bring names in.
+func globImports(pf *model.ParsedFile) bool {
+	return pf == nil || slices.ContainsFunc(pf.Imports, func(imp model.Import) bool { return strings.HasSuffix(imp.Path, "::*") })
+}
+
 // ---- dependencies ----
 
 var primitives = map[string]bool{"u8": true, "u16": true, "u32": true, "u64": true, "u128": true, "usize": true, "i8": true, "i16": true,
 	"i32": true, "i64": true, "i128": true, "isize": true, "f32": true, "f64": true, "bool": true, "char": true, "str": true}
 
 // localNames are the names a file declares or imports, which a path may
-// start with: modules, items, use bindings, extern crate aliases.
-func localNames(f *rules.File) (map[string]bool, bool) {
-	out := map[string]bool{}
-	glob := false
+// start with: modules, items, use bindings, extern crate aliases, generic
+// parameters. glob is set when production code has a glob import.
+func localNames(f *rules.File) (out map[string]bool, glob bool) {
+	out = map[string]bool{}
 	rules.Walk(f.Root(), func(n *sitter.Node) bool {
 		switch n.Kind() {
 		case "use_declaration":
-			for _, t := range lrust.UseTrees(n.ChildByFieldName("argument"), f.Source(), nil) {
-				if name := importedName(t); name != "" {
-					out[name] = true
-				}
-				if len(t.Path) > 0 && t.Path[len(t.Path)-1] == "*" && !lrust.InTest(n, f.Source()) {
-					glob = true
-				}
-			}
+			glob = useNames(f, n, out) || glob
 			return false
 		case "extern_crate_declaration":
-			out[f.Text(n.ChildByFieldName("name"))] = true
-			if a := n.ChildByFieldName("alias"); a != nil {
-				out[f.Text(a)] = true
-			}
-		case "type_parameter", "const_parameter":
-			out[f.Text(n.ChildByFieldName("name"))] = true
+			out[f.Text(n.ChildByFieldName("alias"))] = true
 		}
 		if lrust.DeclName(n) {
 			out[f.Text(n)] = true
@@ -131,6 +127,17 @@ func localNames(f *rules.File) (map[string]bool, bool) {
 		return true
 	})
 	return out, glob
+}
+
+// useNames adds the names a use declaration binds and reports whether it is
+// a glob import outside test code.
+func useNames(f *rules.File, n *sitter.Node, out map[string]bool) bool {
+	glob := false
+	for _, t := range lrust.UseTrees(n.ChildByFieldName("argument"), f.Source(), nil) {
+		out[importedName(t)] = true
+		glob = glob || len(t.Path) > 0 && t.Path[len(t.Path)-1] == "*"
+	}
+	return glob && !lrust.InTest(n, f.Source())
 }
 
 // allowed are the crate names a node of a file may use: the governing
@@ -195,31 +202,36 @@ func undeclaredDependency(c *rules.Context) {
 		if m == nil {
 			continue
 		}
-		local, glob := localNames(f)
-		if m.Edition == "" || m.Edition == "2015" {
-			mod, ok := w.ModuleOf(f.Path)
-			if ok {
-				for name := range w.Children(mod.Crate.Root) {
-					local[name] = true // 2015: use paths are crate-relative
-				}
-			}
-		}
+		local, glob := scope(w, m, f)
 		seen := map[string]bool{}
 		for _, h := range heads(f) {
-			switch {
-			case seen[h.name], local[h.name], lrust.Builtin[h.name], primitives[h.name], pathKeyword[h.name]:
-				continue
-			case !h.use && glob:
-				continue // a glob import may have brought the name in
-			}
-			if allowed(w, m, f, lrust.InTest(h.node, f.Source()))[h.name] {
-				continue
+			if seen[h.name] || known(h.name, local) || !h.use && glob || allowed(w, m, f, lrust.InTest(h.node, f.Source()))[h.name] {
+				continue // a glob import may have brought a code path's name in
 			}
 			seen[h.name] = true
 			c.Report(rules.Finding{File: f.Path, Line: rules.Line(h.node), Symbol: symbol(f, h.node), Key: "crate:" + h.name,
 				Message: "`" + h.name + "` is used as a crate but " + m.Path + " declares no dependency named " + h.name + " for this code"})
 		}
 	}
+}
+
+// scope are the names a path in the file may start with besides crates: its
+// local names, and in an edition 2015 package the crate root's modules (use
+// paths there are crate-relative).
+func scope(w *lrust.Workspace, m *lrust.Manifest, f *rules.File) (map[string]bool, bool) {
+	local, glob := localNames(f)
+	if mod, ok := w.ModuleOf(f.Path); ok && (m.Edition == "" || m.Edition == "2015") {
+		for name := range w.Children(mod.Crate.Root) {
+			local[name] = true
+		}
+	}
+	return local, glob
+}
+
+// known: a name that is not a crate of the manifest's: local, std and its
+// siblings, a primitive type or a path keyword.
+func known(name string, local map[string]bool) bool {
+	return local[name] || lrust.Builtin[name] || primitives[name] || pathKeyword[name]
 }
 
 var pathKeyword = map[string]bool{"crate": true, "self": true, "super": true, "Self": true, "$crate": true}
@@ -233,25 +245,23 @@ func unusedDependency(c *rules.Context) {
 		}
 	}
 	for _, m := range w.Manifests {
-		files := governed[m]
-		if len(files) == 0 {
-			continue // a manifest that governs no checked file says nothing
-		}
-		for _, d := range m.Deps {
-			if strings.HasSuffix(d.Key, "-sys") || strings.HasSuffix(d.Key, "_sys") {
-				continue // linked for its native library, often never named
-			}
-			used := false
-			for _, f := range files {
-				if fileIdents(f)[d.CrateName()] > 0 {
-					used = true
-					break
-				}
-			}
-			if !used {
-				c.Report(rules.Finding{File: m.Path, Line: d.Line, Key: "dep:" + d.Kind + ":" + d.Key,
-					Message: d.Key + " (" + d.Kind + " dependency) is declared but no Rust file of package " + m.Package + " names " + d.CrateName()})
-			}
+		for _, d := range unusedDeps(m, governed[m]) {
+			c.Report(rules.Finding{File: m.Path, Line: d.Line, Key: "dep:" + d.Kind + ":" + d.Key,
+				Message: d.Key + " (" + d.Kind + " dependency) is declared but no Rust file of package " + m.Package + " names " + d.CrateName()})
 		}
 	}
+}
+
+// unusedDeps are a manifest's dependencies no file it governs names. A
+// manifest that governs no checked file says nothing; a -sys crate is linked
+// for its native library and often never named.
+func unusedDeps(m *lrust.Manifest, files []*rules.File) []lrust.Dep {
+	var out []lrust.Dep
+	for _, d := range m.Deps {
+		sys := strings.HasSuffix(d.Key, "-sys") || strings.HasSuffix(d.Key, "_sys")
+		if len(files) > 0 && !sys && !slices.ContainsFunc(files, func(f *rules.File) bool { return fileIdents(f)[d.CrateName()] > 0 }) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
