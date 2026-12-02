@@ -158,15 +158,15 @@ func TestCognitive(t *testing.T) {
 		// a && (b || c) && d: && run, || run, && run again
 		"mixed":         3,
 		"chain":         3,  // if, else if, else
-		"expression":    2,  // if, else
-		"lambda":        3,  // if (+1, nesting 1 in the lambda) + else
+		"expression":    1,  // if; an expression else is not charged (Sonar Kotlin: else only for a block or an if)
+		"lambda":        2,  // if (+1, nesting 1 in the lambda); its expression else is not charged
 		"caught":        3,  // catch 1, if inside it 2; finally adds nothing
 		"fact":          2,  // if, recursion
 		"loops":         6,  // for 1, while 2, do-while 3
 		"labelled":      16, // for 1, for 2, three ifs at 3 each, continue@ and break@ 1 each; plain break 0; forEach lambda's if 2; return@ 0
 		"nullSafe":      0,
 		"local":         2, // the local function's if, nested 1
-		"whenNoSubject": 5, // when 1, && 1, if in the else branch 1+1 nesting, else 1
+		"whenNoSubject": 4, // when 1, && 1, if in the else branch 1+1 nesting; its expression else is not charged
 		"doubled":       1,
 	}
 	seen := map[string]bool{}
@@ -226,9 +226,56 @@ class K(val a: Int, val b: Int, val c: Int, val d: Int, val e: Int) {
 }
 `)
 	want := map[string]int{"none": 0, "ext": 3, "constructor": 1, "five": 5}
+	seen := map[string]bool{}
 	for _, s := range pf.Symbols {
-		if w, ok := want[s.Name]; ok && s.Metrics.Params != w {
-			t.Errorf("%s: params %d, want %d", s.Name, s.Metrics.Params, w)
+		if w, ok := want[s.Name]; ok {
+			seen[s.Name] = true
+			if s.Metrics.Params != w {
+				t.Errorf("%s: params %d, want %d", s.Name, s.Metrics.Params, w)
+			}
 		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("%s not emitted", name)
+		}
+	}
+}
+
+// K3: a secondary constructor without a body is still a callable, with its
+// parameters.
+func TestBodylessSecondaryConstructor(t *testing.T) {
+	pf := symbols(t, "package p\n\nclass K(val a: Int) {\n    constructor(a: Int, b: Int, c: Int, d: Int, e: Int) : this(a + b + c + d + e)\n}\n")
+	for _, s := range pf.Symbols {
+		if s.Name == "constructor" {
+			if s.Metrics == nil || s.Metrics.Params != 5 || s.Container != "K" {
+				t.Errorf("constructor: %+v", s)
+			}
+			return
+		}
+	}
+	t.Error("the bodyless secondary constructor is not a callable")
+}
+
+// K4: an if used as a value whose else is an expression is Kotlin's
+// ternary: SonarSource's Kotlin implementation charges the else only when it
+// is a block or another if.
+func TestCognitiveExpressionElse(t *testing.T) {
+	pf := symbols(t, `package p
+
+fun ternary(flag: Boolean): Int {
+    val a = if (flag) 1 else 0
+    val b = if (flag) {
+        1
+    } else {
+        0
+    }
+    val c = if (flag) 1 else if (a > 0) 2 else 3
+    return a + b + c
+}
+`)
+	// a: 1; b: if 1 + block else 1; c: if 1 + else-if 1, its expression else 0
+	if got := pf.Symbols[0].Metrics.Cognitive; got != 5 {
+		t.Errorf("cognitive %d, want 5", got)
 	}
 }

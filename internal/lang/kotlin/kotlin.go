@@ -274,7 +274,15 @@ func callableBody(n *sitter.Node) *sitter.Node {
 		if accessorBody(n) {
 			return n
 		}
-	case "secondary_constructor", "anonymous_initializer":
+	case "secondary_constructor":
+		if b := firstOf(n, "block"); b != nil {
+			return b
+		}
+		if d := firstOf(n, "constructor_delegation_call"); d != nil {
+			return d // constructor(...) : this(...) without a body
+		}
+		return n
+	case "anonymous_initializer":
 		return firstOf(n, "block")
 	}
 	return nil
@@ -613,6 +621,10 @@ var cognitiveSpec = &sitterutil.CognitiveSpec{
 	Logical:   func(n *sitter.Node) string { return sitterutil.Operator(n, "&&", "||") },
 	Call:      "call_expression", Parens: "parenthesized_expression",
 	Branches: IfBranches, Callee: Callee,
+	// An else that is an expression (if (c) a else b, Kotlin's ternary) is
+	// not charged, as in SonarSource's Kotlin implementation, which charges
+	// an if expression's else only when it is a block or another if.
+	ElseCharged: func(alt *sitter.Node) bool { return alt.Kind() == "block" },
 }
 
 // CognitiveSpec is the spec for one file's source: telling a labelled jump
@@ -743,7 +755,8 @@ func DeclaredName(n *sitter.Node) bool {
 		first := firstOf(par, "identifier")
 		return first != nil && first.StartByte() == n.StartByte()
 	case k == "return_expression":
-		return true // return@label names the lambda, not a declaration
+		lbl := par.ChildByFieldName("label") // return@label names the lambda; the value is a use
+		return lbl != nil && lbl.StartByte() == n.StartByte()
 	}
 	return false
 }
@@ -966,19 +979,20 @@ type modules struct {
 
 var errNoReader = errors.New("no reader for build files")
 
-// projectRe matches a project dependency: project(":core"), project(path = ":a:b").
-var projectRe = regexp.MustCompile(`\bproject\(\s*(?:path\s*[=:]\s*)?["'](:[^"']*)["']`)
-
-// accessorRe matches type-safe project accessors (projects.core).
-var accessorRe = regexp.MustCompile(`\bprojects\.[a-zA-Z]`)
-
 // gradleRoot is the directory of the outermost settings.gradle(.kts), from
 // which project paths (":a:b") are resolved ("." without one).
 func gradleRoot(paths []string) string {
-	root := "."
+	root, depth := ".", -1
 	for _, p := range paths {
-		if b := path.Base(p); (b == "settings.gradle" || b == "settings.gradle.kts") && (root == "." || len(path.Dir(p)) < len(root)) {
-			root = path.Dir(p)
+		if b := path.Base(p); b == "settings.gradle" || b == "settings.gradle.kts" {
+			dir := path.Dir(p)
+			d := strings.Count(dir, "/") + 1
+			if dir == "." {
+				d = 0
+			}
+			if depth < 0 || d < depth {
+				root, depth = dir, d
+			}
 		}
 	}
 	return root
@@ -989,17 +1003,6 @@ func gradleRoot(paths []string) string {
 func buildFile(p string) bool {
 	b := path.Base(p)
 	return (b == "build.gradle" || b == "build.gradle.kts") && !strings.Contains("/"+p, "/buildSrc/") && !strings.Contains("/"+p, "/build/")
-}
-
-// projectDeps reads the project dependencies of a build script, as module
-// directories; open is true when it uses type-safe project accessors,
-// which are not read.
-func projectDeps(data []byte, root string) (deps []string, open bool) {
-	for _, m := range projectRe.FindAllSubmatch(data, -1) {
-		rel := strings.ReplaceAll(strings.TrimPrefix(string(m[1]), ":"), ":", "/")
-		deps = append(deps, path.Clean(path.Join(root, rel)))
-	}
-	return deps, accessorRe.Match(data)
 }
 
 func readModules(in lang.GraphInput) (*modules, []model.Diagnostic) {

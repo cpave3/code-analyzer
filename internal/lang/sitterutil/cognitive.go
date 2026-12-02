@@ -41,6 +41,10 @@ type CognitiveSpec struct {
 	// Callee, when set, returns what a call calls for a grammar without a
 	// function field (Kotlin). nil reads the function field.
 	Callee func(call *sitter.Node) *sitter.Node
+	// ElseCharged, when set, says whether a plain else (not an else-if)
+	// adds 1: SonarSource's Kotlin implementation charges an if expression's
+	// else only when it is a block. nil charges every else.
+	ElseCharged func(alt *sitter.Node) bool
 }
 
 // Cognitive is the cognitive complexity of a callable's body. name is the
@@ -125,7 +129,9 @@ func (c *cognitive) alternative(alt *sitter.Node, nesting int) {
 		c.ifChain(alt, nesting, true)
 		return
 	}
-	c.total++ // else
+	if c.spec.ElseCharged == nil || c.spec.ElseCharged(alt) {
+		c.total++ // else
+	}
 	c.walk(alt, nesting+1)
 }
 

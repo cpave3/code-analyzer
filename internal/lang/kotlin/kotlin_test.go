@@ -181,6 +181,14 @@ class Box(val size: Int) {
 	}
 }
 
+// K2: a name a return returns is a use; only a return's label is not.
+func TestRefsReturnValue(t *testing.T) {
+	pf := symbols(t, "package p\n\nobject B\n\nfun value(): Any {\n    return B\n}\n\nfun each(xs: List<Int>) {\n    xs.forEach { return@forEach }\n}\n")
+	if pf.Refs["B"] != 1 || pf.Refs["forEach"] != 1 {
+		t.Errorf("refs: B %d, forEach %d", pf.Refs["B"], pf.Refs["forEach"])
+	}
+}
+
 func TestTestPaths(t *testing.T) {
 	a := New()
 	for p, want := range map[string]bool{
@@ -335,6 +343,43 @@ func TestGraphRespectsGradleModules(t *testing.T) {
 	}
 	if got := edges(g); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("edges\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// K1: project references in comments, test configurations and test source
+// sets are not production dependencies.
+func TestGraphIgnoresTestAndCommentedProjectDeps(t *testing.T) {
+	g := graphOf(t, map[string]string{
+		"settings.gradle.kts":      "include(\":a\", \":b\")\n",
+		"a/build.gradle.kts":       "dependencies {\n    // implementation(project(\":b\"))\n    /* api(project(\":b\")) */\n    testImplementation(project(\":b\"))\n}\n",
+		"b/build.gradle.kts":       "kotlin {\n    sourceSets {\n        commonTest {\n            dependencies {\n                implementation(project(\":a\"))\n            }\n        }\n    }\n}\nval note = \"implementation(project(\\\":a\\\"))\"\n",
+		"a/src/main/kotlin/p/A.kt": "package p\n\nimport q.Shared\n\nclass A(val s: Shared)\n",
+		"a/src/main/kotlin/q/Q.kt": "package q\n\nclass Shared\n",
+		"b/src/main/kotlin/p/B.kt": "package p\n\nimport q.Shared\n\nclass B(val s: Shared)\n",
+		"b/src/main/kotlin/q/Q.kt": "package q\n\nclass Shared\n",
+	})
+	want := []string{
+		"a/src/main/kotlin/p -> a/src/main/kotlin/q @a/src/main/kotlin/p/A.kt:3",
+		"b/src/main/kotlin/p -> b/src/main/kotlin/q @b/src/main/kotlin/p/B.kt:3",
+	}
+	if got := edges(g); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("edges\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// K5: a nested settings file (a composite build's) does not replace the
+// repository root's.
+func TestGraphNestedSettings(t *testing.T) {
+	g := graphOf(t, map[string]string{
+		"settings.gradle.kts":       "include(\":a\", \":b\")\n",
+		"tools/settings.gradle.kts": "rootProject.name = \"tools\"\n",
+		"a/build.gradle.kts":        "dependencies {\n    implementation(project(\":b\"))\n}\n",
+		"b/build.gradle.kts":        "\n",
+		"a/src/main/kotlin/a/A.kt":  "package a\n\nimport b.B\n\nclass A(val b: B)\n",
+		"b/src/main/kotlin/b/B.kt":  "package b\n\nclass B\n",
+	})
+	if got := edges(g); len(got) != 1 || !strings.HasPrefix(got[0], "a/src/main/kotlin/a -> b/src/main/kotlin/b") {
+		t.Errorf("edges: %v", got)
 	}
 }
 
