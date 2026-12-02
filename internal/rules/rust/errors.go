@@ -39,12 +39,13 @@ func errPattern(f *rules.File, n *sitter.Node) string {
 	if len(inner) < 2 {
 		return "_"
 	}
-	switch b := inner[1]; b.Kind() {
-	case "identifier":
+	switch b := inner[1]; {
+	case b.Kind() == "identifier":
 		return f.Text(b)
-	default:
+	case f.Text(b) == "_" || f.Text(b) == "..":
 		return "_"
 	}
+	return "" // Err(Kind::NotFound): a specific error, handled on purpose
 }
 
 // handlerOf reads n as an error handler.
@@ -300,8 +301,19 @@ func onlyLogs(f *rules.File, h handler) string {
 	switch {
 	case returnsConst:
 		return "a constant (`" + rules.Norm(f.Text(last)) + "`) is returned"
-	case h.stmt != nil && rules.Followed(h.stmt):
+	case h.stmt != nil && continues(f, h.stmt):
 		return "execution continues"
 	}
 	return ""
+}
+
+// continues: more code follows a statement in its block, and the next of it
+// does not return, break or panic.
+func continues(f *rules.File, stmt *sitter.Node) bool {
+	for s := stmt.NextNamedSibling(); s != nil; s = s.NextNamedSibling() {
+		if !rules.IsComment(s.Kind()) {
+			return !terminator(f, s)
+		}
+	}
+	return false
 }

@@ -24,6 +24,7 @@ import (
 	"maps"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -42,7 +43,7 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tsrust.Language())} }
 
 func (a *Adapter) ID() string           { return "rust" }
-func (a *Adapter) Version() string      { return "rust-adapter/1+tree-sitter-rust/0.24.2" }
+func (a *Adapter) Version() string      { return "rust-adapter/2+tree-sitter-rust/0.24.2" }
 func (a *Adapter) Extensions() []string { return []string{".rs"} }
 
 // capabilities are what the adapter extracts, with how faithfully.
@@ -113,6 +114,7 @@ func (a *Adapter) Parse(src []byte) (*model.ParsedFile, error) {
 		pf.ParseErrors = p.errs.Diags
 	}
 	p.items(root, nil)
+	p.distinguish()
 	sort.SliceStable(pf.Symbols, func(i, j int) bool { return pf.Symbols[i].StartLine < pf.Symbols[j].StartLine })
 	return pf, nil
 }
@@ -122,6 +124,7 @@ type fileParser struct {
 	pf    *model.ParsedFile
 	errs  sitterutil.Errors
 	paths map[string]bool // code paths already recorded
+	cfgs  []string        // per symbol: the #[cfg(...)] that gates it, "" when none
 }
 
 var line, endLine = sitterutil.Line, sitterutil.EndLine
@@ -256,7 +259,7 @@ func (p *fileParser) typeDecl(n *sitter.Node, container, kind string, exported b
 	sym := model.Symbol{Name: p.text(n.ChildByFieldName("name")), Container: container, Kind: model.KindType, Exported: exported,
 		StartLine: line(n), EndLine: endLine(n), ExactFP: fb.Exact(), StructFP: fb.Struct(), Tokens: fb.Tokens(), Signature: kind}
 	sym.InErrorRegion = p.errs.In(sym.StartLine, sym.EndLine)
-	p.pf.Symbols = append(p.pf.Symbols, sym)
+	p.add(n, sym)
 }
 
 func (p *fileParser) function(n *sitter.Node, container, kind string, exported bool) {
@@ -284,7 +287,58 @@ func (p *fileParser) function(n *sitter.Node, container, kind string, exported b
 	m.Cyclomatic = 1 + m.Decisions
 	sym.Metrics = m
 	sym.InErrorRegion = p.errs.In(sym.StartLine, sym.EndLine)
+	p.add(n, sym)
+}
+
+// add records a symbol with the cfg predicate that gates its item or the
+// impl or trait block around it.
+func (p *fileParser) add(n *sitter.Node, sym model.Symbol) {
+	cfg := cfgOf(n, p.src)
+	if par := n.Parent(); cfg == "" && par != nil && par.Kind() == "declaration_list" && par.Parent() != nil {
+		cfg = cfgOf(par.Parent(), p.src)
+	}
 	p.pf.Symbols = append(p.pf.Symbols, sym)
+	p.cfgs = append(p.cfgs, cfg)
+}
+
+// cfgOf is an item's #[cfg(...)] predicate, whitespace collapsed ("" when
+// it has none).
+func cfgOf(n *sitter.Node, src []byte) string {
+	for _, a := range Attributes(n) {
+		if AttrPath(a, src) == "cfg" {
+			return "cfg" + strings.Join(strings.Fields(AttrArgs(a, src)), " ")
+		}
+	}
+	return ""
+}
+
+// distinguish gives symbols that share a display name in one file (cfg
+// variants of one item) distinct containers, so each keeps its own identity
+// key: the cfg predicate in brackets, or the occurrence number when there is
+// none or it repeats (the first plain one keeps its name). Names are left
+// alone, so references still match.
+func (p *fileParser) distinguish() {
+	seen := map[string]int{}
+	for _, s := range p.pf.Symbols {
+		seen[s.DisplayName()]++
+	}
+	used := map[string]bool{}
+	for i := range p.pf.Symbols {
+		s := &p.pf.Symbols[i]
+		if seen[s.DisplayName()] < 2 {
+			continue
+		}
+		name, tag := s.DisplayName(), p.cfgs[i]
+		if tag == "" && !used[name] {
+			used[name] = true // the first plain one keeps its name
+			continue
+		}
+		for n := 2; tag == "" || used[name+tag]; n++ {
+			tag = "#" + strconv.Itoa(n)
+		}
+		used[name+tag] = true
+		s.Container += "[" + tag + "]"
+	}
 }
 
 // ParamCount is the number of parameters; self (&self, mut self, self: T)

@@ -306,3 +306,29 @@ func TestGenerated(t *testing.T) {
 		t.Error("prost header not recognised as generated")
 	}
 }
+
+// cfg variants of one item keep distinct identities: the predicate, or the
+// occurrence number, joins the container; names stay as written.
+func TestCfgVariants(t *testing.T) {
+	pf, err := New().Parse([]byte(`pub struct N;
+#[cfg(not(feature = "big"))]
+impl N { pub fn unexpected(&self) -> u8 { 0 } }
+#[cfg(feature = "big")]
+impl N { pub fn unexpected(&self) -> u8 { 1 } }
+fn twice() {}
+fn twice() {}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range pf.Symbols {
+		if s.Metrics != nil {
+			got = append(got, s.DisplayName()+" "+s.Name)
+		}
+	}
+	want := []string{`N[cfg(not(feature = "big"))].unexpected unexpected`, `N[cfg(feature = "big")].unexpected unexpected`, "twice twice", "[#2].twice twice"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}

@@ -30,7 +30,7 @@ func TestUnusedImport(t *testing.T) {
 		"Cargo.toml": manifest,
 		"src/lib.rs": `mod model;
 use std::fs;
-use std::io::{self, Write};
+use std::{str, io::{self, Write}};
 use std::collections::HashMap;
 use crate::model::{Item, Shape, Kind};
 use log::info;
@@ -95,6 +95,12 @@ pub fn g() -> u32 {
     #[allow(dead_code)]
     fn helper() {}
 }
+pub fn platform() -> bool {
+    #[cfg(unix)]
+    return true;
+    #[cfg(windows)]
+    return false;
+}
 `,
 	}), []string{
 		"gate src/lib.rs:4 unreachable: `println!(\"never\");` follows `return 1;`",
@@ -106,6 +112,7 @@ func TestUnusedPrivateFunction(t *testing.T) {
 	expect(t, run(t, catalog.UnusedPrivateFunction, map[string]string{
 		"src/lib.rs": `mod util;
 fn orphan() {}
+fn _assert_send() {}
 fn called() {}
 fn in_macro() {}
 fn by_format() -> u32 { 1 }
@@ -129,7 +136,7 @@ mod tests {
 		"src/util.rs": "pub(crate) fn shared() { super::by_format(); }\n",
 	}), []string{
 		"gate src/lib.rs:2 private function orphan is never referenced (name-based, across the repository's Rust)",
-		"gate src/lib.rs:12 private method S.unused_method is never referenced (name-based, across the repository's Rust)",
+		"gate src/lib.rs:13 private method S.unused_method is never referenced (name-based, across the repository's Rust)",
 	})
 }
 

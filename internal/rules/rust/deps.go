@@ -252,14 +252,16 @@ func unusedDependency(c *rules.Context) {
 	}
 }
 
-// unusedDeps are a manifest's dependencies no file it governs names. A
-// manifest that governs no checked file says nothing; a -sys crate is linked
-// for its native library and often never named.
+// unusedDeps are a manifest's normal and build dependencies no file it
+// governs names. A manifest that governs no checked file says nothing; a
+// -sys crate is linked for its native library and often never named; a
+// dev-dependency may be used only by doctests and examples a published
+// crate leaves out.
 func unusedDeps(m *lrust.Manifest, files []*rules.File) []lrust.Dep {
 	var out []lrust.Dep
 	for _, d := range m.Deps {
 		sys := strings.HasSuffix(d.Key, "-sys") || strings.HasSuffix(d.Key, "_sys")
-		if len(files) > 0 && !sys && !slices.ContainsFunc(files, func(f *rules.File) bool { return fileIdents(f)[d.CrateName()] > 0 }) {
+		if len(files) > 0 && !sys && d.Kind != "dev" && !slices.ContainsFunc(files, func(f *rules.File) bool { return fileIdents(f)[d.CrateName()] > 0 }) {
 			out = append(out, d)
 		}
 	}

@@ -62,7 +62,7 @@ func TestUndeclaredDependency(t *testing.T) {
 
 func TestUnusedDependency(t *testing.T) {
 	files := depsRepo()
-	files["Cargo.toml"] += "openssl-sys = \"0.9\"\nunused-crate = \"1\"\n"
+	files["Cargo.toml"] += "openssl-sys = \"0.9\"\nunused-crate = \"1\"\n\n[dev-dependencies.doc-only]\nversion = \"1\"\n"
 	expect(t, run(t, catalog.UnusedDependency, files), []string{
 		"advisory Cargo.toml:16 unused-crate (build dependency) is declared but no Rust file of package shop names unused_crate",
 	})

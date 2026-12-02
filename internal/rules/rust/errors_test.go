@@ -25,6 +25,7 @@ pub fn load(p: &str) -> Option<String> {
     match fs::read_to_string(p) {
         Ok(s) => Some(s),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(Kind::Busy) => None,
         Err(_) => None,
     }
 }
@@ -51,11 +52,11 @@ func TestEmptyHandler(t *testing.T) {
 
 func TestErrorToSuccess(t *testing.T) {
 	expect(t, run(t, catalog.ErrorToSuccess, map[string]string{"src/lib.rs": handlers}), []string{
-		"advisory src/lib.rs:20 the `Err` match arm only gives `None`: the failure becomes an ordinary value and the error is not used",
-		"advisory src/lib.rs:25 `std::env::var(\"PORT\").unwrap_or_default()`: the call returns a Result, and its error becomes a default value; the caller cannot tell the operation failed",
-		"advisory src/lib.rs:25 `std::env::var(\"PORT\").unwrap_or_default().parse().unwrap_or(8080)`: the call returns a Result, and its error becomes a default value; the caller cannot tell the operation failed",
-		"advisory src/lib.rs:26 `\"1\".parse().unwrap_or_else(|_| 0)`: the closure ignores the error and gives a constant; the caller cannot tell the operation failed",
-		"advisory src/lib.rs:29 the `Err` match arm only gives `0`: the failure becomes an ordinary value and the error is not used",
+		"advisory src/lib.rs:21 the `Err` match arm only gives `None`: the failure becomes an ordinary value and the error is not used",
+		"advisory src/lib.rs:26 `std::env::var(\"PORT\").unwrap_or_default()`: the call returns a Result, and its error becomes a default value; the caller cannot tell the operation failed",
+		"advisory src/lib.rs:26 `std::env::var(\"PORT\").unwrap_or_default().parse().unwrap_or(8080)`: the call returns a Result, and its error becomes a default value; the caller cannot tell the operation failed",
+		"advisory src/lib.rs:27 `\"1\".parse().unwrap_or_else(|_| 0)`: the closure ignores the error and gives a constant; the caller cannot tell the operation failed",
+		"advisory src/lib.rs:30 the `Err` match arm only gives `0`: the failure becomes an ordinary value and the error is not used",
 	})
 }
 
@@ -83,6 +84,14 @@ pub fn sync(items: &[u32]) -> u32 {
     };
     if let Err(e) = push(2) { metrics::record(&e); }
     done + n
+}
+pub fn relay(tx: &Sender) {
+    if let Err(e) = push(4) {
+        if let Err(e) = tx.send(e) {
+            eprintln!("could not report {e}");
+        }
+        return;
+    }
 }
 pub fn last() {
     if let Err(e) = push(3) {

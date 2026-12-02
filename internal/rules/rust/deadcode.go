@@ -119,6 +119,9 @@ func importedName(t lrust.UseTree) string {
 // by name; a capitalised one may be a trait imported for its methods, so it
 // is reported only when it resolves to a workspace type that is not a trait.
 func reportable(w *lrust.Workspace, f *rules.File, t lrust.UseTree, name string) bool {
+	if primitives[name] {
+		return false // use std::str: a later `&str` may be the primitive type or the module
+	}
 	if r := []rune(name)[0]; unicode.IsLower(r) || r == '_' {
 		return true
 	}
@@ -204,16 +207,22 @@ func unreachable(c *rules.Context) {
 // statement after it that is code (nil when there is none).
 func afterTerminator(f *rules.File, stmts []*sitter.Node) (*sitter.Node, *sitter.Node) {
 	i := slices.IndexFunc(stmts, func(s *sitter.Node) bool { return terminator(f, s) })
-	if i < 0 {
+	if i < 0 || attributed(stmts[i]) {
 		return nil, nil
 	}
 	for _, next := range stmts[i+1:] {
 		if !notCode[next.Kind()] && !strings.HasSuffix(next.Kind(), "_item") {
+			if attributed(next) {
+				return nil, nil // #[cfg] alternatives: only one of them is compiled
+			}
 			return stmts[i], next
 		}
 	}
 	return nil, nil
 }
+
+// attributed: a statement carries an attribute (#[cfg(...)] in practice).
+func attributed(s *sitter.Node) bool { return len(lrust.Attributes(s)) > 0 }
 
 // ---- unused functions ----
 
@@ -276,7 +285,7 @@ func unusedPrivate(c *rules.Context) {
 			continue
 		}
 		for _, fn := range fileFuncs(f) {
-			if fn.vis != "" || fn.name == "main" || total[fn.name] > 1 {
+			if fn.vis != "" || fn.name == "main" || strings.HasPrefix(fn.name, "_") || total[fn.name] > 1 {
 				continue
 			}
 			what := "private function"
@@ -298,7 +307,7 @@ func unusedExport(c *rules.Context) {
 		}
 		m, reached := w.ModuleOf(f.Path)
 		for _, fn := range fileFuncs(f) {
-			if fn.vis == "" || fn.name == "main" || total[fn.name] > 1 {
+			if fn.vis == "" || fn.name == "main" || strings.HasPrefix(fn.name, "_") || total[fn.name] > 1 {
 				continue
 			}
 			if fn.vis == "pub" && (!reached || m.Crate.Kind == "lib") {
