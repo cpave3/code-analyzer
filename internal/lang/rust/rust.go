@@ -43,7 +43,7 @@ type Adapter struct{ language *sitter.Language }
 func New() *Adapter { return &Adapter{language: sitter.NewLanguage(tsrust.Language())} }
 
 func (a *Adapter) ID() string           { return "rust" }
-func (a *Adapter) Version() string      { return "rust-adapter/3+tree-sitter-rust/0.24.2" }
+func (a *Adapter) Version() string      { return "rust-adapter/4+tree-sitter-rust/0.24.2" }
 func (a *Adapter) Extensions() []string { return []string{".rs"} }
 
 // capabilities are what the adapter extracts, with how faithfully.

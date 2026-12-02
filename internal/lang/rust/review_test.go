@@ -131,3 +131,29 @@ func TestTurbofishRecursion(t *testing.T) {
 		}
 	}
 }
+
+// R6 regression: after a re-exported item (not a module), the remaining
+// names are the item's (an associated fn), not a child module that shares
+// one of them. Inline modules (R3) stop at an item the same way.
+func TestReexportedItemStopsAtItsModule(t *testing.T) {
+	g, _ := New().BuildGraph(graphInput(t, map[string]string{
+		"Cargo.toml":        "[package]\nname = \"p\"\n",
+		"src/lib.rs":        "pub mod real;\npub mod user;\npub use real::Thing as Alias;\npub mod outer { pub struct Type; impl Type { pub fn leaf() {} } pub mod leaf; }\npub mod inner;\n",
+		"src/real.rs":       "pub struct Thing;\nimpl Thing { pub fn work() {} }\npub mod work;\n",
+		"src/real/work.rs":  "pub fn unrelated() {}\n",
+		"src/outer/leaf.rs": "pub fn unrelated() {}\n",
+		"src/user.rs":       "pub fn run() { crate::Alias::work(); }\n",
+		"src/inner.rs":      "pub fn run() { crate::outer::Type::leaf(); }\n",
+	}))
+	got := edges(g)
+	for _, want := range []string{"src/user.rs -> src/real.rs", "src/inner.rs -> src/lib.rs"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("missing edge %s; have %v", want, got)
+		}
+	}
+	for _, wrong := range []string{"src/user.rs -> src/real/work.rs", "src/inner.rs -> src/outer/leaf.rs"} {
+		if slices.Contains(got, wrong) {
+			t.Errorf("edge %s goes through an item's name into a child module", wrong)
+		}
+	}
+}

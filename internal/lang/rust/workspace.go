@@ -382,8 +382,9 @@ func (w *Workspace) descend(cur string, rest []string, depth int) Resolution {
 }
 
 // walkPath follows names from a module through child modules (inline ones
-// included); at a name that is not a module it follows a re-export of it
-// and goes on from where that leads (pub use real as alias; alias::leaf).
+// included); at a name that is not a module it follows a re-export of it:
+// through a re-exported module it goes on (pub use real as alias;
+// alias::leaf), at a re-exported item it stops in the item's module.
 func (w *Workspace) walkPath(at place, rest []string, depth int) Resolution {
 	for i, s := range rest {
 		if s == "*" {
@@ -394,8 +395,13 @@ func (w *Workspace) walkPath(at place, rest []string, depth int) Resolution {
 			continue
 		}
 		if len(at.inline) == 0 && depth <= 6 {
-			if target := w.reexport(at.file, s, depth); target != "" {
+			switch target, module := w.reexport(at.file, s, depth); {
+			case module:
 				return w.descend(target, rest[i+1:], depth+1)
+			case target != "":
+				// an item: the names after it are its own (Thing::work), so
+				// the path stops at the module that declares it
+				return Resolution{File: target, Rest: rest[i+1:]}
 			}
 		}
 		return Resolution{File: at.file, Rest: rest[i:]}
@@ -435,12 +441,13 @@ func (w *Workspace) imported(file, name string) ([]string, bool) {
 }
 
 // reexport follows `pub use path::name` (or an alias, or a glob) in a module
-// file to the file that declares name; "" when the file declares it itself
-// or does not re-export it.
-func (w *Workspace) reexport(file, name string, depth int) string {
+// file to the file that declares name, and says whether name is a module
+// there (the re-exported path ends at a module) rather than an item in it;
+// "" when the file declares it itself or does not re-export it.
+func (w *Workspace) reexport(file, name string, depth int) (target string, module bool) {
 	pf := w.parsed(file)
 	if pf == nil || w.declaresItem(file, name) {
-		return ""
+		return "", false
 	}
 	var globs [][]string
 	for _, imp := range pf.Imports {
@@ -450,18 +457,19 @@ func (w *Workspace) reexport(file, name string, depth int) string {
 		case bound == "*":
 			globs = append(globs, segs[:len(segs)-1])
 		case bound == name:
+			// nothing left over: the path named a module, not an item in one
 			if r, ok := w.resolve(file, segs, depth+1); ok && r.File != "" {
-				return r.File
+				return r.File, len(r.Rest) == 0
 			}
 		}
 	}
 	for _, g := range globs {
 		r, ok := w.resolve(file, append(append([]string{}, g...), name), depth+1)
 		if ok && r.File != "" && w.declaresItem(r.File, name) {
-			return r.File
+			return r.File, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 // declaresItem: a file has a top-level symbol of that name.
