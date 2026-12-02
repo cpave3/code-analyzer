@@ -75,7 +75,7 @@ func (r *run) leftItem(t *model.Symbol, was, tests int, language string) (found,
 	if tests == 0 && !method {
 		return found{}, false
 	}
-	c := r.callable(r.in.Target, t)
+	c := r.anchor(r.in.Target, t)
 	if c == nil {
 		return found{}, false
 	}

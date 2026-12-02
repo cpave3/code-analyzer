@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -211,4 +212,39 @@ func TestUnrelatedChurnImportOnlyMainChange(t *testing.T) {
 	gofile(t, dir, map[string]string{"b/b.go": "package b\n\nimport _ \"unicode\"\n\n// B is a value.\nfunc B() int {\n\n\treturn 1\n}\n"})
 	got, _ = judgedIn(t, dir)
 	wantSignals(t, "b imports too", signals(got, "unrelated-churn"))
+}
+
+// left-unused is name-based: it covers every language whose adapter has
+// references, C# included. A private Worker.Helper that production code and
+// a test partial class used; the change drops the production call.
+func TestLeftUnusedInCSharp(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	worker := func(run string) string {
+		return "namespace App;\n\npublic partial class Worker\n{\n    private int Helper(int x)\n    {\n        return x * 2;\n    }\n\n    public int Run(int x)\n    {\n        return " + run + ";\n    }\n}\n"
+	}
+	gofile(t, dir, map[string]string{"src/App.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n", "src/Worker.cs": worker("Helper(x) + 1"),
+		"src/WorkerTests.cs": "namespace App;\n\npublic partial class Worker\n{\n    public bool HelperDoubles()\n    {\n        return Helper(2) == 4;\n    }\n}\n"})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	gofile(t, dir, map[string]string{"src/Worker.cs": worker("x + 1")})
+	got, _ := judgedIn(t, dir)
+	wantSignals(t, "csharp", signals(got, "left-unused"), "Worker.Helper left-unused")
+	for _, s := range got.Judgement.Support {
+		if (s.Detector == "left-unused" || s.Detector == "unrelated-churn") && !slices.Contains(s.Languages, "csharp") {
+			t.Errorf("%s support: %v", s.Detector, s.Languages)
+		}
+	}
+	// unrelated-churn has no narrowing either: a reformat in an unrelated
+	// C# directory is asked about.
+	git(t, dir, "commit", "-q", "-am", "drop the call")
+	other := func(blank string) string {
+		return "namespace Lib;\n\npublic class Other\n{\n    public int Value()\n    {\n" + blank + "        return 1;\n    }\n}\n"
+	}
+	gofile(t, dir, map[string]string{"lib/Other.cs": other("")})
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "other")
+	gofile(t, dir, map[string]string{"src/Worker.cs": worker("x + 2"), "lib/Other.cs": other("\n")})
+	got, _ = judgedIn(t, dir)
+	wantSignals(t, "csharp churn", signals(got, "unrelated-churn"), "Other unrelated-churn")
 }

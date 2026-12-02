@@ -397,7 +397,10 @@ A change can lower its debt without getting simpler, edit one copy of code and
 leave the others, or add code nothing uses yet. `check` and `analyze`
 (all and quick) list such code under **Requires judgement**
 (`judgement/v1`, JSON `judgement`), each with the code, what was seen and the
-question to answer. An item is a question: it never fails a check, adds no
+question to answer. Detectors that read syntax cover Go and TypeScript;
+`unrelated-churn` and `left-unused` read only names, references and the
+dependency graph, so they cover every language whose adapter has those
+(Go, TypeScript and C#). An item is a question: it never fails a check, adds no
 debt and is in no fingerprint or budget. Whoever made the change decides on
 each: keep it, with a one-line reason, or undo or redo it.
 

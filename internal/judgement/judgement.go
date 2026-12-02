@@ -25,6 +25,8 @@ import (
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
+	"github.com/cameron/code-evaluator/internal/lang"
+	"github.com/cameron/code-evaluator/internal/languages"
 	"github.com/cameron/code-evaluator/internal/model"
 	"github.com/cameron/code-evaluator/internal/rules"
 )
@@ -140,6 +142,27 @@ type Input struct {
 	InScope func(path string) bool
 }
 
+// nameBased are the detectors that read names, references and the
+// dependency graph rather than syntax, and the adapter capability each
+// needs: they cover every language whose adapter has it.
+var nameBased = map[string]lang.Capability{config.JudgeChurn: lang.CapDependencies, config.JudgeLeftUnused: lang.CapReferences}
+
+// supported are the languages a detector covers.
+func supported(detector string) []string {
+	capability, ok := nameBased[detector]
+	if !ok {
+		return slices.Sorted(maps.Keys(grammars))
+	}
+	var out []string
+	for _, a := range languages.Default().Adapters() {
+		if _, has := a.Capabilities()[capability]; has {
+			out = append(out, a.ID())
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Run looks for code that requires judgement.
 func Run(in Input) *Section {
 	r := load(in)
@@ -148,7 +171,7 @@ func Run(in Input) *Section {
 	cfg := in.Config.Judgement
 	for _, d := range order {
 		off := in.Config.JudgementOff(d)
-		s.Support = append(s.Support, Support{Detector: d, Languages: slices.Sorted(maps.Keys(grammars)), Disabled: off})
+		s.Support = append(s.Support, Support{Detector: d, Languages: supported(d), Disabled: off})
 		if off {
 			continue
 		}
