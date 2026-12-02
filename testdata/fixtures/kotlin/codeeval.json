@@ -1,0 +1,20 @@
+{
+  "configVersion": 1,
+  "architecture": {
+    "rules": [
+      {
+        "name": "service-not-api",
+        "from": "app/src/main/kotlin/shop/service",
+        "to": "app/src/main/kotlin/shop/api"
+      }
+    ]
+  },
+  "configKeys": {
+    "declarations": [
+      ".env.example"
+    ]
+  },
+  "rules": {
+    "comments/change-narration": "advisory"
+  }
+}

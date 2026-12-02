@@ -1,0 +1,5 @@
+complexity:
+  active: true
+  LongMethod:
+    active: true
+    threshold: 60

@@ -1,0 +1,1 @@
+Kotlin sources are read, not built (no Gradle wrapper or dependencies in the fixture).

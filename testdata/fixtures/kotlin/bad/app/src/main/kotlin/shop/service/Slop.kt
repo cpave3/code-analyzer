@@ -1,0 +1,68 @@
+package shop.service
+
+import java.time.Instant
+import shop.domain.Invoice
+import shop.domain.Order
+
+// Slop holds one instance of each Kotlin defect rule.
+class Slop(private val log: Logger) {
+    fun unusedLocal(order: Order): Int {
+        val leftover = order.lines.size
+        return order.lines.count()
+    }
+
+    fun unreachable(order: Order): Int {
+        return order.lines.size
+        println("never")
+    }
+
+    private fun neverCalled(): Int = 42
+
+    fun swallow(order: Order) {
+        try {
+            order.subtotal()
+        } catch (e: Exception) {
+        }
+    }
+
+    fun fallback(order: Order): Int? {
+        return try {
+            order.lines.first().quantity
+        } catch (e: NoSuchElementException) {
+            null
+        }
+    }
+
+    fun logged(order: Order): Int {
+        var n = 0
+        try {
+            n = order.lines.first().quantity
+        } catch (e: Exception) {
+            log.warn("no lines", e)
+        }
+        return n
+    }
+
+    fun later(order: Order): Int = TODO("price the order")
+
+    @Suppress("UNCHECKED_CAST") // the legacy store keeps raw maps
+    fun cast(raw: Any): Map<String, Int> = raw as Map<String, Int>
+
+    fun needless(order: Order): String {
+        if (order == null) {
+            return "none"
+        }
+        // order lines size
+        val lines = order.lines.size
+        return order.id + lines
+    }
+
+    // for now, every order ships from the default region
+    fun region(): String = System.getenv("SHOP_REGION") ?: "eu"
+}
+
+internal fun internalUnused(): Int = 7
+
+interface Logger {
+    fun warn(message: String, e: Throwable)
+}
