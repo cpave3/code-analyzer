@@ -1,0 +1,1 @@
+Rust only: the suite does not run cargo, and the bad variant does not build by design (an undeclared crate, a missing module).

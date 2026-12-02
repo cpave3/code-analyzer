@@ -1,0 +1,20 @@
+{
+  "configVersion": 1,
+  "architecture": {
+    "rules": [
+      {
+        "name": "store-not-api",
+        "from": "src/store.rs",
+        "to": "src/api.rs"
+      }
+    ]
+  },
+  "configKeys": {
+    "declarations": [
+      ".env.example"
+    ]
+  },
+  "rules": {
+    "comments/change-narration": "advisory"
+  }
+}

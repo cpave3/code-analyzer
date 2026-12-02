@@ -128,7 +128,7 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 		if strings.Contains(line, "  [") && !strings.HasPrefix(line, " ") {
 			rule = strings.Fields(line)[0]
 		}
-		if strings.Contains(line, "not implemented") && !(strings.Contains(line, "csharp") && csharpGaps[rule]) && !(strings.Contains(line, "kotlin") && kotlinGaps[rule]) {
+		if strings.Contains(line, "not implemented") && !(strings.Contains(line, "csharp") && csharpGaps[rule]) && !(strings.Contains(line, "kotlin") && kotlinGaps[rule]) && !(strings.Contains(line, "rust") && rustGaps[rule]) {
 			t.Errorf("unexpected gap under %s: %s", rule, line)
 		}
 	}
