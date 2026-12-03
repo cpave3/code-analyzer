@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -146,5 +148,93 @@ func TestLegatoPluginManifest(t *testing.T) {
 	// the environment, so the manifest's command stays as it is.
 	if got := requiredPath(t, filepath.Join(dir, "PLUGIN.yaml")); got != binary {
 		t.Errorf("--bin requires %s", got)
+	}
+}
+
+// runAction runs the plugin's action as Legato does: from the plugin's
+// folder, in the agent's work tree, with none of the environment but
+// Legato's variables, and the arguments and context as JSON on stdin.
+func runAction(t *testing.T, a *legatoAgent, codeeval string, args map[string]any) (run, map[string]any) {
+	t.Helper()
+	plugin := filepath.Join(t.TempDir(), "codeeval")
+	mustRun(t, t.TempDir(), "plugin", "install", "--tool", "legato", "--copy", "--dir", plugin)
+	// The context holds the same keys as the arguments: only args counts.
+	in, _ := json.Marshal(map[string]any{"version": 1, "plugin": "codeeval", "action": "analyze", "args": args,
+		"context": map[string]any{"work_tree": a.work, "base": "0000000000000000000000000000000000000000", "tree": true, "checks": "quick",
+			"changes": map[string]any{"commits": []map[string]any{{"sha": "0123", "subject": `"from": "deadbeef", "to": "x"`}}}}})
+	c := exec.Command(filepath.Join(plugin, "run.sh"))
+	c.Dir = a.work
+	c.Stdin = strings.NewReader(string(in))
+	c.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "TMPDIR=" + t.TempDir(), "GIT_OPTIONAL_LOCKS=0", "LEGATO_SANDBOXED=1",
+		"LEGATO_PLUGIN_DIR=" + plugin, "LEGATO_PLUGIN_WORK_TREE=" + a.work, "LEGATO_PLUGIN_PATH_CODEEVAL=" + codeeval}
+	var out, errb strings.Builder
+	c.Stdout, c.Stderr = &out, &errb
+	err := c.Run()
+	r := run{stdout: out.String(), stderr: errb.String()}
+	if ee, ok := err.(*exec.ExitError); ok {
+		r.code = ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	var report map[string]any
+	if r.code == 0 {
+		if err := json.Unmarshal([]byte(r.stdout), &report); err != nil {
+			t.Fatalf("the action's output is not JSON: %v\n%s", err, r.stdout)
+		}
+	}
+	return r, report
+}
+
+func reportCommit(report map[string]any, side string) string {
+	s, _ := report[side].(map[string]any)
+	c, _ := s["commit"].(string)
+	return c
+}
+
+func TestLegatoPluginAnalyzesARange(t *testing.T) {
+	a := newLegatoAgent(t)
+	from := a.git("rev-parse", "HEAD")
+	a.write("b.go", "package m\n"+branchy("Branchy", 20))
+	a.commit("add Branchy")
+	to := a.git("rev-parse", "HEAD")
+	a.write("c.go", "package m\n"+branchy("Later", 20)) // uncommitted: not in a commit range
+
+	r, report := runAction(t, a, filepath.Dir(binary), map[string]any{"from": from, "to": to})
+	if r.code != 0 {
+		t.Fatalf("exit %d\n%s", r.code, r.stderr)
+	}
+	if reportCommit(report, "base") != from || reportCommit(report, "target") != to {
+		t.Errorf("analysed %s..%s, want %s..%s", reportCommit(report, "base"), reportCommit(report, "target"), from, to)
+	}
+	if report["checks"] != "all" {
+		t.Errorf("checks %v, want all by default", report["checks"])
+	}
+	if out := r.stdout; !strings.Contains(out, "Branchy") || strings.Contains(out, "Later") {
+		t.Error("the report is not of the commits asked for")
+	}
+}
+
+func TestLegatoPluginAnalyzesTheWorkingTree(t *testing.T) {
+	a := newLegatoAgent(t)
+	from := a.git("rev-parse", "HEAD")
+	a.write("b.go", "package m\n"+branchy("Uncommitted", 20))
+
+	r, report := runAction(t, a, filepath.Join(filepath.Dir(binary), "codeeval"), map[string]any{"from": from, "tree": true, "checks": "quick"})
+	if r.code != 0 {
+		t.Fatalf("exit %d\n%s", r.code, r.stderr)
+	}
+	if got := reportCommit(report, "target"); got != "WORKTREE" {
+		t.Errorf("target %s, want the working tree", got)
+	}
+	if report["checks"] != "quick" || !strings.Contains(r.stdout, "Uncommitted") {
+		t.Errorf("checks %v; the report should be the quick check of the uncommitted change", report["checks"])
+	}
+}
+
+func TestLegatoPluginSaysHowToInstallCodeeval(t *testing.T) {
+	a := newLegatoAgent(t)
+	r, _ := runAction(t, a, filepath.Join(t.TempDir(), "missing"), map[string]any{"from": a.git("rev-parse", "HEAD")})
+	if r.code != 127 || !strings.Contains(r.stderr, "codeeval plugin install --tool legato") {
+		t.Errorf("exit %d, want 127 with how to install:\n%s", r.code, r.stderr)
 	}
 }
