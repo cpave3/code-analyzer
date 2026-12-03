@@ -24,6 +24,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt by component, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow); the check tally (`codeeval votes`) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval hook install --tool claude-code` | Install the analyze Stop hook and session-base hook into the project you run it from (`uninstall` removes them) | – |
 | `codeeval hook install --tool legato` | Give the quick check to every agent Legato starts, as a [Legato managed hook](#legato-managed-hook) (`uninstall` removes it) | – |
+| `codeeval plugin install --tool legato` | A CodeEval button on each Legato agent's view: the report on that agent's changes, run when you ask, as a [Legato plugin](#legato-plugin) (`uninstall` removes it) | v2 + `rules/v1` + `clones/v1` |
 | `codeeval rules` | Every named check (defect rules, `judgement/*`, `debt/*`) with its default and effective level and what set it, then the defect rules and which languages implement each ([Configuring rules](#configuring-rules)) | – |
 | `codeeval vote <check> up\|down --reason "..."` | Record whether a check was useful, for the owner to read ([Votes](#votes-was-a-check-useful)). Writes `codeeval/votes.jsonl` in the common git directory; changes no check | – |
 | `codeeval votes [--since DATE] [--format md\|json]` | Per check: items raised, fixed, kept and suppressed, up and down votes, voting sessions, recent reasons; level changes to consider (never applied) | `codeeval.votes/v1` |
@@ -1200,6 +1201,50 @@ Folding them into debt would be a new scoring version, after calibration.
 Similar structure is not always a copy: parallel per-language
 implementations and small boilerplate functions also match.
 
+## Legato plugin
+
+[Legato](https://github.com/cpave3/legato)'s plugins add a button to an
+agent's view that opens a page in a large window. CodeEval's shows the
+report on what the agent changed:
+
+```bash
+codeeval plugin install --tool legato [--dir DIR] [--copy] [--bin PATH] [--dry-run]
+codeeval plugin uninstall --tool legato [--dir DIR]
+```
+
+- **Install** works as the [managed hook's](#legato-managed-hook) does: it
+  writes `PLUGIN.yaml`, `run.sh` and `index.html` to
+  `~/.legato/plugins/codeeval`, or, for a release that
+  `~/.local/share/codeeval/current` leads to, links that folder to the
+  release's `legato-plugin/`, so moving `current` upgrades it (`--copy`
+  writes files). `PLUGIN.yaml` requires the release's folder (or the
+  binary, or `--bin`) and `git`; a folder CodeEval did not write is left
+  alone. When Legato's `plugins.dir` has moved, pass `--dir <folder>/codeeval`.
+  Settings › Agents › Plugins turns it off.
+- **On demand only.** Opening the window shows the latest report kept for the
+  task (its range, checks and when it ran) and runs nothing. **Run on latest
+  commit** analyses from where the branch left its base (Legato's agent
+  context) to its tip, or to the working tree with **Include uncommitted
+  changes**. **Choose range…** runs on a range of the agent's commits.
+  **All checks** is `analyze`'s default; **Quick** is what the hook runs.
+- **The report** is `codeeval analyze --format json`, shown with the
+  dashboard's parts: the verdict (failed gates, introduced gate defects), the
+  headline numbers, and tabs for Do this first, debt items, defects,
+  judgement, near-duplication, files and gates. Only the latest run is kept
+  (Legato's plugin values, per task), without the rule list and coverage.
+- **The sandbox.** Legato runs the action in a sandbox of its own: the work
+  tree read-only, no network, none of your environment, and a `/tmp` that goes
+  when it ends, so the index cache does too and every run is cold (about 5 s
+  for this repository). It needs `bwrap`. When `run.sh` finds no binary it
+  exits 127 and the page says how to install one.
+- **The stop hook's results** are not shown: the hook keeps them in its Legato
+  state folder, which a plugin's sandbox does not see.
+
+The page is built from the dashboard's sources (`src/plugin/`) into one
+self-contained file, `integrations/legato-plugin/index.html`, which is
+committed and embedded: `task web:plugin` rebuilds it (see [Changing the
+dashboard page](#changing-the-dashboard-page)).
+
 ## Dashboard: quality over time (`codeeval serve`)
 
 ```bash
@@ -1332,9 +1377,10 @@ task web:install   # once
 task web:dev       # API on :8765 from this checkout, page with hot reload on http://127.0.0.1:5173
 task web:check     # type check, lint, unit tests
 task web:build     # rebuild dist/, then commit it with the sources
+task web:plugin    # rebuild the Legato plugin's page (integrations/legato-plugin/index.html)
 ```
 
-CI fails if the committed `dist` is not what the sources build.
+CI fails if the committed `dist` or plugin page is not what the sources build.
 
 ## Attribution by model, harness and workflow
 
