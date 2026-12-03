@@ -14,11 +14,20 @@ export function PluginApp({ legato }: { legato: LegatoApi }) {
   const loaded = useLoaded(legato);
   const runner = useRunner(legato);
   const latest = runner.latest ?? loaded.latest;
+  // The branch moves while the window is open: the latest commit is the one
+  // Legato reports when Run is pressed.
+  const runLatest = async (o: { tree: boolean; checks: Checks }) => {
+    const ctx = await loaded.refresh().catch((e) => runner.fail({ error: "Legato did not give this page the agent's context", detail: message(e) }));
+    if (!ctx) return;
+    const request = latestRequest(ctx, o);
+    if ("error" in request) return runner.fail({ error: "CodeEval cannot run on the latest commit", detail: request.error });
+    await runner.start(request);
+  };
   if (loaded.error) return <main className="content"><ErrorBanner title="Legato did not give this page the agent's context" error={loaded.error} /></main>;
   if (!loaded.ctx) return <main className="content" aria-busy="true" />;
   return (
     <div className="shell">
-      <RunBar ctx={loaded.ctx} latest={latest} running={runner.running} onRun={runner.start} />
+      <RunBar ctx={loaded.ctx} latest={latest} running={runner.running} onRunLatest={runLatest} onRun={runner.start} refresh={loaded.refresh} />
       <main className="content">
         {runner.running && <p className="dim" role="status" style={{ margin: 0 }}>Running CodeEval… (a cold run: about 5 s on a small repository, longer on a large one)</p>}
         {runner.failure && <RunFailure f={runner.failure} />}
@@ -28,9 +37,15 @@ export function PluginApp({ legato }: { legato: LegatoApi }) {
   );
 }
 
-// useLoaded reads the agent's context and the run kept for the task, once.
+// useLoaded reads the agent's context and the run kept for the task when
+// the page opens; refresh reads the context again.
 function useLoaded(legato: LegatoApi) {
   const [state, setState] = useState<{ ctx?: AgentContext; latest: StoredRun | null; error?: unknown }>({ latest: null });
+  const refresh = async () => {
+    const ctx = await legato.context();
+    setState((s) => ({ ...s, ctx }));
+    return ctx;
+  };
   useEffect(() => {
     Promise.all([legato.context(), legato.values.get(STORE_KEY)]).then(
       ([ctx, kept]) => {
@@ -40,10 +55,17 @@ function useLoaded(legato: LegatoApi) {
       (error) => setState({ latest: null, error }),
     );
   }, [legato]);
-  return state;
+  return { ...state, refresh };
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// refused says why Legato did not run CodeEval. It runs an action only just
+// after a press (a few seconds), which reading the branch first can outlast.
+function refused(e: unknown): Failure {
+  if (/presses something/.test(message(e))) return { error: "Reading the branch took longer than a press lasts: press Run again", detail: "" };
+  return { error: "Legato did not run CodeEval", detail: message(e) };
+}
 
 // useRunner runs the analyze action and keeps its report as the task's
 // latest.
@@ -62,15 +84,24 @@ function useRunner(legato: LegatoApi) {
       setLatest(kept);
       await legato.values.set(STORE_KEY, kept).catch((e) => setFailure({ error: "The report could not be kept for this task", detail: message(e) }));
     } catch (e) {
-      setFailure({ error: "Legato did not run CodeEval", detail: message(e) });
+      setFailure(refused(e));
     } finally {
       setRunning(false);
     }
   };
-  return { latest, running, failure, start };
+  return { latest, running, failure, start, fail: (f: Failure) => setFailure(f) };
 }
 
-function RunBar({ ctx, latest, running, onRun }: { ctx: AgentContext; latest: StoredRun | null; running: boolean; onRun: (r: RunRequest) => void }) {
+interface RunBarProps {
+  ctx: AgentContext;
+  latest: StoredRun | null;
+  running: boolean;
+  onRunLatest: (o: { tree: boolean; checks: Checks }) => void;
+  onRun: (r: RunRequest) => void;
+  refresh: () => Promise<AgentContext>;
+}
+
+function RunBar({ ctx, latest, running, onRunLatest, onRun, refresh }: RunBarProps) {
   const [tree, setTree] = useState(false);
   const [checks, setChecks] = useState<Checks>("all");
   const [ranging, setRanging] = useState(false);
@@ -78,7 +109,7 @@ function RunBar({ ctx, latest, running, onRun }: { ctx: AgentContext; latest: St
   return (
     <>
       <div className="runbar">
-        <button className="btn primary" disabled={running || "error" in latestRun} title={"error" in latestRun ? latestRun.error : undefined} onClick={() => "error" in latestRun || onRun(latestRun)}>
+        <button className="btn primary" disabled={running || "error" in latestRun} title={"error" in latestRun ? latestRun.error : undefined} onClick={() => onRunLatest({ tree, checks })}>
           Run on latest commit
         </button>
         <label className="inline">
@@ -91,7 +122,8 @@ function RunBar({ ctx, latest, running, onRun }: { ctx: AgentContext; latest: St
             </button>
           ))}
         </div>
-        <button className="btn" aria-expanded={ranging} onClick={() => setRanging(!ranging)}>
+        {/* The picker lists the commits Legato reports when it opens. */}
+        <button className="btn" aria-expanded={ranging} onClick={() => (ranging ? setRanging(false) : refresh().finally(() => setRanging(true)))}>
           Choose range… {ranging ? "▴" : "▾"}
         </button>
         <span className="spacer" />

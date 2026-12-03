@@ -40,11 +40,13 @@ function report(gatePassed: boolean, symbol = "parseArgs"): Report {
   };
 }
 
-function fakeLegato(stored: StoredRun | null, run?: PluginRun) {
+// fakeLegato is Legato's page API; now is the agent's context Legato
+// answers at each call, which a test may move on.
+function fakeLegato(stored: StoredRun | null, run?: PluginRun, now = { context }) {
   const values = new Map<string, unknown>(stored ? [["latest", stored]] : []);
   const api: LegatoApi = {
     version: 1,
-    context: vi.fn(async () => context),
+    context: vi.fn(async () => now.context),
     run: vi.fn(async () => run ?? { action: "analyze", exit_code: 0, stdout: JSON.stringify(report(false)), stderr: "", timed_out: false, truncated: false, duration_ms: 4200 }),
     values: {
       get: vi.fn(async (key: string) => (values.has(key) ? { value: values.get(key), updated_at: "2026-12-03T03:10:00Z" } : null)),
@@ -108,7 +110,7 @@ describe("the CodeEval plugin page", () => {
     render(<PluginApp legato={legato} />);
     await screen.findByText("No CodeEval report yet");
     fireEvent.click(screen.getByRole("button", { name: /Choose range/ }));
-    fireEvent.change(screen.getByLabelText(/^From/), { target: { value: sha("a") } });
+    fireEvent.change(await screen.findByLabelText(/^From/), { target: { value: sha("a") } });
     fireEvent.change(screen.getByLabelText(/^To/), { target: { value: sha("b") } });
     fireEvent.click(screen.getByRole("button", { name: "Run on this range" }));
     await waitFor(() => expect(legato.run).toHaveBeenCalledWith("analyze", { from: sha("a"), to: sha("b"), tree: false, checks: "all" }));
@@ -130,5 +132,49 @@ describe("the CodeEval plugin page", () => {
     await screen.findByText("No CodeEval report yet");
     fireEvent.click(screen.getByRole("button", { name: "Run on latest commit" }));
     expect(await screen.findByText(/cannot resolve revision/)).toBeInTheDocument();
+  });
+
+  it("runs on the branch's tip when Run is pressed, not the one it had when it opened", async () => {
+    const now = { context };
+    const legato = fakeLegato(null, undefined, now);
+    render(<PluginApp legato={legato} />);
+    await screen.findByText("No CodeEval report yet");
+    now.context = { ...context, head: sha("d"), changes: { commits: [{ sha: sha("d"), subject: "fourth", time: "" }, ...context.changes!.commits!] } };
+    fireEvent.click(screen.getByRole("button", { name: "Run on latest commit" }));
+    await waitFor(() => expect(legato.run).toHaveBeenCalledWith("analyze", { from: sha("a"), to: sha("d"), tree: false, checks: "all" }));
+  });
+
+  it("offers the commits the agent made since the page opened", async () => {
+    const now = { context };
+    const legato = fakeLegato(null, undefined, now);
+    render(<PluginApp legato={legato} />);
+    await screen.findByText("No CodeEval report yet");
+    now.context = { ...context, head: sha("d"), changes: { commits: [{ sha: sha("d"), subject: "fourth", time: "" }, ...context.changes!.commits!] } };
+    fireEvent.click(screen.getByRole("button", { name: /Choose range/ }));
+    expect(await screen.findByRole("option", { name: /fourth/ })).toBeInTheDocument();
+  });
+
+  it("asks for a second press when refreshing the branch took longer than Legato allows a press to last", async () => {
+    const legato = fakeLegato(null);
+    legato.run = vi.fn(async () => Promise.reject(new Error("an action runs only when the person presses something")));
+    render(<PluginApp legato={legato} />);
+    await screen.findByText("No CodeEval report yet");
+    fireEvent.click(screen.getByRole("button", { name: "Run on latest commit" }));
+    expect(await screen.findByText(/press Run again/)).toBeInTheDocument();
+  });
+
+  it("lists every action of the report first, a defect's too, and never says there is no gate defect when there is", async () => {
+    const r = report(true);
+    r.debt.actions = [];
+    r.actions = [{ kind: "delete", text: "Delete the unreachable code after `return` (x.go:4).", location: { file: "x.go", startLine: 4 } }];
+    r.defects = { findings: [{ rule: "dead-code/unreachable", severity: "gate", file: "x.go", line: 4, message: "unreachable" }], suppressed: [], totals: { gate: 1, advisory: 0 } };
+    const { unmount } = render(<PluginApp legato={fakeLegato(storedRun(r))} />);
+    expect(await screen.findByText(/unreachable code after/)).toBeInTheDocument();
+    unmount();
+
+    r.actions = [];
+    render(<PluginApp legato={fakeLegato(storedRun(r))} />);
+    await screen.findByText(/1 gate defect introduced/);
+    expect(screen.queryByText(/no debt factor, gate defect/)).not.toBeInTheDocument();
   });
 });

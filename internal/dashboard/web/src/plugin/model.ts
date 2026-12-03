@@ -78,6 +78,9 @@ export interface ClonePair {
 export interface Report {
   schema: string;
   checks: Checks | "broad";
+  // What to do about the change, in order: debt's suggestions and the
+  // defects' (debt.actions holds only debt's).
+  actions?: Action[] | null;
   base: { ref: string; commit: string };
   target: { ref: string; commit: string };
   files: FileRow[] | null;
@@ -200,6 +203,11 @@ function kpisOf(r: Report): Kpi[] {
 function defectsKpi(defects: NonNullable<Report["defects"]>): Kpi {
   const t = defects.totals;
   return { label: "Defects introduced", value: fmt(t.gate + t.advisory), sub: `${fmt(t.gate)} gate · ${fmt(t.advisory)} advisory · ${fmt(defects.suppressed?.length ?? 0)} suppressed`, tone: t.gate ? "bad" : undefined };
+}
+
+// actionsOf is the report's "Do this first": every action, a defect's too.
+export function actionsOf(r: Report): Action[] {
+  return r.actions ?? r.debt.actions ?? [];
 }
 
 // trimForStorage drops the parts of a report that describe CodeEval rather

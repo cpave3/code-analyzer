@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { DefectFindings, FactorItem } from "../components/findings";
 import { fmt } from "../lib/format";
-import { summarize, type ClonePair, type Report, type StoredRun } from "./model";
+import { actionsOf, summarize, type ClonePair, type Report, type StoredRun } from "./model";
 
 interface Section {
   id: string;
@@ -60,7 +60,7 @@ function Tabs({ sections }: { sections: Section[] }) {
 }
 
 function reportSections(r: Report): Section[] {
-  const actions = r.debt.actions ?? [];
+  const actions = actionsOf(r);
   const factors = r.debt.factors ?? [];
   const items = r.debt.judgement.items ?? [];
   const gates = r.debt.gates ?? [];
@@ -94,8 +94,10 @@ function withCode(text: string): ReactNode[] {
 const at = (file: string, line?: number, end?: number) => `${file}${line ? `:${line}${end && end !== line ? "–" + end : ""}` : ""}`;
 
 function DoThisFirst({ r }: { r: Report }) {
-  const actions = r.debt.actions ?? [];
-  if (!actions.length) return <None>Nothing to fix first: no debt factor, gate defect or structural failure in this change.</None>;
+  const actions = actionsOf(r);
+  const gateDefects = r.defects?.totals.gate ?? 0;
+  if (!actions.length && gateDefects) return <None>No action is listed: see Defects for the {fmt(gateDefects)} gate defect{gateDefects === 1 ? "" : "s"} this change introduced.</None>;
+  if (!actions.length) return <None>Nothing to fix first in this change.</None>;
   return (
     <ol className="actions">
       {actions.map((a, i) => (
