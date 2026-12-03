@@ -4,6 +4,14 @@ All versions are local proof-of-concept builds; there is no remote or release.
 
 ## Unreleased
 
+- **Legato plugin** (`codeeval plugin install --tool legato`, LEG-760): a
+  CodeEval button on each Legato agent's view opens the report on that
+  agent's changes, run only when asked, on the latest commit (optionally
+  with the uncommitted changes) or a range of the agent's commits, with all
+  or quick checks. The page is built from the dashboard's sources into one
+  embedded file; releases ship `legato-plugin/` beside `legato-hook/`. The
+  Legato installer now serves both.
+
 - **Kotlin is supported** (`.kt`, `.kts`; tree-sitter-kotlin v1.1.0), where
   it was counted as unsupported coverage. The adapter extracts classes and
   their kinds, interfaces, objects, companion objects and type aliases;

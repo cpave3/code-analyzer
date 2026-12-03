@@ -245,26 +245,25 @@ func unknownTool(tool string) error {
 	return fmt.Errorf("unknown tool %q (supported: %s, %s)", tool, ToolClaudeCode, ToolLegato)
 }
 
-// Install writes a tool's hooks. Running it again updates in place.
-func Install(tool string, o Options) ([]Change, error) {
-	switch tool {
-	case ToolClaudeCode:
-		return installClaudeCode(o)
-	case ToolLegato:
-		return installLegato(o)
-	}
-	return nil, unknownTool(tool)
+// hookTools are the tools hooks can be installed for: install, then
+// uninstall.
+var hookTools = map[string][2]func(Options) ([]Change, error){
+	ToolClaudeCode: {installClaudeCode, uninstallClaudeCode},
+	ToolLegato:     {legatoHook.put, legatoHook.remove},
 }
 
+// Install writes a tool's hooks. Running it again updates in place.
+func Install(tool string, o Options) ([]Change, error) { return hookStep(tool, 0, o) }
+
 // Uninstall removes what Install wrote.
-func Uninstall(tool string, o Options) ([]Change, error) {
-	switch tool {
-	case ToolClaudeCode:
-		return uninstallClaudeCode(o)
-	case ToolLegato:
-		return uninstallLegato(o)
+func Uninstall(tool string, o Options) ([]Change, error) { return hookStep(tool, 1, o) }
+
+func hookStep(tool string, step int, o Options) ([]Change, error) {
+	run := hookTools[tool][step]
+	if run == nil {
+		return nil, unknownTool(tool)
 	}
-	return nil, unknownTool(tool)
+	return run(o)
 }
 
 // installClaudeCode writes the Claude Code hooks into o.Root/.claude and

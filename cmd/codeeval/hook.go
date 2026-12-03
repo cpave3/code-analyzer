@@ -24,7 +24,7 @@ type hookTarget struct {
 
 var hookTargets = map[string]hookTarget{
 	hookinstall.ToolClaudeCode: {options: claudeCodeOptions, done: claudeCodeDone, rel: true},
-	hookinstall.ToolLegato:     {options: legatoOptions, done: legatoDone},
+	hookinstall.ToolLegato:     {options: legatoOptions(legatoHookPlaces), done: legatoHookDone.print},
 }
 
 type hookFlags struct {
@@ -73,8 +73,15 @@ func hookCmd(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	target.report(stdout, action == "install", o, changes)
+	return 0
+}
+
+// report prints what an install or uninstall changed, then, after an
+// install, what to know.
+func (target hookTarget) report(stdout io.Writer, install bool, o hookinstall.Options, changes []hookinstall.Change) {
 	verb := ""
-	if *dry {
+	if o.DryRun {
 		verb = "would be "
 	}
 	for _, c := range changes {
@@ -84,10 +91,9 @@ func hookCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%s%-9s %s\n", verb, c.Action, path)
 	}
-	if action == "install" && !*dry {
+	if install && !o.DryRun {
 		target.done(stdout, o)
 	}
-	return 0
 }
 
 func claudeCodeOptions(install bool, f hookFlags) (o hookinstall.Options, err error) {
@@ -118,40 +124,64 @@ func claudeCodeDone(stdout io.Writer, o hookinstall.Options) {
 	fmt.Fprintln(stdout, "- New Claude Code sessions pick it up; commit .claude/ to share it with the team, or run `codeeval hook uninstall --tool claude-code` to remove it.")
 }
 
-func legatoOptions(install bool, f hookFlags) (o hookinstall.Options, err error) {
-	if f.config != "" {
-		return o, fmt.Errorf("--config does not apply to --tool legato")
-	}
-	if f.dir == "" {
-		o.Root, err = hookinstall.LegatoDir()
-	} else {
-		o.Root, err = filepath.Abs(f.dir)
-	}
-	if err != nil || !install {
-		return o, err
-	}
-	if f.bin != "" { // a pinned binary needs a manifest of its own
-		o.Bin, err = existingFile(f.bin)
-		o.Requires = o.Bin
-		return o, err
-	}
-	o.Requires, o.Link, err = hookinstall.LegatoInstall()
-	if f.copy {
-		o.Link = ""
-	}
-	return o, err
+// legatoPlaces are where a Legato install goes by default, and what it
+// requires and links: the hook's, or the plugin's.
+type legatoPlaces struct {
+	dir     func() (string, error)
+	install func() (path, link string, err error)
 }
 
-func legatoDone(stdout io.Writer, o hookinstall.Options) {
-	if o.Link != "" {
-		fmt.Fprintf(stdout, "\nLinked the CodeEval managed hook for Legato: %s -> %s. It follows that release.\n", o.Root, o.Link)
-	} else {
-		fmt.Fprintf(stdout, "\nWrote the CodeEval managed hook for Legato in %s. Install again after upgrading codeeval: files do not follow it (a link to an installed release's legato-hook folder would).\n", o.Root)
+var legatoHookPlaces = legatoPlaces{hookinstall.LegatoDir, hookinstall.LegatoInstall}
+
+func legatoOptions(p legatoPlaces) func(bool, hookFlags) (hookinstall.Options, error) {
+	return func(install bool, f hookFlags) (o hookinstall.Options, err error) {
+		if f.config != "" {
+			return o, fmt.Errorf("--config does not apply to --tool legato")
+		}
+		if f.dir == "" {
+			o.Root, err = p.dir()
+		} else {
+			o.Root, err = filepath.Abs(f.dir)
+		}
+		if err != nil || !install {
+			return o, err
+		}
+		if f.bin != "" { // a pinned binary needs a manifest of its own
+			o.Bin, err = existingFile(f.bin)
+			o.Requires = o.Bin
+			return o, err
+		}
+		o.Requires, o.Link, err = p.install()
+		if f.copy {
+			o.Link = ""
+		}
+		return o, err
 	}
-	fmt.Fprintf(stdout, "- The hook requires %s (requires.paths). A Legato without requires.paths lists the hook as invalid and leaves it off: upgrade Legato first.\n", o.Requires)
-	fmt.Fprintln(stdout, "- Agents started from now on get it; turn it off in Settings > Agents > Managed hooks, or remove it with `codeeval hook uninstall --tool legato`.")
+}
+
+// legatoDone is what to know after installing for Legato: the hook's or the
+// plugin's. In notes, {requires} is the path the install requires.
+type legatoDone struct {
+	what, folder string
+	notes        []string
+}
+
+var legatoHookDone = legatoDone{"managed hook", "legato-hook", []string{
+	"The hook requires {requires} (requires.paths). A Legato without requires.paths lists the hook as invalid and leaves it off: upgrade Legato first.",
+	"Agents started from now on get it; turn it off in Settings > Agents > Managed hooks, or remove it with `codeeval hook uninstall --tool legato`.",
+}}
+
+func (d legatoDone) print(stdout io.Writer, o hookinstall.Options) {
+	if o.Link != "" {
+		fmt.Fprintf(stdout, "\nLinked the CodeEval %s for Legato: %s -> %s. It follows that release.\n", d.what, o.Root, o.Link)
+	} else {
+		fmt.Fprintf(stdout, "\nWrote the CodeEval %s for Legato in %s. Install again after upgrading codeeval: files do not follow it (a link to an installed release's %s folder would).\n", d.what, o.Root, d.folder)
+	}
+	for _, n := range d.notes {
+		fmt.Fprintln(stdout, "- "+strings.ReplaceAll(n, "{requires}", o.Requires))
+	}
 	if name := filepath.Base(o.Root); name != "codeeval" {
-		fmt.Fprintf(stdout, "- Legato names a hook after its folder: link this folder in as codeeval (it is %s here).\n", name)
+		fmt.Fprintf(stdout, "- Legato names a %s after its folder: link this folder in as codeeval (it is %s here).\n", strings.TrimPrefix(d.what, "managed "), name)
 	}
 }
 

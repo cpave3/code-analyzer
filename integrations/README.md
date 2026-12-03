@@ -9,3 +9,6 @@
 - `legato/`: the [Legato managed hook](../README.md#legato-managed-hook)
   (`HOOK.yaml` and `stop-analyze.sh`), installed with
   `codeeval hook install --tool legato`.
+- `legato-plugin/`: the [Legato plugin](../README.md#legato-plugin)
+  (`PLUGIN.yaml`, `run.sh`, and `index.html`, built from the dashboard by
+  `task web:plugin`), installed with `codeeval plugin install --tool legato`.
