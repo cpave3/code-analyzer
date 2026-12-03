@@ -328,16 +328,17 @@ func (k legatoKind) remove(o Options) ([]Change, error) {
 // InstallPlugin writes CodeEval's plugin for a tool; only Legato has
 // plugins. Running it again updates in place.
 func InstallPlugin(tool string, o Options) ([]Change, error) {
-	if tool != ToolLegato {
-		return nil, fmt.Errorf("unknown tool %q (supported: %s)", tool, ToolLegato)
-	}
-	return legatoPlugin.put(o)
+	return pluginStep(tool, legatoPlugin.put, o)
 }
 
 // UninstallPlugin removes what InstallPlugin wrote.
 func UninstallPlugin(tool string, o Options) ([]Change, error) {
+	return pluginStep(tool, legatoPlugin.remove, o)
+}
+
+func pluginStep(tool string, step func(Options) ([]Change, error), o Options) ([]Change, error) {
 	if tool != ToolLegato {
 		return nil, fmt.Errorf("unknown tool %q (supported: %s)", tool, ToolLegato)
 	}
-	return legatoPlugin.remove(o)
+	return step(o)
 }

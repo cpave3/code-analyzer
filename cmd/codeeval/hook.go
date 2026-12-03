@@ -24,7 +24,7 @@ type hookTarget struct {
 
 var hookTargets = map[string]hookTarget{
 	hookinstall.ToolClaudeCode: {options: claudeCodeOptions, done: claudeCodeDone, rel: true},
-	hookinstall.ToolLegato:     {options: legatoOptions(legatoHookPlaces), done: legatoDone},
+	hookinstall.ToolLegato:     {options: legatoOptions(legatoHookPlaces), done: legatoHookDone.print},
 }
 
 type hookFlags struct {
@@ -69,16 +69,17 @@ func hookCmd(args []string, stdout, stderr io.Writer) int {
 	if action == "install" {
 		run = hookinstall.Install
 	}
-	return installed(action, *tool, o, target, run, stdout, stderr)
-}
-
-// installed runs an install or uninstall and prints what it changed, then,
-// after an install, what to know.
-func installed(action, tool string, o hookinstall.Options, target hookTarget, run func(string, hookinstall.Options) ([]hookinstall.Change, error), stdout, stderr io.Writer) int {
-	changes, err := run(tool, o)
+	changes, err := run(*tool, o)
 	if err != nil {
 		return fail(stderr, err)
 	}
+	target.report(stdout, action == "install", o, changes)
+	return 0
+}
+
+// report prints what an install or uninstall changed, then, after an
+// install, what to know.
+func (target hookTarget) report(stdout io.Writer, install bool, o hookinstall.Options, changes []hookinstall.Change) {
 	verb := ""
 	if o.DryRun {
 		verb = "would be "
@@ -90,10 +91,9 @@ func installed(action, tool string, o hookinstall.Options, target hookTarget, ru
 		}
 		fmt.Fprintf(stdout, "%s%-9s %s\n", verb, c.Action, path)
 	}
-	if action == "install" && !o.DryRun {
+	if install && !o.DryRun {
 		target.done(stdout, o)
 	}
-	return 0
 }
 
 func claudeCodeOptions(install bool, f hookFlags) (o hookinstall.Options, err error) {
@@ -159,16 +159,29 @@ func legatoOptions(p legatoPlaces) func(bool, hookFlags) (hookinstall.Options, e
 	}
 }
 
-func legatoDone(stdout io.Writer, o hookinstall.Options) {
+// legatoDone is what to know after installing for Legato: the hook's or the
+// plugin's. In notes, {requires} is the path the install requires.
+type legatoDone struct {
+	what, folder string
+	notes        []string
+}
+
+var legatoHookDone = legatoDone{"managed hook", "legato-hook", []string{
+	"The hook requires {requires} (requires.paths). A Legato without requires.paths lists the hook as invalid and leaves it off: upgrade Legato first.",
+	"Agents started from now on get it; turn it off in Settings > Agents > Managed hooks, or remove it with `codeeval hook uninstall --tool legato`.",
+}}
+
+func (d legatoDone) print(stdout io.Writer, o hookinstall.Options) {
 	if o.Link != "" {
-		fmt.Fprintf(stdout, "\nLinked the CodeEval managed hook for Legato: %s -> %s. It follows that release.\n", o.Root, o.Link)
+		fmt.Fprintf(stdout, "\nLinked the CodeEval %s for Legato: %s -> %s. It follows that release.\n", d.what, o.Root, o.Link)
 	} else {
-		fmt.Fprintf(stdout, "\nWrote the CodeEval managed hook for Legato in %s. Install again after upgrading codeeval: files do not follow it (a link to an installed release's legato-hook folder would).\n", o.Root)
+		fmt.Fprintf(stdout, "\nWrote the CodeEval %s for Legato in %s. Install again after upgrading codeeval: files do not follow it (a link to an installed release's %s folder would).\n", d.what, o.Root, d.folder)
 	}
-	fmt.Fprintf(stdout, "- The hook requires %s (requires.paths). A Legato without requires.paths lists the hook as invalid and leaves it off: upgrade Legato first.\n", o.Requires)
-	fmt.Fprintln(stdout, "- Agents started from now on get it; turn it off in Settings > Agents > Managed hooks, or remove it with `codeeval hook uninstall --tool legato`.")
+	for _, n := range d.notes {
+		fmt.Fprintln(stdout, "- "+strings.ReplaceAll(n, "{requires}", o.Requires))
+	}
 	if name := filepath.Base(o.Root); name != "codeeval" {
-		fmt.Fprintf(stdout, "- Legato names a hook after its folder: link this folder in as codeeval (it is %s here).\n", name)
+		fmt.Fprintf(stdout, "- Legato names a %s after its folder: link this folder in as codeeval (it is %s here).\n", strings.TrimPrefix(d.what, "managed "), name)
 	}
 }
 

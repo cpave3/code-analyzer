@@ -130,8 +130,17 @@ func TestLegatoPluginManifest(t *testing.T) {
 	if got := field(`    label: (.+)$`); len(got) > 24 {
 		t.Errorf("label %q is over 24 characters", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, field(`    page: (\S+\.html)$`))); err != nil {
+	page, err := os.ReadFile(filepath.Join(dir, field(`    page: (\S+\.html)$`)))
+	if err != nil {
 		t.Errorf("the page is missing: %v", err)
+	}
+	// Legato's frame loads nothing from the network, and a module script
+	// there cannot import another file: the page holds its script and styles.
+	if m := regexp.MustCompile(`<(script|link)\b[^>]*\b(src|href)=`).Find(page); m != nil {
+		t.Errorf("the page loads a file (%s); build it with task web:plugin", m)
+	}
+	if !regexp.MustCompile(`<script type="module">`).Match(page) {
+		t.Error("the page has no script of its own: build it with task web:plugin")
 	}
 	if got := field(`    command: \[(.*)\]$`); got != "./run.sh" {
 		t.Errorf("command %q", got)

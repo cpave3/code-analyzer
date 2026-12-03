@@ -59,8 +59,10 @@ function readTokens(): Tokens {
   };
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setMode] = useState<Mode>(readMode);
+// fixed is a theme someone else chose (the Legato plugin takes Legato's):
+// the viewer's choice in this browser is not read.
+export function ThemeProvider({ children, fixed }: { children: ReactNode; fixed?: "light" | "dark" }) {
+  const [mode, setMode] = useState<Mode>(() => fixed ?? readMode());
   const [sys, setSys] = useState(systemDark);
   useEffect(() => {
     if (typeof matchMedia !== "function") return;

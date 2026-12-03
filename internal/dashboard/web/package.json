@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:plugin": "tsc -b && vite build --config vite.plugin.config.ts",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run"

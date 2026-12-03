@@ -15,6 +15,7 @@ tasks:
     cmds:
       - task: web:install
       - task: web:build
+      - task: web:plugin
       - task: build
 
   build:
@@ -106,6 +107,12 @@ tasks:
     cmds:
       - pnpm build
 
+  web:plugin:
+    desc: Rebuild the Legato plugin's page into integrations/legato-plugin/index.html (committed; go build embeds it)
+    dir: internal/dashboard/web
+    cmds:
+      - pnpm build:plugin
+
   web:check:
     desc: Type check, lint and unit test the dashboard page
     dir: internal/dashboard/web
@@ -115,11 +122,12 @@ tasks:
       - pnpm test
 
   web:verify:
-    desc: Fail if the committed dashboard build (dist) is not what the sources build
+    desc: Fail if the committed dashboard build (dist) or the Legato plugin's page is not what the sources build
     cmds:
       - task: web:build
-      - git diff --exit-code -- internal/dashboard/web/dist
-      - test -z "$(git status --porcelain -- internal/dashboard/web/dist)"
+      - task: web:plugin
+      - git diff --exit-code -- internal/dashboard/web/dist integrations/legato-plugin/index.html
+      - test -z "$(git status --porcelain -- internal/dashboard/web/dist integrations/legato-plugin)"
 
   web:dev:
     desc: Serve this checkout's API on :8765 and the page with hot reload on http://127.0.0.1:5173 (task web:dev -- --last 30)
