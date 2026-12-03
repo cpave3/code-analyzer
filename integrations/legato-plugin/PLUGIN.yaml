@@ -1,0 +1,21 @@
+# Written by `codeeval plugin install --tool legato`; a reinstall overwrites it.
+name: codeeval
+description: CodeEval's report on an agent's changes, run when you ask
+adds:
+  agent_button:
+    label: CodeEval
+    page: index.html
+requires:
+  paths:
+    - name: codeeval
+      path: ~/.local/share/codeeval/current
+  commands: [git]
+actions:
+  analyze:
+    command: [./run.sh]
+    timeout: 600
+    args:
+      from: {type: commit, required: true}
+      to: {type: commit}
+      tree: {type: bool}
+      checks: {type: choice, choices: [all, quick]}

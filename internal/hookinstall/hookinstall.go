@@ -251,7 +251,7 @@ func Install(tool string, o Options) ([]Change, error) {
 	case ToolClaudeCode:
 		return installClaudeCode(o)
 	case ToolLegato:
-		return installLegato(o)
+		return legatoHook.put(o)
 	}
 	return nil, unknownTool(tool)
 }
@@ -262,7 +262,7 @@ func Uninstall(tool string, o Options) ([]Change, error) {
 	case ToolClaudeCode:
 		return uninstallClaudeCode(o)
 	case ToolLegato:
-		return uninstallLegato(o)
+		return legatoHook.remove(o)
 	}
 	return nil, unknownTool(tool)
 }

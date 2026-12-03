@@ -24,7 +24,7 @@ type hookTarget struct {
 
 var hookTargets = map[string]hookTarget{
 	hookinstall.ToolClaudeCode: {options: claudeCodeOptions, done: claudeCodeDone, rel: true},
-	hookinstall.ToolLegato:     {options: legatoOptions, done: legatoDone},
+	hookinstall.ToolLegato:     {options: legatoOptions(legatoHookPlaces), done: legatoDone},
 }
 
 type hookFlags struct {
@@ -69,12 +69,18 @@ func hookCmd(args []string, stdout, stderr io.Writer) int {
 	if action == "install" {
 		run = hookinstall.Install
 	}
-	changes, err := run(*tool, o)
+	return installed(action, *tool, o, target, run, stdout, stderr)
+}
+
+// installed runs an install or uninstall and prints what it changed, then,
+// after an install, what to know.
+func installed(action, tool string, o hookinstall.Options, target hookTarget, run func(string, hookinstall.Options) ([]hookinstall.Change, error), stdout, stderr io.Writer) int {
+	changes, err := run(tool, o)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	verb := ""
-	if *dry {
+	if o.DryRun {
 		verb = "would be "
 	}
 	for _, c := range changes {
@@ -84,7 +90,7 @@ func hookCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%s%-9s %s\n", verb, c.Action, path)
 	}
-	if action == "install" && !*dry {
+	if action == "install" && !o.DryRun {
 		target.done(stdout, o)
 	}
 	return 0
@@ -118,28 +124,39 @@ func claudeCodeDone(stdout io.Writer, o hookinstall.Options) {
 	fmt.Fprintln(stdout, "- New Claude Code sessions pick it up; commit .claude/ to share it with the team, or run `codeeval hook uninstall --tool claude-code` to remove it.")
 }
 
-func legatoOptions(install bool, f hookFlags) (o hookinstall.Options, err error) {
-	if f.config != "" {
-		return o, fmt.Errorf("--config does not apply to --tool legato")
-	}
-	if f.dir == "" {
-		o.Root, err = hookinstall.LegatoDir()
-	} else {
-		o.Root, err = filepath.Abs(f.dir)
-	}
-	if err != nil || !install {
+// legatoPlaces are where a Legato install goes by default, and what it
+// requires and links: the hook's, or the plugin's.
+type legatoPlaces struct {
+	dir     func() (string, error)
+	install func() (path, link string, err error)
+}
+
+var legatoHookPlaces = legatoPlaces{hookinstall.LegatoDir, hookinstall.LegatoInstall}
+
+func legatoOptions(p legatoPlaces) func(bool, hookFlags) (hookinstall.Options, error) {
+	return func(install bool, f hookFlags) (o hookinstall.Options, err error) {
+		if f.config != "" {
+			return o, fmt.Errorf("--config does not apply to --tool legato")
+		}
+		if f.dir == "" {
+			o.Root, err = p.dir()
+		} else {
+			o.Root, err = filepath.Abs(f.dir)
+		}
+		if err != nil || !install {
+			return o, err
+		}
+		if f.bin != "" { // a pinned binary needs a manifest of its own
+			o.Bin, err = existingFile(f.bin)
+			o.Requires = o.Bin
+			return o, err
+		}
+		o.Requires, o.Link, err = p.install()
+		if f.copy {
+			o.Link = ""
+		}
 		return o, err
 	}
-	if f.bin != "" { // a pinned binary needs a manifest of its own
-		o.Bin, err = existingFile(f.bin)
-		o.Requires = o.Bin
-		return o, err
-	}
-	o.Requires, o.Link, err = hookinstall.LegatoInstall()
-	if f.copy {
-		o.Link = ""
-	}
-	return o, err
 }
 
 func legatoDone(stdout io.Writer, o hookinstall.Options) {

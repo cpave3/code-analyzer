@@ -28,6 +28,7 @@ Usage:
   codeeval analyze  --repo PATH (--rev REV | --base REV (--target REV | --working-tree)) [--path P ...] [--debt-fail-on ...] [--debt-budget N] [--defects-fail-on ...]   (v2 debt + defects in one report)
   codeeval serve    [PATH] [--last N | --since DATE --until DATE] [--base REV] [--target REV] [--max N] [--addr 127.0.0.1:8765]   (web dashboard of the checkout's history: quality over time, graph per commit, provenance)
   codeeval hook     install|uninstall --tool claude-code [--bin PATH] [--config FILE] [--dry-run]   (add the analyze hooks to the project in the current directory)
+  codeeval plugin   install|uninstall --tool legato [--dir PATH] [--bin PATH] [--copy] [--dry-run]   (a CodeEval button on each Legato agent's view: the report on its changes, on demand)
   codeeval rules    [--repo PATH] [--rev REV] [--config FILE] [--no-repo-config]   (every named check and its level; defect rules × languages)
   codeeval vote     [--repo PATH] <check> up|down --reason "text" [--finding REF]   (record whether a check was useful; writes <git common dir>/codeeval/votes.jsonl, read by no check)
   codeeval votes    [--repo PATH] [--format md|json] [--since DATE]   (per check: raised, fixed, kept, suppressed, votes; level suggestions for a person, never applied)
@@ -89,6 +90,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return analyzeCmd(args[1:], stdout, stderr)
 	case "hook":
 		return hookCmd(args[1:], stdout, stderr)
+	case "plugin":
+		return pluginCmd(args[1:], stdout, stderr)
 	case "serve":
 		return serveCmd(args[1:], stdout, stderr)
 	case "vote":

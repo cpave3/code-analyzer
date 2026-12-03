@@ -108,15 +108,16 @@ func standardRoot(home string) string {
 }
 
 // requiredPath is the one path of a manifest's requires, in the shape
-// Legato documents for requires.paths (LEG-730). A path with characters of
-// its own is a JSON string, which is YAML too.
+// Legato documents for requires.paths (LEG-730), in a hook's manifest or a
+// plugin's. A path with characters of its own is a JSON string, which is
+// YAML too.
 func requiredPath(t *testing.T, manifest string) string {
 	t.Helper()
 	b, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^requires:\n  paths:\n    - name: codeeval\n      path: (.+)\n[a-z]`).FindSubmatch(b)
+	m := regexp.MustCompile(`(?m)^requires:\n  paths:\n    - name: codeeval\n      path: (.+)\n(?:[a-z]|  commands:)`).FindSubmatch(b)
 	if m == nil {
 		t.Fatalf("%s has no requires.paths:\n%s", manifest, b)
 	}
