@@ -53,6 +53,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else returning true and false, and an if returning one followed by `return` of the other; an if with an initializer is skipped, and comparisons with a literal are not read (an interface value is compared that way)"},
 		{Rule: catalog.IdenticalBranches, FileLocal: true, Check: func(c *rules.Context) { rules.IdenticalBranches(c, syntax) },
 			Note: "if/else chains, and expression switch cases (fallthrough cases and type switches are not read)"},
+		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
+			Note: "`x := v` or `var x = v` (one name, no type) followed by `return x`"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments; tried as top-level declarations and as a function body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, funcName) },

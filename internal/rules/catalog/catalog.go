@@ -41,6 +41,7 @@ const (
 	CommentedOutCode  = "comments/commented-out-code"
 	RedundantBoolean  = "readability/redundant-boolean"
 	IdenticalBranches = "readability/identical-branches"
+	ImmediateReturn   = "readability/immediate-return"
 )
 
 // Rules is the initial rule set.
@@ -158,6 +159,10 @@ var Rules = []rules.Rule{
 		Limits: []string{"as in SonarSource's S1871, a one-statement branch is reported only when every branch agrees: merging two one-line cases trades a line for a longer condition",
 			"cases that cannot be merged are not compared: a Go type switch, a case that falls through, a C# pattern that declares a name or has a `when` guard, a Kotlin `is` entry (smart cast), a Rust arm with a guard or a binding",
 			"same code is not the same meaning when names resolve differently in each branch (shadowing); nothing is type-checked"}},
+	{ID: ImmediateReturn, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "A local declared with a value and, in the very next statement, returned or thrown as it is (Rust: the block's last expression): `const result = compute(); return result`.",
+		Limits: []string{"a declaration with a type is not read (the type may convert or check the value), nor a `using` declaration (it disposes the value)",
+			"advisory: a name that says what the expression does not is a reason to keep it"}},
 }
 
 // Define adds the catalog to a registry.

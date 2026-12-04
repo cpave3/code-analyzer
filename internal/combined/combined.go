@@ -266,6 +266,7 @@ var ruleActions = map[string]struct{ kind, verb string }{
 	catalog.CommentedOutCode:  {scorev2.ActComment, "Delete the commented-out code"},
 	catalog.RedundantBoolean:  {scorev2.ActRedundant, "Use the condition itself"},
 	catalog.IdenticalBranches: {scorev2.ActRedundant, "Merge the identical branches"},
+	catalog.ImmediateReturn:   {scorev2.ActRedundant, "Return the value directly"},
 }
 
 // changeActions are what to do about a change, by what it is worth: reuse

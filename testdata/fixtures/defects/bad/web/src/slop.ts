@@ -56,3 +56,9 @@ export const positive = (n: number) => (n > 0 ? true : false);
 
 // unit's branches are the same: readability/identical-branches.
 export const unit = (n: number) => (n > 1 ? "item" : "item");
+
+// doubled names its result only to return it: readability/immediate-return.
+export function doubled(n: number): number {
+  const d = n * 2;
+  return d;
+}

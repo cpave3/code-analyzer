@@ -47,6 +47,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else returning true and false (braced or not), an if returning one followed by `return` of the other, and `c ? true : false`; the message adds `Boolean(c)` for conditions that may not be booleans"},
 		{Rule: catalog.IdenticalBranches, FileLocal: true, Check: func(c *rules.Context) { rules.IdenticalBranches(c, syntax) },
 			Note: "if/else chains, ternaries, and switch cases (a final break left out; a case that falls through is not merged)"},
+		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
+			Note: "`const x = v` (let, var; one plain name, no type annotation) followed by `return x` or `throw x`; `using` declarations are not read"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (JSDoc /** */ excluded); tried as a module and as a class body, TSX first"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

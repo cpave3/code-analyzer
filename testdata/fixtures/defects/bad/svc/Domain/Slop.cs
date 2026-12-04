@@ -54,6 +54,13 @@ public static class Shipping
     public static string Label(bool paid, bool held, bool express) =>
         paid ? held ? "held" : express ? "express" : "standard" : "unpaid";
 
+    // Doubled names its result only to return it: readability/immediate-return.
+    public static int Doubled(int n)
+    {
+        var d = n * 2;
+        return d;
+    }
+
     // Unit's branches are the same: readability/identical-branches.
     public static string Unit(int n) => n > 1 ? "item" : "item";
 

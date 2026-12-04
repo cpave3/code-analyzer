@@ -56,6 +56,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else returning or giving true and false, an if returning one followed by `return` or a final expression of the other, and `x == true`/`x != false` comparisons (not of an index: serde_json Value compares with bool); if let is skipped"},
 		{Rule: catalog.IdenticalBranches, FileLocal: true, Check: func(c *rules.Context) { rules.IdenticalBranches(c, syntax) },
 			Note: "if/else chains and match arms (arms with a guard or a lower-case binding are not merged)"},
+		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
+			Note: "`let x = v;` (let mut; one name, no type, no else) followed by `return x` or by `x` as the block's last expression"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (doc comments ///, //! and /** */ excluded); tried as items, a function body and an impl body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

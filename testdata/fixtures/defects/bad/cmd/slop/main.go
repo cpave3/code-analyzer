@@ -58,3 +58,9 @@ var unit = func(n int) string {
 		return "item"
 	}
 }
+
+// doubled names its result only to return it: readability/immediate-return.
+var doubled = func(n int) int {
+	d := n * 2
+	return d
+}

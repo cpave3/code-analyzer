@@ -14,6 +14,7 @@ var syntax = &rules.Syntax{If: "if_statement", Return: "return_statement", Throw
 func init() {
 	syntax.Switches = []string{"switch_statement"}
 	syntax.Arms = arms
+	syntax.Decl = decl
 }
 
 // arms are a switch's cases, a final break left out. A case with no
@@ -45,3 +46,20 @@ func arms(_ *rules.File, n *sitter.Node) []rules.Arm {
 }
 
 var exits = map[string]bool{"return_statement": true, "throw_statement": true, "continue_statement": true}
+
+// decl reads `const x = v` (let, var) with one plain name, no type and a
+// value; `using` declarations dispose their value and are not read.
+func decl(f *rules.File, s *sitter.Node) (string, *sitter.Node, bool) {
+	if s.Kind() != "lexical_declaration" && s.Kind() != "variable_declaration" {
+		return "", nil, false
+	}
+	ds := rules.Named(s)
+	if len(ds) != 1 || ds[0].Kind() != "variable_declarator" || s.Child(0) == nil || s.Child(0).Kind() == "using" || s.Child(0).Kind() == "await" {
+		return "", nil, false
+	}
+	name, val := ds[0].ChildByFieldName("name"), ds[0].ChildByFieldName("value")
+	if name == nil || val == nil || name.Kind() != "identifier" || ds[0].ChildByFieldName("type") != nil {
+		return "", nil, false
+	}
+	return f.Text(name), val, true
+}

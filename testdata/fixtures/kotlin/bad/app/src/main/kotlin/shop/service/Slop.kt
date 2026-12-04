@@ -86,3 +86,9 @@ fun positive(n: Int): Boolean = if (n > 0) true else false
 
 // unit's branches are the same: readability/identical-branches.
 fun unit(n: Int): String = if (n > 1) "item" else "item"
+
+// doubled names its result only to return it: readability/immediate-return.
+fun doubled(n: Int): Int {
+    val d = n * 2
+    return d
+}

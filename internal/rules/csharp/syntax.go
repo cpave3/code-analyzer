@@ -16,6 +16,7 @@ var syntax = &rules.Syntax{If: "if_statement", Return: "return_statement", Throw
 func init() {
 	syntax.Switches = []string{"switch_statement"}
 	syntax.Arms = arms
+	syntax.Decl = decl
 }
 
 // binding are label parts that bind a name or guard the case: such a
@@ -47,4 +48,32 @@ func arms(_ *rules.File, n *sitter.Node) []rules.Arm {
 		out = append(out, a)
 	}
 	return out
+}
+
+// decl reads `var x = v;` with one name: an explicit type may convert the
+// value, and `using var` disposes it.
+func decl(f *rules.File, s *sitter.Node) (string, *sitter.Node, bool) {
+	if s.Kind() != "local_declaration_statement" || rules.HasChild(s, "using") || rules.HasChild(s, "await") {
+		return "", nil, false
+	}
+	vd := rules.Named(s)
+	if len(vd) != 1 || vd[0].Kind() != "variable_declaration" {
+		return "", nil, false
+	}
+	t := vd[0].ChildByFieldName("type")
+	var decls []*sitter.Node
+	for _, ch := range rules.Named(vd[0]) {
+		if ch.Kind() == "variable_declarator" {
+			decls = append(decls, ch)
+		}
+	}
+	if t == nil || t.Kind() != "implicit_type" || len(decls) != 1 {
+		return "", nil, false
+	}
+	parts := rules.Named(decls[0])
+	name := decls[0].ChildByFieldName("name")
+	if name == nil || len(parts) != 2 || name.Kind() != "identifier" {
+		return "", nil, false
+	}
+	return f.Text(name), parts[1], true
 }

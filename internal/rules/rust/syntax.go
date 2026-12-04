@@ -14,6 +14,7 @@ var syntax = &rules.Syntax{If: "if_expression", Return: "return_expression",
 func init() {
 	syntax.Switches = []string{"match_expression"}
 	syntax.Arms = arms
+	syntax.Decl = decl
 }
 
 // arms are a match's arms. An arm with a guard, or whose pattern binds a
@@ -53,4 +54,16 @@ func binds(f *rules.File, pat *sitter.Node) bool {
 		return true
 	})
 	return found
+}
+
+// decl reads `let x = v;` (let mut) with one name, no type and no else.
+func decl(f *rules.File, s *sitter.Node) (string, *sitter.Node, bool) {
+	if s.Kind() != "let_declaration" || s.ChildByFieldName("type") != nil || s.ChildByFieldName("alternative") != nil {
+		return "", nil, false
+	}
+	pat, val := s.ChildByFieldName("pattern"), s.ChildByFieldName("value")
+	if pat == nil || val == nil || pat.Kind() != "identifier" {
+		return "", nil, false
+	}
+	return f.Text(pat), val, true
 }

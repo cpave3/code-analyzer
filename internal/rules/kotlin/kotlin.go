@@ -55,6 +55,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else returning true and false, `if (c) true else false` expressions, and an if returning one followed by `return` of the other"},
 		{Rule: catalog.IdenticalBranches, FileLocal: true, Check: func(c *rules.Context) { rules.IdenticalBranches(c, syntax) },
 			Note: "if/else chains and when entries (`is` entries smart-cast and are not merged)"},
+		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
+			Note: "`val x = v` (var; one name, no type, delegate or accessor) followed by `return x` or `throw x`"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (KDoc /** */ excluded); tried as a file, a function body and a class body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
