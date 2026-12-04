@@ -9,7 +9,7 @@ import (
 )
 
 // rustGaps mirror the Rust entries of knownGaps in internal/rules/all.
-var rustGaps = map[string]bool{"defensive/needless-check": true, "readability/nested-ternary": true, "defensive/useless-catch": true}
+var rustGaps = map[string]bool{"defensive/needless-check": true, "readability/nested-ternary": true, "defensive/useless-catch": true, "incomplete/empty-class": true}
 
 // rustDefects runs `defects` on the defects-rust scenario.
 func rustDefects(t *testing.T, wantCode int, args ...string) *rules.Report {

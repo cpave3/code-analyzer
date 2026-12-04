@@ -59,6 +59,8 @@ func Register(r *rules.Registry) error {
 			Note: "`val x = v` (var; one name, no type, delegate or accessor) followed by `return x` or `throw x`"},
 		{Rule: catalog.LogAndRethrow, FileLocal: true, Check: logAndRethrow,
 			Note: "catch blocks that only log (println, System.out/err, a log/logger value, Timber) and then `throw e` for the caught `e`"},
+		{Rule: catalog.EmptyClass, FileLocal: true, Check: emptyClass,
+			Note: "classes with no body or an empty one, no constructor parameters, supertypes, type parameters or annotations; interfaces, objects and sealed, abstract, enum, annotation, data, value and expect classes are not read"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (KDoc /** */ excluded); tried as a file, a function body and a class body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

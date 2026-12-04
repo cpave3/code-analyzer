@@ -102,3 +102,6 @@ fun reread(order: Order): Int {
         throw e
     }
 }
+
+// Envelope has no members: incomplete/empty-class.
+class Envelope

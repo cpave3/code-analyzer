@@ -18,12 +18,17 @@ var knownGaps = map[string]map[string]string{
 	"defensive/needless-check":           {"csharp": "C# nullability is mostly declared (nullable reference types) and checked by the compiler; a syntactic version would duplicate its warnings"},
 	"readability/nested-ternary":         {"go": "Go has no ternary operator", "kotlin": "Kotlin has no ternary operator: a conditional value is an if or when expression, whose branches are blocks on lines of their own", "rust": "Rust has no ternary operator: a conditional value is an if or match expression, whose branches are blocks on lines of their own"},
 	"defensive/useless-catch":            {"go": noExceptions, "rust": noExceptions},
+	"incomplete/empty-class":             {"go": emptyStruct, "rust": emptyStruct},
 	"guardrails/relaxed-analysis-config": {"csharp": "C# analysis settings live in .editorconfig severities and MSBuild properties (NoWarn, Nullable, TreatWarningsAsErrors) across imported .props files; normalising them needs MSBuild evaluation"},
 }
 
 // noExceptions: Go and Rust return errors as values; returning one
 // unchanged is how it propagates, not a redundant handler.
 const noExceptions = "the language has no exceptions: an error is a returned value, and returning it unchanged is how it propagates"
+
+// emptyStruct: Go and Rust have no classes, and an empty struct is how a
+// marker, a set's value or a receiver is written.
+const emptyStruct = "the language has no classes; an empty struct is idiomatic (a set's value, a method receiver, a unit marker type)"
 
 func TestEveryRuleImplementedForEveryLanguage(t *testing.T) {
 	langs := languages.Default()

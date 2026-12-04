@@ -88,3 +88,8 @@ public static class Shipping
         return false;
     }
 }
+
+// Envelope has no members: incomplete/empty-class.
+public class Envelope
+{
+}

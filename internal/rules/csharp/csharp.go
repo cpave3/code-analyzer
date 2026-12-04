@@ -47,6 +47,8 @@ func Register(r *rules.Registry) error {
 			Note: "`var x = v;` (one name; an explicit type may convert the value, `using var` disposes it) followed by `return x;` or `throw x;`"},
 		{Rule: catalog.LogAndRethrow, FileLocal: true, Check: logAndRethrow,
 			Note: "catch clauses that only log (Console.Write*, Debug/Trace, a log/logger member) and then `throw;` or `throw e;`"},
+		{Rule: catalog.EmptyClass, FileLocal: true, Check: emptyClass,
+			Note: "class declarations with an empty or no body, without a base list, attributes, primary constructor or type parameters, not partial or abstract"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (/// XML docs excluded); tried as a compilation unit, a class body and a method body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

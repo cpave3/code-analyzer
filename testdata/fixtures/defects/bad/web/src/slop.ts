@@ -72,3 +72,6 @@ export async function fetchCount(): Promise<number> {
     throw e;
   }
 }
+
+// Envelope has no members: incomplete/empty-class.
+export class Envelope {}

@@ -40,6 +40,7 @@ const (
 
 	UselessCatch      = "defensive/useless-catch"
 	CommentedOutCode  = "comments/commented-out-code"
+	EmptyClass        = "incomplete/empty-class"
 	RedundantBoolean  = "readability/redundant-boolean"
 	IdenticalBranches = "readability/identical-branches"
 	ImmediateReturn   = "readability/immediate-return"
@@ -126,6 +127,11 @@ var Rules = []rules.Rule{
 		Summary: "A production callable whose whole body is a not-implemented marker (a panic, thrown error or returned error whose message says it is unimplemented, not yet implemented or TODO; C# NotImplementedException) or only a TODO/FIXME comment.",
 		Limits: []string{"test files are skipped; a stub kept on purpose (an unsupported operation of an interface) is reported too, and is advisory",
 			"only whole bodies: a stubbed branch inside a real body is not reported"}},
+
+	{ID: EmptyClass, Category: rules.CatIncomplete, Severity: rules.Advisory,
+		Summary: "A production class with no members that says nothing else either (SonarSource's S2094): no base type, constructor parameters, type parameters, decorator, attribute or annotation, and not abstract, sealed, partial or ambient.",
+		Limits: []string{"a marker class kept on purpose without a base type or annotation is reported too, and is advisory",
+			"Go and Rust are not read: an empty struct is idiomatic there (a set's value, a method receiver, a unit marker type)"}},
 
 	{ID: NeedlessCheck, Category: rules.CatDefensive, Severity: rules.Advisory,
 		Summary: "A nil/null check that an earlier statement of the same block already settles: the name was just bound to a value that cannot be nil (&T{}, make, new, a literal, new T()); an earlier early-exit guard already excluded nil; or an earlier statement already dereferenced it unconditionally.",
