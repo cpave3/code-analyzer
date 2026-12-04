@@ -32,6 +32,20 @@ or releases.
   is named a lookup, with a map or `switch` (C#: switch expression) as the
   fix. On Legato it reports 58 (35 nested, 23 longer
   chains), where ESLint's `no-nested-ternary` would report 210.
+- **Seven rules after SonarSource** (all advisory; README, "Rules after
+  SonarSource"), for the redundant and leftover code Sonar's study of
+  LLM-written code found most often among code smells:
+  `comments/commented-out-code` (S125; all five languages, the file's own
+  grammar decides what is code, with prose filters),
+  `readability/redundant-boolean` (S1126, S1125),
+  `readability/identical-branches` (S1871, S3923) and
+  `readability/immediate-return` (S1488), all five languages through a
+  shared statement reader; `lost-errors/log-and-rethrow` (S2139, all five);
+  `defensive/useless-catch` (S2737) and `incomplete/empty-class` (S2094),
+  TypeScript, C# and Kotlin, with Go and Rust as recorded gaps. Reports
+  gain advisory findings; `analyze` lists the simplifications under a new
+  action kind, "redundant constructs to simplify".
+  `comments/restates-code` no longer reports a comment that reads as code.
 - **Readability items reach the agent.** In change mode `analyze` lists the
   readability findings a change introduced under **Readability**, one
   `[r-…]` line each, and "Do this first" names them (*Name the parts of

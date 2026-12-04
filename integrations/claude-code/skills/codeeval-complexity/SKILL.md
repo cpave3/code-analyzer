@@ -109,6 +109,25 @@ what set it. `--format json` gives a stable schema (`codeeval.check/v2`,
   it as if/else with early returns, or give the inner choice a name
   (a local, or a small function named for what it decides). In JSX, compute
   the value above the return or render a small component per case.
+- **redundant constructs** (advisory): a spelled-out boolean
+  (`readability/redundant-boolean`): return or use the condition itself,
+  as the message writes it. Identical branches
+  (`readability/identical-branches`): merge the cases or conditions, or
+  move the shared code out of the branches; when every branch agrees, drop
+  the conditions. A local returned right after it is assigned
+  (`readability/immediate-return`): return the expression, unless the name
+  says what the expression does not. A catch that only rethrows
+  (`defensive/useless-catch`): delete it.
+- **commented-out code** (`comments/commented-out-code`, advisory): delete
+  it; version control keeps the old version. An example kept on purpose
+  should say so in prose.
+- **log and rethrow** (`lost-errors/log-and-rethrow`, advisory): either
+  handle the error here (and log it), or pass it on with context added
+  (Go `fmt.Errorf("…: %w", err)`, a wrapping exception), not log and pass
+  it on unchanged.
+- **empty class** (`incomplete/empty-class`, advisory): give it its
+  members, make it an interface or type if it only names a type, or delete
+  it.
 - **complexity** (cognitive complexity above the threshold): remove
   branches first: merge conditions with the same outcome, drop dead cases,
   call existing code that already does a step. Flatten nesting with guard

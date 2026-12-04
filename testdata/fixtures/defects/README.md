@@ -13,6 +13,9 @@ C#: base is clean (using var, attributed test, awaited ThrowsAsync); bad fires e
 (unused variable, unreachable, unused private method, empty catch, catch returning null, tautological
 Assert.Equal, un-awaited Assert.ThrowsAsync, Domain -> Api dependency: Order calls OrdersController.Notify;
 a bare unused `using Shop.Api;` would not count, since an unused using is not a dependency).
+Rules after SonarSource: bad adds, per language, commented-out code, a redundant boolean, identical branches, an
+immediately returned local, a catch that only rethrows (TS, C#), a log-and-rethrow handler and an empty class (TS, C#);
+Kotlin and Rust have theirs in their own scenarios' Slop files.
 Guardrails: base has a `.golangci.yml` that only enables linters and a strict `web/tsconfig.json`; bad adds
 `//nolint:unused`, `eslint-disable-next-line no-console`, `#pragma warning disable CS0219`, a disabled
 errcheck in `.golangci.yml` (and dupl, under a `codeeval-ignore` comment), `strictNullChecks: false` and an

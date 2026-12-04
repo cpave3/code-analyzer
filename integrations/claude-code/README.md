@@ -166,8 +166,11 @@ checked too:
   not about code undone since. None are offered once the pull
   request is approved.
 - **Readability items:** a condition the change added whose `&&` and `||`
-  groups nest (`readability/mixed-condition`), or a nested ternary
-  (`readability/nested-ternary`), both advisory, is handed over the same
+  groups nest (`readability/mixed-condition`), a nested ternary
+  (`readability/nested-ternary`), a spelled-out boolean, identical
+  branches or a local returned right after it is assigned
+  (`readability/redundant-boolean`, `identical-branches`,
+  `immediate-return`), all advisory, is handed over the same
   way, once, without blocking
   ([Readability items](../../README.md#readability-items)).
 - **Escape hatches:** these keep the hook from trapping an agent in a fixing
