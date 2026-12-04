@@ -95,6 +95,14 @@ what set it. `--format json` gives a stable schema (`codeeval.check/v2`,
   won't-fix.
 - **dead code** (delete, from `analyze`): remove the unused import,
   variable, function or unreachable statement the change left.
+- **mixed condition** (`readability/mixed-condition`, advisory): give each
+  nested group of the condition a name that says what it means (a local
+  boolean, or a predicate named for the rule it checks) and combine the
+  names. Names like `cond1` or a wrapper per operand do not help a reader.
+  In a C# LINQ predicate on an EF `IQueryable`, name the parts as query
+  steps (chained `.Where`, a named `Expression<Func<T, bool>>`, an
+  `IQueryable<T>` extension method): EF does not translate a method or
+  local inside the lambda.
 - **complexity** (cognitive complexity above the threshold): remove
   branches first: merge conditions with the same outcome, drop dead cases,
   call existing code that already does a step. Flatten nesting with guard

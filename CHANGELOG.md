@@ -8,6 +8,31 @@ or releases.
 
 ## Unreleased
 
+- **`readability/mixed-condition`** (advisory, new category `readability`):
+  a condition whose `&&` and `||` alternate, groups of one operator nested
+  in a run of the other, 3 or more levels deep or with 3 or more such
+  groups. Flat runs pass however long, and so do ordinary guards. Go,
+  TypeScript, C# (with `and`/`or` patterns), Kotlin and Rust (with let
+  chains), in one shared walker. The message lists the nested groups, says
+  when one relies on `&&` binding tighter than `||`, and asks for names; a
+  C# LINQ predicate gets expression-safe advice (chained `.Where`, named
+  `Expression<Func<T, bool>>` or `IQueryable<T>` extension methods).
+  Limits in the new `defects.mixedCondition` (`maxDepth`, `maxNested`,
+  default 2 each), left out of the configuration hash when unset; raising
+  one is a reported relaxation. Defaults set from measurements of two
+  repositories (README, "Readability items"). Reports of code with such
+  conditions gain advisory findings.
+- **Readability items reach the agent.** In change mode `analyze` lists the
+  readability findings a change introduced under **Readability**, one
+  `[r-…]` line each, and "Do this first" names them (*Name the parts of
+  the condition*). Both stop hooks hand each one to the agent once at a
+  passing stop, as they do judgement items, and never block on them.
+- **`judgement/thin-wrapper`** no longer asks about a new predicate whose
+  whole body returns one `&&`/`||` condition under a name that says what it
+  checks: the shape `readability/mixed-condition` asks for. A predicate
+  named `cond`, `check`, `predicate`, `helper`, `part` or the like is still
+  asked about.
+
 ## 0.10.0 (2026-12-04)
 
 - **Releases.** `.github/workflows/release.yml`, run from `main` with
