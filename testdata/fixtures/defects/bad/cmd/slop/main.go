@@ -49,3 +49,12 @@ var positive = func(n int) bool {
 	}
 	return false
 }
+
+// unit's branches are the same: readability/identical-branches.
+var unit = func(n int) string {
+	if n > 1 {
+		return "item"
+	} else {
+		return "item"
+	}
+}

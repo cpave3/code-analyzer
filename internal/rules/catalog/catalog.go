@@ -37,9 +37,10 @@ const (
 	MixedCondition = "readability/mixed-condition"
 	NestedTernary  = "readability/nested-ternary"
 
-	UselessCatch     = "defensive/useless-catch"
-	CommentedOutCode = "comments/commented-out-code"
-	RedundantBoolean = "readability/redundant-boolean"
+	UselessCatch      = "defensive/useless-catch"
+	CommentedOutCode  = "comments/commented-out-code"
+	RedundantBoolean  = "readability/redundant-boolean"
+	IdenticalBranches = "readability/identical-branches"
 )
 
 // Rules is the initial rule set.
@@ -152,6 +153,11 @@ var Rules = []rules.Rule{
 		Summary: "A boolean spelled out where the condition is the value: `if c { return true } else { return false }`, an if that returns true followed by `return false`, an if expression or ternary giving true or false, and (Rust) a comparison with a boolean literal (`x == true`).",
 		Limits: []string{"only literal true and false in both places; an else-if chain (`a || b`) is not rewritten, and neither is the last of a chain of ifs that each return a literal (guards read alike)",
 			"no types: a TypeScript condition that is not a boolean needs `Boolean(c)`, which the message says; comparisons with a literal are reported only in Rust (not on an index, which may be a serde_json Value): in TypeScript, C# and Kotlin `x == true` is how a nullable boolean is tested, and in Go how an interface value is"}},
+	{ID: IdenticalBranches, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "Branches of one if/else chain, switch (when, match) or ternary that do the same thing, token for token: a branch of two or more statements that repeats an earlier one, or a chain whose branches, the last an else or default, are all the same (any size).",
+		Limits: []string{"as in SonarSource's S1871, a one-statement branch is reported only when every branch agrees: merging two one-line cases trades a line for a longer condition",
+			"cases that cannot be merged are not compared: a Go type switch, a case that falls through, a C# pattern that declares a name or has a `when` guard, a Kotlin `is` entry (smart cast), a Rust arm with a guard or a binding",
+			"same code is not the same meaning when names resolve differently in each branch (shadowing); nothing is type-checked"}},
 }
 
 // Define adds the catalog to a registry.

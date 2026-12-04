@@ -53,6 +53,8 @@ func Register(r *rules.Registry) error {
 			Note: "detekt YAML (detekt*.yml/.yaml): rules and rule sets with active: false and build.maxIssues above 0; .editorconfig ktlint_* = disabled and disabled_rules; Android lint.xml issues with severity ignore; build.gradle(.kts): suppressWarnings = true, allWarningsAsErrors = false, ignoreFailures = true, abortOnError = false and lint disable lists"},
 		{Rule: catalog.RedundantBoolean, FileLocal: true, Check: func(c *rules.Context) { rules.RedundantBooleans(c, syntax) },
 			Note: "if/else returning true and false, `if (c) true else false` expressions, and an if returning one followed by `return` of the other"},
+		{Rule: catalog.IdenticalBranches, FileLocal: true, Check: func(c *rules.Context) { rules.IdenticalBranches(c, syntax) },
+			Note: "if/else chains and when entries (`is` entries smart-cast and are not merged)"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (KDoc /** */ excluded); tried as a file, a function body and a class body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

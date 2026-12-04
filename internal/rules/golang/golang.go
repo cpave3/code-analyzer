@@ -51,6 +51,8 @@ func Register(r *rules.Registry) error {
 			Note: "linters listed under linters.disable in .golangci.yml/.golangci.yaml (block or one-line flow list); a file whose list uses anchors, aliases, tags or flow mappings is skipped with a diagnostic; disable-all/default: none and per-issue exclusions are not reported"},
 		{Rule: catalog.RedundantBoolean, FileLocal: true, Check: func(c *rules.Context) { rules.RedundantBooleans(c, syntax) },
 			Note: "if/else returning true and false, and an if returning one followed by `return` of the other; an if with an initializer is skipped, and comparisons with a literal are not read (an interface value is compared that way)"},
+		{Rule: catalog.IdenticalBranches, FileLocal: true, Check: func(c *rules.Context) { rules.IdenticalBranches(c, syntax) },
+			Note: "if/else chains, and expression switch cases (fallthrough cases and type switches are not read)"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments; tried as top-level declarations and as a function body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, funcName) },

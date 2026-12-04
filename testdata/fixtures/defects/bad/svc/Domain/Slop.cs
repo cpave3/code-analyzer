@@ -54,6 +54,9 @@ public static class Shipping
     public static string Label(bool paid, bool held, bool express) =>
         paid ? held ? "held" : express ? "express" : "standard" : "unpaid";
 
+    // Unit's branches are the same: readability/identical-branches.
+    public static string Unit(int n) => n > 1 ? "item" : "item";
+
     // Positive spells out its condition's value: readability/redundant-boolean.
     public static bool Positive(int n)
     {

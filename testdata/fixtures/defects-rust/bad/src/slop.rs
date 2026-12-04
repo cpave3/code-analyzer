@@ -60,3 +60,8 @@ pub fn doubled(n: u32) -> u32 {
 pub fn positive(n: i32) -> bool {
     if n > 0 { true } else { false }
 }
+
+/// Both branches are the same: readability/identical-branches.
+pub fn unit(n: u32) -> &'static str {
+    if n > 1 { "item" } else { "item" }
+}

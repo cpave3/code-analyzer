@@ -83,3 +83,6 @@ fun rethrown(order: Order): Int {
 
 // positive spells out its condition's value: readability/redundant-boolean.
 fun positive(n: Int): Boolean = if (n > 0) true else false
+
+// unit's branches are the same: readability/identical-branches.
+fun unit(n: Int): String = if (n > 1) "item" else "item"

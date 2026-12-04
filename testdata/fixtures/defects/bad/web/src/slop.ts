@@ -53,3 +53,6 @@ export async function reload(): Promise<number> {
 
 // positive spells out its condition's value: readability/redundant-boolean.
 export const positive = (n: number) => (n > 0 ? true : false);
+
+// unit's branches are the same: readability/identical-branches.
+export const unit = (n: number) => (n > 1 ? "item" : "item");
