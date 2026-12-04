@@ -188,14 +188,15 @@ approved() {
   d=$(${t[@]+"${t[@]}"} "$gh" pr view --json reviewDecision -q .reviewDecision 2>/dev/null) && [ "$d" = "APPROVED" ]
 }
 
-# Code that requires judgement never fails a check: its items are asked about
+# Code that requires judgement, and new code the readability rules name, never
+# fails a check: its items ([j-…], [r-…]) are asked about
 # once each, without blocking, and come along with any block.
-items() { printf '%s\n' "$1" | grep -E '^- \[j-[0-9a-f]+\] '; }
-report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# Requires judgement/} !skip'; }
+items() { printf '%s\n' "$1" | grep -E '^- \[[jr]-[0-9a-f]+\] '; }
+report() { printf '%s\n' "$1" | awk '/^# /{skip = /^# (Requires judgement|Readability)/} !skip'; }
 # ask ITEMS: the request, and (in asked) the IDs that fit in it.
 ask() {
   local line n=0
-  asked=() request="Requires judgement: these parts of your change need a decision (code that may only lower a score, an edit that left copies of the same code behind, new code nothing that existed refers to). They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good."$'\n'
+  asked=() request="Requires judgement: these parts of your change need a decision (code that may only lower a score, an edit that left copies of the same code behind, new code nothing that existed refers to). They are questions, not failures. Decide on each: keep it, with a one-line reason, or undo or redo it. A reason in your reply is enough; \`codeeval-ignore judgement/<detector>: <reason>\` above the code keeps it for good. Readability items ([r-...]) name new code a reader has to work through, such as a condition whose \`&&\` and \`||\` groups nest: give the groups names that say what they mean, or keep it with \`codeeval-ignore <rule>: <reason>\`."$'\n'
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n + ${#line})); [ "$n" -gt 3500 ] && [ "${#asked[@]}" -gt 0 ] && break
