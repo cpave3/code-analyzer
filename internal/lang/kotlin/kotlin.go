@@ -748,10 +748,7 @@ func DeclaredName(n *sitter.Node) bool {
 	case k == "type_alias":
 		nm := par.ChildByFieldName("type")
 		return nm != nil && nm.StartByte() == n.StartByte()
-	case k == "variable_declaration", k == "parameter", k == "class_parameter", k == "enum_entry", k == "type_parameter":
-		first := firstOf(par, "identifier")
-		return first != nil && first.StartByte() == n.StartByte()
-	case k == "catch_block":
+	case k == "variable_declaration", k == "parameter", k == "class_parameter", k == "enum_entry", k == "type_parameter", k == "catch_block":
 		first := firstOf(par, "identifier")
 		return first != nil && first.StartByte() == n.StartByte()
 	case k == "return_expression":

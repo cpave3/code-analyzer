@@ -169,7 +169,7 @@ func rustReads(body *sitter.Node, src []byte) []string {
 
 func rustAssignment(n *sitter.Node) ([]*sitter.Node, [][]*sitter.Node, bool) {
 	switch n.Kind() {
-	case "let_declaration":
+	case "let_declaration", "for_expression":
 		pat, value := n.ChildByFieldName("pattern"), n.ChildByFieldName("value")
 		if pat == nil || value == nil {
 			return nil, nil, false
@@ -180,12 +180,6 @@ func rustAssignment(n *sitter.Node) ([]*sitter.Node, [][]*sitter.Node, bool) {
 	case "compound_assignment_expr":
 		left := n.ChildByFieldName("left")
 		return []*sitter.Node{left}, [][]*sitter.Node{{n.ChildByFieldName("right"), left}}, true
-	case "for_expression":
-		pat, value := n.ChildByFieldName("pattern"), n.ChildByFieldName("value")
-		if pat == nil || value == nil {
-			return nil, nil, false
-		}
-		return []*sitter.Node{pat}, [][]*sitter.Node{{value}}, true
 	}
 	return nil, nil, false
 }

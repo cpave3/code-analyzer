@@ -32,7 +32,7 @@ export function bySubfolder(factors: Factor[], path: string): { name: string; pa
   const sub = new Map<string, number>();
   for (const f of factors) {
     const file = f.location.file || f.module;
-    const rest = path && file.startsWith(path + "/") ? file.slice(path.length + 1) : path ? file : file;
+    const rest = path && file.startsWith(path + "/") ? file.slice(path.length + 1) : file;
     const seg = rest.includes("/") ? rest.split("/")[0] + "/" : "(files directly here)";
     sub.set(seg, (sub.get(seg) ?? 0) + f.debt);
   }
