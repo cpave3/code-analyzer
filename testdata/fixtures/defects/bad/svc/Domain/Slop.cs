@@ -30,6 +30,20 @@ public class Slop
         return n;
     }
 
+    // Reparse logs the exception and rethrows it: lost-errors/log-and-rethrow.
+    public int Reparse(string s)
+    {
+        try
+        {
+            return int.Parse(s);
+        }
+        catch (FormatException e)
+        {
+            Console.WriteLine(e);
+            throw;
+        }
+    }
+
     // Parse's catch only rethrows: defensive/useless-catch.
     public int Parse(string s)
     {

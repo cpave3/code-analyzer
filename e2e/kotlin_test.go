@@ -82,6 +82,7 @@ func TestKotlinDefectMessages(t *testing.T) {
 		"lost-errors/error-to-success " + slop + ":31 catch block only does `null`: the failure becomes an ordinary value and the exception is not used",
 		"lost-errors/log-and-continue " + slop + ":40 the catch block only logs: the error is logged and execution continues as if the try block succeeded. Rethrow, return or handle the error",
 		"config/undeclared-key " + slop + ":61 reads the configuration key SHOP_REGION, which .env.example does not declare",
+		"lost-errors/log-and-rethrow " + slop + ":100 the catch logs `e` and rethrows it unchanged: whoever handles it upstream will likely log it again. Log it here and handle it, or rethrow it (with context added), not both",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

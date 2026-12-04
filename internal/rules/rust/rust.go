@@ -58,6 +58,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else chains and match arms (arms with a guard or a lower-case binding are not merged)"},
 		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
 			Note: "`let x = v;` (let mut; one name, no type, no else) followed by `return x` or by `x` as the block's last expression"},
+		{Rule: catalog.LogAndRethrow, FileLocal: true, Check: logAndRethrow,
+			Note: "`Err(e)` match arms and `if let Err(e)` blocks that only log (log/tracing macros, print macros, a log/logger value) and then return `Err(e)` or end with it"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (doc comments ///, //! and /** */ excluded); tried as items, a function body and an impl body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

@@ -64,3 +64,12 @@ var doubled = func(n int) int {
 	d := n * 2
 	return d
 }
+
+// remove logs the error and returns it too: lost-errors/log-and-rethrow.
+var remove = func() error {
+	if err := os.Remove("out.txt"); err != nil {
+		log.Printf("remove: %v", err)
+		return err
+	}
+	return nil
+}

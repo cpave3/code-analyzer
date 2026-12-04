@@ -260,6 +260,7 @@ var findingActions = map[string]struct{ kind, verb string }{
 // category as a whole is not.
 var ruleActions = map[string]struct{ kind, verb string }{
 	catalog.LogAndContinue:    {scorev2.ActHandle, "Handle or return the error"},
+	catalog.LogAndRethrow:     {scorev2.ActHandle, "Log or rethrow the error, not both"},
 	catalog.MixedCondition:    {scorev2.ActCondition, "Name the parts of the condition"},
 	catalog.NestedTernary:     {scorev2.ActTernary, "Unnest the ternary"},
 	catalog.UselessCatch:      {scorev2.ActRedundant, "Remove the catch"},

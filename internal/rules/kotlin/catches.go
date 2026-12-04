@@ -44,3 +44,18 @@ func uselessCatch(c *rules.Context) {
 			"the catch only rethrows `"+name+"`: without it the exception propagates the same way. Remove the catch", "")
 	})
 }
+
+// logAndRethrow reports catch blocks that log the exception and rethrow it
+// unchanged.
+func logAndRethrow(c *rules.Context) {
+	c.EachNode(false, []string{"catch_block"}, func(f *rules.File, n *sitter.Node) {
+		name, body := catchParts(f, n)
+		stmts := statements(body)
+		k := len(stmts)
+		if body == nil || k < 2 || logs(f, stmts) != k-1 || !throwsName(f, stmts[k-1], name) {
+			return
+		}
+		c.At(f, n, symbol(f, n), "log-rethrow:"+rules.Hash(rules.Tokens(f, n)),
+			"the catch logs `"+name+"` and rethrows it unchanged: whoever handles it upstream will likely log it again. Log it here and handle it, or rethrow it (with context added), not both", "")
+	})
+}

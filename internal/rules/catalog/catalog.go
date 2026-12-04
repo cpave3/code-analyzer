@@ -14,6 +14,7 @@ const (
 
 	EmptyHandler   = "lost-errors/empty-handler"
 	ErrorToSuccess = "lost-errors/error-to-success"
+	LogAndRethrow  = "lost-errors/log-and-rethrow"
 
 	UnresolvedImport     = "dependencies/unresolved-import"
 	UndeclaredDependency = "dependencies/undeclared-dependency"
@@ -74,6 +75,10 @@ var Rules = []rules.Rule{
 		Limits: []string{"logging is recognised by name: the standard log/slog/fmt print functions, console, and methods of a value named log or logger; a project's own logging helper is not",
 			"a handler that is the last statement of its function (logging at the top of a call chain) is not reported; neither is one that assigns, calls anything but a logger, rethrows, returns the error or stops",
 			"TypeScript .catch/.then callbacks are reported only when the promise's value is used or awaited before more statements"}},
+	{ID: LogAndRethrow, Category: rules.CatLostErrors, Severity: rules.Advisory,
+		Summary: "An error handler that logs the error and then rethrows or returns it unchanged (SonarSource's S2139): whoever handles it upstream will likely log it again, so one failure shows up as several.",
+		Limits: []string{"logging is recognised by name, as for log-and-continue; a handler that wraps or converts the error before passing it on is not reported",
+			"advisory: a boundary that logs for its own layer on purpose is reported too"}},
 	{ID: UnresolvedImport, Category: rules.CatDependencies, Severity: rules.Gate,
 		Summary: "An import of repository code resolves to no file or package in the snapshot.",
 		Limits:  []string{"files generated at build time and not committed are reported as unresolved", "TypeScript: package exports maps and node_modules are not read"}},

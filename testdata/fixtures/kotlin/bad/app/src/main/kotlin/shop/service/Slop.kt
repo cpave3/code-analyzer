@@ -92,3 +92,13 @@ fun doubled(n: Int): Int {
     val d = n * 2
     return d
 }
+
+// reread logs the exception and rethrows it: lost-errors/log-and-rethrow.
+fun reread(order: Order): Int {
+    try {
+        return order.lines.first().quantity
+    } catch (e: NoSuchElementException) {
+        println("no lines: $e")
+        throw e
+    }
+}

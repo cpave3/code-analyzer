@@ -62,3 +62,13 @@ export function doubled(n: number): number {
   const d = n * 2;
   return d;
 }
+
+// fetchCount logs the error and rethrows it: lost-errors/log-and-rethrow.
+export async function fetchCount(): Promise<number> {
+  try {
+    return await load();
+  } catch (e) {
+    console.error("fetch failed", e);
+    throw e;
+  }
+}

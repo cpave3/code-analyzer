@@ -49,6 +49,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else chains, ternaries, and switch cases (a final break left out; a case that falls through is not merged)"},
 		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
 			Note: "`const x = v` (let, var; one plain name, no type annotation) followed by `return x` or `throw x`; `using` declarations are not read"},
+		{Rule: catalog.LogAndRethrow, FileLocal: true, Check: logAndRethrow,
+			Note: "catch clauses and .catch/.then rejection callbacks that only log (console.*, a log/logger value) and then `throw e` for the caught `e`"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (JSDoc /** */ excluded); tried as a module and as a class body, TSX first"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

@@ -55,6 +55,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else chains, and expression switch cases (fallthrough cases and type switches are not read)"},
 		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
 			Note: "`x := v` or `var x = v` (one name, no type) followed by `return x`"},
+		{Rule: catalog.LogAndRethrow, FileLocal: true, Check: logAndRethrow,
+			Note: "`if err != nil` branches that only log and then `return err` (or zero values and err), the error unwrapped"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments; tried as top-level declarations and as a function body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, funcName) },

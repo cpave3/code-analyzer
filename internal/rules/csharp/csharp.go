@@ -45,6 +45,8 @@ func Register(r *rules.Registry) error {
 			Note: "if/else chains, ternaries, and switch sections (a final break left out; sections with declaration, var or recursive patterns or a when guard are not merged); switch expressions are not read"},
 		{Rule: catalog.ImmediateReturn, FileLocal: true, Check: func(c *rules.Context) { rules.ImmediateReturns(c, syntax) },
 			Note: "`var x = v;` (one name; an explicit type may convert the value, `using var` disposes it) followed by `return x;` or `throw x;`"},
+		{Rule: catalog.LogAndRethrow, FileLocal: true, Check: logAndRethrow,
+			Note: "catch clauses that only log (Console.Write*, Debug/Trace, a log/logger member) and then `throw;` or `throw e;`"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (/// XML docs excluded); tried as a compilation unit, a class body and a method body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

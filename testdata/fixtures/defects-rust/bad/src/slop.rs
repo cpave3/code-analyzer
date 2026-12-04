@@ -65,3 +65,14 @@ pub fn positive(n: i32) -> bool {
 pub fn unit(n: u32) -> &'static str {
     if n > 1 { "item" } else { "item" }
 }
+
+/// Logs the error and returns it too: lost-errors/log-and-rethrow.
+pub fn reread(path: &str) -> Result<String, std::io::Error> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(t),
+        Err(e) => {
+            eprintln!("read failed: {e}");
+            Err(e)
+        }
+    }
+}

@@ -63,3 +63,34 @@ func uselessCatch(c *rules.Context) {
 		at(c, f, n, "useless-catch:"+rules.Hash(rules.Tokens(f, n.Parent())), msg, "")
 	})
 }
+
+// logAndRethrow reports catch clauses that log the exception and rethrow
+// it unchanged.
+func logAndRethrow(c *rules.Context) {
+	c.EachNode(false, []string{"catch_clause"}, func(f *rules.File, n *sitter.Node) {
+		body := blockOf(n)
+		if body == nil {
+			return
+		}
+		stmts := rules.Code(body)
+		k := len(stmts)
+		if k < 2 {
+			return
+		}
+		name := caughtName(f, n)
+		if _, ok := rethrow(f, stmts[k-1], name); !ok {
+			return
+		}
+		for _, s := range stmts[:k-1] {
+			if !logStatement(f, s) {
+				return
+			}
+		}
+		what := "the exception"
+		if name != "" {
+			what = "`" + name + "`"
+		}
+		at(c, f, n, "log-rethrow:"+rules.Hash(rules.Tokens(f, n)),
+			"the catch logs "+what+" and rethrows it unchanged: whoever handles it upstream will likely log it again. Log it here and handle it, or rethrow it (with context added), not both", "")
+	})
+}
