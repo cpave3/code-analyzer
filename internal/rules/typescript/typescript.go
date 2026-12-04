@@ -43,6 +43,8 @@ func Register(r *rules.Registry) error {
 			Note: "expect(A).toBe/toEqual/toStrictEqual(A) and chai equal/eql forms, node:assert equal/deepEqual families, and constant truthiness assertions; .not chains are skipped"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "expect(...).resolves/.rejects chains used as a bare statement (neither awaited nor returned)"},
+		{Rule: catalog.RedundantBoolean, FileLocal: true, Check: func(c *rules.Context) { rules.RedundantBooleans(c, syntax) },
+			Note: "if/else returning true and false (braced or not), an if returning one followed by `return` of the other, and `c ? true : false`; the message adds `Boolean(c)` for conditions that may not be booleans"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (JSDoc /** */ excluded); tried as a module and as a class body, TSX first"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

@@ -53,4 +53,14 @@ public static class Shipping
     // Label nests a ternary in another's true branch: readability/nested-ternary.
     public static string Label(bool paid, bool held, bool express) =>
         paid ? held ? "held" : express ? "express" : "standard" : "unpaid";
+
+    // Positive spells out its condition's value: readability/redundant-boolean.
+    public static bool Positive(int n)
+    {
+        if (n > 0)
+        {
+            return true;
+        }
+        return false;
+    }
 }

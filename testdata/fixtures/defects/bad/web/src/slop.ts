@@ -50,3 +50,6 @@ export async function reload(): Promise<number> {
     throw e;
   }
 }
+
+// positive spells out its condition's value: readability/redundant-boolean.
+export const positive = (n: number) => (n > 0 ? true : false);

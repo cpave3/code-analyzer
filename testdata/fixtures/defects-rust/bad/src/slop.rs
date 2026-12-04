@@ -55,3 +55,8 @@ pub fn doubled(n: u32) -> u32 {
     // let n = n * 2;
     n
 }
+
+/// Spells out its condition's value: readability/redundant-boolean.
+pub fn positive(n: i32) -> bool {
+    if n > 0 { true } else { false }
+}

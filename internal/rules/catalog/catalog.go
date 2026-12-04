@@ -39,6 +39,7 @@ const (
 
 	UselessCatch     = "defensive/useless-catch"
 	CommentedOutCode = "comments/commented-out-code"
+	RedundantBoolean = "readability/redundant-boolean"
 )
 
 // Rules is the initial rule set.
@@ -147,6 +148,10 @@ var Rules = []rules.Rule{
 		Summary: "A ternary nested in another's condition or true branch, directly or in parentheses (a ? b ? c : d : e), or a chain of ternaries nested only in false branches longer than defects.nestedTernary.maxChain (default 2: a ? x : b ? y : z passes, one more ternary is reported).",
 		Limits: []string{"direct nesting only, as ESLint's no-nested-ternary: a ternary inside a call, a lambda or a JSX element within a branch is its own expression",
 			"one finding per outermost ternary; a chain whose cases all compare one value is named a lookup (C#: an `x is A.B ? …` case parses as a member of the pattern in the grammar, so such a chain gets the general advice)"}},
+	{ID: RedundantBoolean, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "A boolean spelled out where the condition is the value: `if c { return true } else { return false }`, an if that returns true followed by `return false`, an if expression or ternary giving true or false, and (Rust) a comparison with a boolean literal (`x == true`).",
+		Limits: []string{"only literal true and false in both places; an else-if chain (`a || b`) is not rewritten, and neither is the last of a chain of ifs that each return a literal (guards read alike)",
+			"no types: a TypeScript condition that is not a boolean needs `Boolean(c)`, which the message says; comparisons with a literal are reported only in Rust (not on an index, which may be a serde_json Value): in TypeScript, C# and Kotlin `x == true` is how a nullable boolean is tested, and in Go how an interface value is"}},
 }
 
 // Define adds the catalog to a registry.

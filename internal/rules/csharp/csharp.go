@@ -39,6 +39,8 @@ func Register(r *rules.Registry) error {
 			Note: "xUnit/NUnit/MSTest Assert.Equal/AreEqual/Same/NotEqual (and Assert.That(x, Is.EqualTo(x))) and FluentAssertions Should().Be/BeEquivalentTo comparing call-free identical expressions or two literals; Assert.True(true)/IsTrue(true)/False(false)"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "Assert.*Async(...) and FluentAssertions .Should()...Async() assertions used as a bare statement (not awaited)"},
+		{Rule: catalog.RedundantBoolean, FileLocal: true, Check: func(c *rules.Context) { rules.RedundantBooleans(c, syntax) },
+			Note: "if/else returning true and false (braced or not), an if returning one followed by `return` of the other, and `c ? true : false`"},
 		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
 			Note: "// and /* */ comments (/// XML docs excluded); tried as a compilation unit, a class body and a method body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },

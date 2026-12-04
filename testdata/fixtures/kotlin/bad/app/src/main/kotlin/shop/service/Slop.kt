@@ -80,3 +80,6 @@ fun rethrown(order: Order): Int {
         throw e
     }
 }
+
+// positive spells out its condition's value: readability/redundant-boolean.
+fun positive(n: Int): Boolean = if (n > 0) true else false

@@ -41,3 +41,11 @@ func newBox() *box {
 var ready = func(paid, packed, held, express bool) bool {
 	return paid && (packed || (express && !held)) || express && held
 }
+
+// positive spells out its condition's value: readability/redundant-boolean.
+var positive = func(n int) bool {
+	if n > 0 {
+		return true
+	}
+	return false
+}
