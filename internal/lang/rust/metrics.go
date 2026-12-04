@@ -76,6 +76,6 @@ var measureSpec = &sitterutil.MeasureSpec{
 	Statement: func(kind string) bool { return kind == "expression_statement" || kind == "let_declaration" },
 	Nests: func(n *sitter.Node) bool {
 		// an else-if continues the chain rather than nesting deeper
-		return nestingKinds[n.Kind()] && !(n.Kind() == "if_expression" && n.Parent() != nil && n.Parent().Kind() == "else_clause")
+		return nestingKinds[n.Kind()] && !sitterutil.ElseIf(n, "if_expression", "else_clause")
 	},
 }

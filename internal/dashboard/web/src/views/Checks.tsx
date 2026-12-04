@@ -1,6 +1,6 @@
 // Checks: what each check raised in hook runs, what became of it, and how
 // agents voted on it (the tally of `codeeval votes`). It changes nothing.
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import type { CheckRow, Suggestion, Tally } from "../core/api";
 import { EmptyState, ErrorBanner, Skeleton } from "../components/states";
 import { useChecks } from "../core/data";
@@ -10,7 +10,7 @@ import { fmt } from "../lib/format";
 
 export default function Checks() {
   const q = useChecks();
-  return (
+  const page = (body: ReactNode) => (
     <main className="page">
       <div className="titlebar">
         <h1>Checks</h1>
@@ -24,23 +24,25 @@ export default function Checks() {
           </div>
         </div>
       )}
-      {q.isPending ? (
-        <Skeleton height={320} />
-      ) : q.isError ? (
-        <ErrorBanner title="The tally could not be read" error={q.error} onRetry={() => q.refetch()} />
-      ) : !q.data.checks.length ? (
-        <EmptyState title="Nothing recorded yet">
-          <div>
-            The hooks record what each check raises (<span className="mono">analyze --tally</span>), and agents vote with <span className="mono">codeeval vote &lt;check&gt; up|down --reason "…"</span>.
-          </div>
-        </EmptyState>
-      ) : (
-        <>
-          <TallyTable tally={q.data} />
-          <Suggestions tally={q.data} />
-        </>
-      )}
+      {body}
     </main>
+  );
+  if (q.isPending) return page(<Skeleton height={320} />);
+  if (q.isError) return page(<ErrorBanner title="The tally could not be read" error={q.error} onRetry={() => q.refetch()} />);
+  if (!q.data.checks.length) {
+    return page(
+      <EmptyState title="Nothing recorded yet">
+        <div>
+          The hooks record what each check raises (<span className="mono">analyze --tally</span>), and agents vote with <span className="mono">codeeval vote &lt;check&gt; up|down --reason "…"</span>.
+        </div>
+      </EmptyState>,
+    );
+  }
+  return page(
+    <>
+      <TallyTable tally={q.data} />
+      <Suggestions tally={q.data} />
+    </>,
   );
 }
 

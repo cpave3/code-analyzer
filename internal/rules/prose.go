@@ -147,10 +147,14 @@ func Words(text string) []string {
 	}
 	rs := []rune(text)
 	for i, r := range rs {
+		// A capital starts a word after a lower-case letter (camelCase), or
+		// before one (the Case of HTTPCase).
+		afterLower := len(cur) > 0 && unicode.IsLower(cur[len(cur)-1])
+		beforeLower := len(cur) > 0 && i+1 < len(rs) && unicode.IsLower(rs[i+1])
 		switch {
 		case !unicode.IsLetter(r):
 			flush()
-		case unicode.IsUpper(r) && len(cur) > 0 && (unicode.IsLower(cur[len(cur)-1]) || i+1 < len(rs) && unicode.IsLower(rs[i+1])):
+		case unicode.IsUpper(r) && (afterLower || beforeLower):
 			flush()
 			cur = append(cur, r)
 		default:

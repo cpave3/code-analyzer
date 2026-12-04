@@ -367,7 +367,7 @@ var measureSpec = &sitterutil.MeasureSpec{
 		return strings.HasSuffix(kind, "_statement") && kind != "block"
 	},
 	Nests: func(n *sitter.Node) bool {
-		return nestingKinds[n.Kind()] && !(n.Kind() == "if_statement" && n.Parent() != nil && n.Parent().Kind() == "if_statement")
+		return nestingKinds[n.Kind()] && !sitterutil.ElseIf(n, "if_statement", "if_statement")
 	},
 }
 

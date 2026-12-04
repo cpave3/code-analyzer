@@ -319,7 +319,7 @@ var measureSpec = &sitterutil.MeasureSpec{
 	},
 	Nests: func(n *sitter.Node) bool {
 		// "else if" continues the chain rather than nesting deeper.
-		return nestingKinds[n.Kind()] && !(n.Kind() == "if_statement" && n.Parent() != nil && n.Parent().Kind() == "if_statement")
+		return nestingKinds[n.Kind()] && !sitterutil.ElseIf(n, "if_statement", "if_statement")
 	},
 }
 
@@ -351,7 +351,8 @@ var cognitiveSpec = &sitterutil.CognitiveSpec{
 	Functions: sitterutil.Kinds("func_literal"),
 	Jump: func(n *sitter.Node) bool {
 		k := n.Kind()
-		return k == "goto_statement" || (k == "break_statement" || k == "continue_statement") && n.NamedChildCount() > 0
+		labelled := (k == "break_statement" || k == "continue_statement") && n.NamedChildCount() > 0
+		return k == "goto_statement" || labelled
 	},
 	Logical: func(n *sitter.Node) string { return sitterutil.Operator(n, "&&", "||") },
 	Call:    "call_expression", Parens: "parenthesized_expression",

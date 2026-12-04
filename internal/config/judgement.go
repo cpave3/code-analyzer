@@ -95,8 +95,12 @@ type AcceptedPattern struct {
 
 // Matches reports whether the pattern covers a detector's finding.
 func (a AcceptedPattern) Matches(detector, path, symbol string) bool {
-	return (a.Detector == "" || a.Detector == detector) && (a.Path == "" || Match(a.Path, path)) && (a.Symbol == "" || Match(a.Symbol, symbol))
+	anyDetector := a.Detector == "" || a.Detector == detector
+	return anyDetector && globOrEmpty(a.Path, path) && globOrEmpty(a.Symbol, symbol)
 }
+
+// globOrEmpty: an empty pattern matches everything.
+func globOrEmpty(pattern, value string) bool { return pattern == "" || Match(pattern, value) }
 
 func (j Judgement) validate() error {
 	for _, d := range j.Disable {

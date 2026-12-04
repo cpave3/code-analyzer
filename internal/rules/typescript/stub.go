@@ -37,7 +37,8 @@ func stubBody(c *rules.Context) {
 		}
 		stmts := rules.Code(body)
 		name := symbol(f, body)
-		if name != "" && (len(stmts) == 1 && stubThrow(f, stmts[0]) || rules.TodoOnly(f, body, stmts)) {
+		stub := len(stmts) == 1 && stubThrow(f, stmts[0]) || rules.TodoOnly(f, body, stmts)
+		if name != "" && stub {
 			c.ReportStub(f, rules.Stub{Decl: n, Body: body, Stmts: stmts}, name)
 		}
 	})

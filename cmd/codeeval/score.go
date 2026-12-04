@@ -65,10 +65,12 @@ func scoreCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func scoreArgs(fs *flag.FlagSet, rev, base, target string, steps bool) string {
+	snapshot := rev != "" && base == "" && target == ""
+	delta := rev == "" && base != "" && target != ""
 	switch {
 	case fs.NArg() > 0:
 		return fmt.Sprintf("unexpected arguments: %v", fs.Args())
-	case (rev != "") == (base != "" || target != "") || (rev == "" && (base == "" || target == "")):
+	case !snapshot && !delta:
 		return "score needs either --rev, or both --base and --target"
 	case rev != "" && steps:
 		return "--steps needs --base and --target"

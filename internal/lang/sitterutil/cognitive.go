@@ -176,6 +176,13 @@ func (c *cognitive) recursive(call *sitter.Node) bool {
 }
 
 // Kinds is a set of node kinds.
+// ElseIf reports an if (ifKind) that continues an else-if chain: its
+// parent is elseKind (the if itself in Go and C#, which hold the else
+// branch directly; an else clause in TypeScript and Rust).
+func ElseIf(n *sitter.Node, ifKind, elseKind string) bool {
+	return n.Kind() == ifKind && n.Parent() != nil && n.Parent().Kind() == elseKind
+}
+
 func Kinds(kinds ...string) map[string]bool {
 	out := map[string]bool{}
 	for _, k := range kinds {

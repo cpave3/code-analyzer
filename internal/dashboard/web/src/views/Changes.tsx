@@ -2,7 +2,7 @@
 // pick the last N commits or a date range), stepping through commits, what
 // each step changed, metrics over the window and step changes by
 // provenance group.
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { Commit, Meta, Metrics } from "../core/api";
 import { EChart, type EChartsOption } from "../components/EChart";
 import { Next, Pause, Play, Prev } from "../components/icons";
@@ -299,32 +299,44 @@ function DefectsIntroduced({ m }: { m: Metrics }) {
   return <Kpi label="Defects introduced" value={`${m.introducedGate} gate`} sub={sub} cls={m.introducedGate > 0 ? "bad" : ""} />;
 }
 
+// markerSize: the chosen commit's point is larger; unmarked points have none.
+function markerSize(marker: boolean, chosen: boolean): number {
+  if (!marker) return 0;
+  return chosen ? 9 : 5;
+}
+
 // DefectCheck offers the whole-commit defect check when the server does not
 // check every commit; it shows the totals once checked.
 function DefectCheck({ sha }: { sha: string }) {
   const q = useDefects(sha, "");
-  return (
+  const kpi = (body: ReactNode) => (
     <div className="kpi">
       <div className="label">Defect findings</div>
-      {q.data ? (
-        <>
-          <div className={"value " + (q.data.totals.gate ? "bad" : "")}>{q.data.totals.gate} gate</div>
-          <div className="sub">{q.data.totals.advisory} advisory · whole commit</div>
-        </>
-      ) : q.run.isPending ? (
-        <div className="sub" role="status">
-          Checking…
-        </div>
-      ) : q.run.isError ? (
-        <div className="sub bad">Check failed</div>
-      ) : (
-        <div>
-          <button className="btn small" onClick={() => q.run.mutate()} disabled={q.isPending}>
-            Check this commit
-          </button>
-        </div>
-      )}
+      {body}
     </div>
+  );
+  if (q.data) {
+    return kpi(
+      <>
+        <div className={"value " + (q.data.totals.gate ? "bad" : "")}>{q.data.totals.gate} gate</div>
+        <div className="sub">{q.data.totals.advisory} advisory · whole commit</div>
+      </>,
+    );
+  }
+  if (q.run.isPending) {
+    return kpi(
+      <div className="sub" role="status">
+        Checking…
+      </div>,
+    );
+  }
+  if (q.run.isError) return kpi(<div className="sub bad">Check failed</div>);
+  return kpi(
+    <div>
+      <button className="btn small" onClick={() => q.run.mutate()} disabled={q.isPending}>
+        Check this commit
+      </button>
+    </div>,
   );
 }
 
@@ -458,7 +470,7 @@ function MetricChart({ spec, from, to, index, byIndex, keys, colours, select, me
         const marker = (spec.stack ? k === spec.series.length - 1 : k === 0) && v != null;
         return {
           value: [i, v == null ? null : Math.round(v * 100) / 100],
-          symbolSize: marker ? (i === index ? 9 : 5) : 0,
+          symbolSize: markerSize(marker, i === index),
           itemStyle: marker ? { color: colours.get(keys[i]), borderColor: i === index ? tokens.fg : "transparent", borderWidth: 2 } : undefined,
         };
       }),

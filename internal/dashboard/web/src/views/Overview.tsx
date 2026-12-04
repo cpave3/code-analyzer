@@ -1,5 +1,5 @@
 // Overview: what to look at first for the selected commit.
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Commit, ExplainReport, GraphData, Metrics } from "../core/api";
 import { EChart, type EChartsOption } from "../components/EChart";
@@ -21,33 +21,31 @@ export function Overview() {
   const prevSha = index > 0 && usable(byIndex[index - 1]) ? meta.commits[index - 1].sha : undefined;
   const prevGraph = useGraph(prevSha);
   if (!commit) return null;
-  return (
+  const page = (body: ReactNode) => (
     <main className="page">
       <CommitTitle commit={commit} scoring={meta.scoring} />
-      {m?.error ? (
-        <ErrorBanner title={`Commit ${short(commit.sha)} could not be measured`} error={new Error(m.error)} />
-      ) : !usable(m) ? (
-        <MeasuringCommit />
-      ) : m.lines === 0 ? (
-        <NothingMeasurable commit={commit} explain={explain.data} />
-      ) : (
-        <>
-          <Totals m={m} prev={byIndex[index - 1]} explain={explain.data} />
-          <div className="row">
-            <div className="main-col">
-              <FixFirst explain={explain.data} error={explain.error} loading={explain.isPending} retry={() => explain.refetch()} />
-              <TopModules graph={graph.data} loading={graph.isPending} />
-            </div>
-            <div className="side-col">
-              <ByComponent m={m} />
-              {mr && <Trend from={mr.window.from} to={mr.window.to} index={index} byIndex={byIndex} commits={meta.commits} />}
-              {graph.data && <Changed now={graph.data} prev={prevSha ? (prevGraph.data ?? null) : null} hasPrev={!!prevSha} />}
-              {explain.data && <NotMeasured explain={explain.data} />}
-            </div>
-          </div>
-        </>
-      )}
+      {body}
     </main>
+  );
+  if (m?.error) return page(<ErrorBanner title={`Commit ${short(commit.sha)} could not be measured`} error={new Error(m.error)} />);
+  if (!usable(m)) return page(<MeasuringCommit />);
+  if (m.lines === 0) return page(<NothingMeasurable commit={commit} explain={explain.data} />);
+  return page(
+    <>
+      <Totals m={m} prev={byIndex[index - 1]} explain={explain.data} />
+      <div className="row">
+        <div className="main-col">
+          <FixFirst explain={explain.data} error={explain.error} loading={explain.isPending} retry={() => explain.refetch()} />
+          <TopModules graph={graph.data} loading={graph.isPending} />
+        </div>
+        <div className="side-col">
+          <ByComponent m={m} />
+          {mr && <Trend from={mr.window.from} to={mr.window.to} index={index} byIndex={byIndex} commits={meta.commits} />}
+          {graph.data && <Changed now={graph.data} prev={prevSha ? (prevGraph.data ?? null) : null} hasPrev={!!prevSha} />}
+          {explain.data && <NotMeasured explain={explain.data} />}
+        </div>
+      </div>
+    </>,
   );
 }
 
@@ -131,7 +129,7 @@ function FixFirst({ explain, error, loading, retry }: { explain?: ExplainReport;
   const top = (explain?.factors ?? []).slice(0, 8);
   const max = top[0]?.debt ?? 1;
   const conc = explain?.concentration;
-  return (
+  const card = (body: ReactNode) => (
     <section className="card" aria-labelledby="fixfirst">
       <div className="head">
         <h2 id="fixfirst">Fix first</h2>
@@ -141,68 +139,74 @@ function FixFirst({ explain, error, loading, retry }: { explain?: ExplainReport;
           All items →
         </Link>
       </div>
-      {loading ? (
-        <div className="body">
-          <Skeleton height={300} />
-        </div>
-      ) : error ? (
-        <div className="body">
-          <ErrorBanner title="The debt items could not be loaded" error={error} onRetry={retry} />
-        </div>
-      ) : !top.length ? (
-        <div className="body dim">No debt items at this commit.</div>
-      ) : (
-        <div className="scroll-x">
-          <table className="data">
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Module</th>
-                <th scope="col" className="r" title="cognitive complexity">
-                  cog
-                </th>
-                <th scope="col" className="r">
-                  lines
-                </th>
-                <th scope="col" style={{ width: 210 }}>
-                  Debt
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {top.map((f) => (
-                <tr key={f.id}>
-                  <td>
-                    <div className="mono" style={{ fontWeight: 500 }}>
-                      {f.location.symbol || f.module}
-                    </div>
-                    <div className="mono dim" style={{ fontSize: 11.5 }}>
-                      {f.location.file}
-                      {f.location.startLine ? ":" + f.location.startLine : ""}
-                    </div>
-                  </td>
-                  <td className="mono dim" style={{ fontSize: 12 }}>
-                    <Link to={{ pathname: "/modules/" + f.module, search: location.search }}>{f.module}</Link>
-                  </td>
-                  <td className="r">{f.metrics?.cognitive ?? "–"}</td>
-                  <td className="r">{f.metrics?.lines ?? "–"}</td>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <div className="meter">
-                        <div style={{ width: `${(100 * f.debt) / max}%`, background: tokens.components[componentOf(f.kind)] }} />
-                      </div>
-                      <span className="num" style={{ width: 56, textAlign: "right", fontWeight: 600 }}>
-                        {fmt(f.debt, 2)}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {body}
     </section>
+  );
+  if (loading) {
+    return card(
+      <div className="body">
+        <Skeleton height={300} />
+      </div>,
+    );
+  }
+  if (error) {
+    return card(
+      <div className="body">
+        <ErrorBanner title="The debt items could not be loaded" error={error} onRetry={retry} />
+      </div>,
+    );
+  }
+  if (!top.length) return card(<div className="body dim">No debt items at this commit.</div>);
+  return card(
+    <div className="scroll-x">
+      <table className="data">
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">Module</th>
+            <th scope="col" className="r" title="cognitive complexity">
+              cog
+            </th>
+            <th scope="col" className="r">
+              lines
+            </th>
+            <th scope="col" style={{ width: 210 }}>
+              Debt
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {top.map((f) => (
+            <tr key={f.id}>
+              <td>
+                <div className="mono" style={{ fontWeight: 500 }}>
+                  {f.location.symbol || f.module}
+                </div>
+                <div className="mono dim" style={{ fontSize: 11.5 }}>
+                  {f.location.file}
+                  {f.location.startLine ? ":" + f.location.startLine : ""}
+                </div>
+              </td>
+              <td className="mono dim" style={{ fontSize: 12 }}>
+                <Link to={{ pathname: "/modules/" + f.module, search: location.search }}>{f.module}</Link>
+              </td>
+              <td className="r">{f.metrics?.cognitive ?? "–"}</td>
+              <td className="r">{f.metrics?.lines ?? "–"}</td>
+              <td>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div className="meter">
+                    <div style={{ width: `${(100 * f.debt) / max}%`, background: tokens.components[componentOf(f.kind)] }} />
+                  </div>
+                  <span className="num" style={{ width: 56, textAlign: "right", fontWeight: 600 }}>
+                    {fmt(f.debt, 2)}
+                  </span>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>,
   );
 }
 
@@ -304,46 +308,52 @@ function Trend({ from, to, index, byIndex, commits }: { from: number; to: number
 
 function Changed({ now, prev, hasPrev }: { now: GraphData; prev: GraphData | null; hasPrev: boolean }) {
   const c = useMemo(() => (prev ? compare(now, prev) : null), [now, prev]);
-  return (
+  const card = (body: ReactNode) => (
     <section className="card pad" aria-labelledby="changed">
       <h2 id="changed">Changed in this commit</h2>
-      {!hasPrev ? (
-        <div className="dim" style={{ fontSize: 13 }}>
-          The previous commit is outside the measured window.
-        </div>
-      ) : !c ? (
-        <Skeleton height={60} />
-      ) : !c.biggest.length && !c.gone.length ? (
-        <div className="dim" style={{ fontSize: 13 }}>
-          No module or function gained or lost debt.
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-          {c.biggest.map((x) => (
-            <div key={x.id} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
-              <span className="dim" style={{ width: 54, fontSize: 12 }}>
-                {x.kind === "module" ? "module" : "function"}
-              </span>
-              <span className="mono" style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {x.label}
-              </span>
-              <span className={"num " + (x.delta > 0 ? "bad" : "good")} style={{ fontWeight: 600 }}>
-                {x.state === "new" ? "new " + fmt(x.delta, 1) : signed(x.delta, 1)}
-              </span>
-            </div>
-          ))}
-          {c.gone.map((x) => (
-            <div key={x.id} className="dim" style={{ display: "flex", gap: 8 }}>
-              <span style={{ width: 54, fontSize: 12 }}>{x.kind === "module" ? "module" : "function"}</span>
-              <span className="mono" style={{ flex: 1 }}>
-                {x.label}
-              </span>
-              <span>gone (was {fmt(x.debt, 1)})</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {body}
     </section>
+  );
+  if (!hasPrev) {
+    return card(
+      <div className="dim" style={{ fontSize: 13 }}>
+        The previous commit is outside the measured window.
+      </div>,
+    );
+  }
+  if (!c) return card(<Skeleton height={60} />);
+  if (!c.biggest.length && !c.gone.length) {
+    return card(
+      <div className="dim" style={{ fontSize: 13 }}>
+        No module or function gained or lost debt.
+      </div>,
+    );
+  }
+  return card(
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
+      {c.biggest.map((x) => (
+        <div key={x.id} style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
+          <span className="dim" style={{ width: 54, fontSize: 12 }}>
+            {x.kind === "module" ? "module" : "function"}
+          </span>
+          <span className="mono" style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {x.label}
+          </span>
+          <span className={"num " + (x.delta > 0 ? "bad" : "good")} style={{ fontWeight: 600 }}>
+            {x.state === "new" ? "new " + fmt(x.delta, 1) : signed(x.delta, 1)}
+          </span>
+        </div>
+      ))}
+      {c.gone.map((x) => (
+        <div key={x.id} className="dim" style={{ display: "flex", gap: 8 }}>
+          <span style={{ width: 54, fontSize: 12 }}>{x.kind === "module" ? "module" : "function"}</span>
+          <span className="mono" style={{ flex: 1 }}>
+            {x.label}
+          </span>
+          <span>gone (was {fmt(x.debt, 1)})</span>
+        </div>
+      ))}
+    </div>,
   );
 }
 
