@@ -29,7 +29,9 @@ type Condition struct {
 	Nested int
 	// Operands counts the operands that are not themselves groups.
 	Operands int
-	// Op is the top-level group's operator; Groups are its nested groups.
+	// Op is the top-level group's operator. Groups are the groups to name:
+	// the top-level group's nested groups, or, when it has only one and
+	// that one has groups of its own, those (and so on down).
 	Op     string
 	Groups []*sitter.Node
 	// Bare: some nested group has no parentheses of its own, so reading it
@@ -154,11 +156,58 @@ func collect(src []byte, g *cgroup, n *sitter.Node) {
 		}
 		return
 	}
+	if op == "&&" && !negated && isRange(src, operands) {
+		g.operands++ // lo <= x && x <= hi is one idea: x is in a range
+		return
+	}
 	child := &cgroup{op: op, node: n, bare: u.Id() == n.Id()}
 	for _, o := range operands {
 		collect(src, child, o)
 	}
 	g.children = append(g.children, child)
+}
+
+// comparisons are the operators a range check is made of.
+var comparisons = map[string]bool{"<": true, "<=": true, ">": true, ">=": true}
+
+// isRange reports a pair of comparisons that bound one value from both
+// sides: lo <= x && x <= hi, x >= lo && x < hi.
+func isRange(src []byte, operands []*sitter.Node) bool {
+	if len(operands) != 2 {
+		return false
+	}
+	var sides [2][2]string
+	var dirs [2]int // +1: the left side is the smaller, -1: the larger
+	for i, o := range operands {
+		u, negated := unwrap(src, o)
+		if negated || u.Kind() != "binary_expression" {
+			return false
+		}
+		op, l, r := u.ChildByFieldName("operator"), u.ChildByFieldName("left"), u.ChildByFieldName("right")
+		if op == nil || l == nil || r == nil || !comparisons[text(src, op)] {
+			return false
+		}
+		sides[i] = [2]string{strings.Join(strings.Fields(text(src, l)), " "), strings.Join(strings.Fields(text(src, r)), " ")}
+		dirs[i] = 1
+		if t := text(src, op); t == ">" || t == ">=" {
+			dirs[i] = -1
+		}
+	}
+	// x is the side the two comparisons share; it must be bounded above
+	// by one and below by the other.
+	for a := 0; a < 2; a++ {
+		for b := 0; b < 2; b++ {
+			if sides[0][a] != sides[1][b] {
+				continue
+			}
+			// x on the left of a comparison with direction +1 (x < hi) is
+			// bounded above; on the right (lo < x), below.
+			above0 := (a == 0) == (dirs[0] == 1)
+			above1 := (b == 0) == (dirs[1] == 1)
+			return above0 != above1
+		}
+	}
+	return false
 }
 
 // measure returns a group's depth, nested groups and operands, and
@@ -184,7 +233,13 @@ func MeasureCondition(src []byte, n *sitter.Node) Condition {
 	}
 	c := Condition{Node: n, Op: op}
 	c.Depth, c.Nested, c.Operands, c.Bare = g.measure()
-	for _, ch := range g.children {
+	// A guard around one big group (a && (b || (c && d))) is named from
+	// inside that group: its own groups are the parts to name.
+	shown := g
+	for len(shown.children) == 1 && len(shown.children[0].children) > 0 {
+		shown = shown.children[0]
+	}
+	for _, ch := range shown.children {
 		c.Groups = append(c.Groups, ch.node)
 	}
 	return c
@@ -232,7 +287,6 @@ func MixedConditions(c *Context, symbol SymbolOf, advice func(*File, *sitter.Nod
 // mixedMessage says how the condition alternates and which groups it
 // nests.
 func mixedMessage(f *File, cond Condition) string {
-	inner := dual(cond.Op)
 	var groups []string
 	for i, g := range cond.Groups {
 		if i == 3 {
@@ -245,15 +299,15 @@ func mixedMessage(f *File, cond Condition) string {
 	if cond.Bare {
 		bare = " Some groups have no parentheses, so reading them relies on `&&` binding tighter than `||`."
 	}
-	return fmt.Sprintf("condition alternates `%s` and `%s` %d levels deep, with %d nested group(s) and %d operands; its `%s` groups: %s.%s",
-		cond.Op, inner, cond.Depth, cond.Nested, cond.Operands, inner, strings.Join(groups, ", "), bare)
+	return fmt.Sprintf("condition alternates `%s` and `%s` %d levels deep, with %d nested group(s) and %d operands; the groups to name: %s.%s",
+		cond.Op, dual(cond.Op), cond.Depth, cond.Nested, cond.Operands, strings.Join(groups, ", "), bare)
 }
 
-// excerpt shortens code to one line of at most 60 characters.
+// excerpt shortens code to one line of at most 100 characters.
 func excerpt(s string) string {
-	s = Norm(s)
-	if r := []rune(s); len(r) > 60 {
-		return string(r[:57]) + "..."
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 100 {
+		return string(r[:97]) + "..."
 	}
 	return s
 }

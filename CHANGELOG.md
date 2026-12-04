@@ -13,7 +13,8 @@ or releases.
   in a run of the other, 3 or more levels deep or with 3 or more such
   groups. Flat runs pass however long, and so do ordinary guards. Go,
   TypeScript, C# (with `and`/`or` patterns), Kotlin and Rust (with let
-  chains), in one shared walker. The message lists the nested groups, says
+  chains), in one shared walker. A range check (`lo <= x && x <= hi`) is
+  one operand. The message lists the groups to name, says
   when one relies on `&&` binding tighter than `||`, and asks for names; a
   C# LINQ predicate gets expression-safe advice (chained `.Where`, named
   `Expression<Func<T, bool>>` or `IQueryable<T>` extension methods).

@@ -125,7 +125,7 @@ var Rules = []rules.Rule{
 	{ID: MixedCondition, Category: rules.CatReadability, Severity: rules.Advisory,
 		Summary: "A condition whose && and || alternate: groups of one operator nested in a run of the other, deeper or more of them than defects.mixedCondition allows (default: 3 levels, or 3 nested groups). A flat run of one operator is never reported, however long.",
 		Limits: []string{"syntax only: what the operands mean, and whether a name would help, is a reader's call, so it is advisory",
-			"a negated group counts as its De Morgan dual (a && !(b || c) is flat); ternaries, ?? and bitwise operators are operands, not groups",
+			"a negated group counts as its De Morgan dual (a && !(b || c) is flat); a range check (lo <= x && x <= hi) is one operand; ternaries, ?? and bitwise operators are operands, not groups",
 			"each whole condition is measured on its own: a condition inside an operand (a lambda's, a call argument's) is another condition"}},
 }
 

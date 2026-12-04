@@ -149,7 +149,7 @@ func TestMixedConditionLinqPredicate(t *testing.T) {
 	}
 	for _, want := range []string{
 		"alternates `&&` and `||` 4 levels deep, with 6 nested group(s) and 14 operands",
-		"`(!order.ReleasedUtc.IsDefined() || order.ReleasedUtc == n...`",
+		"the groups to name: `(!order.ReleasedUtc.IsDefined() || order.ReleasedUtc == null)`, `(!order.PromisedUtc.IsDefined()",
 		"predicate of `.Where(...)`", "chained `.Where(...)` calls", "`Expression<Func<T, bool>>`",
 	} {
 		if !strings.Contains(f.Message, want) {
@@ -176,6 +176,11 @@ func TestMixedConditionShapes(t *testing.T) {
 		{"precedence without parentheses", "a && b || c && d || e && f", 2, true},
 		{"parentheses change nothing", "((a)) && (((b && c)))", 0, false},
 		{"lambda inside an operand is its own condition", "a && Any(x => x.p || (x.q && x.r) || (x.s && x.t) || (x.u && x.v))", 2, false},
+		{"range checks are operands", "b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')", 0, false},
+		{"bare range checks are operands", "r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-'", 0, false},
+		{"a range bound from one side is not a range", "(x > 0 && x > y) || (a && b) || (c && d)", 2, false},
+		{"a range of two different values is not a range", "(x >= 0 && y <= 9) || (a && b) || (c && d)", 2, false},
+		{"a range beside other operands is still a group", "(i == 0 && c >= 48 && c <= 57) || (a && b) || (d && e)", 2, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			src := "class P { bool F() => " + c.expr + "; }\n"
@@ -214,5 +219,18 @@ func TestMixedConditionLimits(t *testing.T) {
 	}
 	if n := run(config.MixedCondition{MaxDepth: 3}); n != 0 {
 		t.Errorf("maxDepth 3: %d findings, want 0", n)
+	}
+}
+
+// A guard around one big group is named from inside it: the groups listed
+// are the parts to name, not the whole right-hand side.
+func TestMixedConditionNamesTheInnerGroups(t *testing.T) {
+	src := "class P { bool F() => n == 3 && ((get && s == \"json\") || (post && (s == \"start\" || s == \"resize\"))); }\n"
+	fs := rulestest.Run(t, lcs.New(), csharp.Register, catalog.MixedCondition, map[string]string{"P.cs": src})
+	if len(fs) != 1 {
+		t.Fatalf("want one finding, got:\n%s", strings.Join(rulestest.Summary(fs), "\n"))
+	}
+	if want := "the groups to name: `(get && s == \"json\")`, `(post && (s == \"start\" || s == \"resize\"))`."; !strings.Contains(fs[0].Message, want) {
+		t.Errorf("message lacks %q:\n%s", want, fs[0].Message)
 	}
 }
