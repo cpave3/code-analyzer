@@ -103,8 +103,10 @@ what set it. `--format json` gives a stable schema (`codeeval.check/v2`,
   steps (chained `.Where`, a named `Expression<Func<T, bool>>`, an
   `IQueryable<T>` extension method): EF does not translate a method or
   local inside the lambda.
-- **nested ternary** (`readability/nested-ternary`, advisory): rewrite it as
-  if/else with early returns or a switch, or give the inner choice a name
+- **nested ternary** (`readability/nested-ternary`, advisory): a chain that
+  compares one value in every case is a lookup: a map (`Record`, C#
+  `Dictionary`) or a `switch` (C#: a switch expression). Otherwise rewrite
+  it as if/else with early returns, or give the inner choice a name
   (a local, or a small function named for what it decides). In JSX, compute
   the value above the return or render a small component per case.
 - **complexity** (cognitive complexity above the threshold): remove

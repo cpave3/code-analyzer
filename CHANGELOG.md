@@ -28,7 +28,9 @@ or releases.
   parentheses, or an else-if chain of more than
   `defects.nestedTernary.maxChain` ternaries (default 2, so
   `a ? x : b ? y : z` passes). TypeScript and C#; Go, Kotlin and Rust have
-  no ternary (recorded gaps). On Legato it reports 58 (35 nested, 23 longer
+  no ternary (recorded gaps). A chain whose cases all compare one value
+  is named a lookup, with a map or `switch` (C#: switch expression) as the
+  fix. On Legato it reports 58 (35 nested, 23 longer
   chains), where ESLint's `no-nested-ternary` would report 210.
 - **Readability items reach the agent.** In change mode `analyze` lists the
   readability findings a change introduced under **Readability**, one

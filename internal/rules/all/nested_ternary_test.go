@@ -26,6 +26,8 @@ func TestNestedTernaryShapes(t *testing.T) {
 		{"a ternary inside a call in a branch is its own", `a ? f(b ? c : d) : e`, ""},
 		{"a ternary inside a lambda in a branch is its own", `a ? xs.map(x => x ? 1 : 2) : e`, ""},
 		{"one ternary passes", `a ? b : c`, ""},
+		{"a chain on one value is a lookup", `s === "a" ? 1 : s === "b" ? 2 : "c" === s || s === "d" ? 3 : 4`, "a chain of 3 ternaries that each compare `s`: that is a lookup. Write it as a lookup (an object or `Record`"},
+		{"a chain on different things is not", `busy ? 1 : s === "b" ? 2 : s === "c" ? 3 : 4`, "a chain of 3 ternaries (a ? x : b ? y : z). When its cases"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fs := rulestest.Run(t, lts.New(), typescript.Register, catalog.NestedTernary, map[string]string{"src/p.ts": "export const v = " + c.expr + ";\n"})
@@ -50,6 +52,13 @@ func TestNestedTernaryCSharpAndJSX(t *testing.T) {
 `})
 	if len(fs) != 1 || fs[0].Symbol != "P.Label" || !strings.Contains(fs[0].Message, "3 more nested") {
 		t.Errorf("C#: want P.Label only, got:\n%s", strings.Join(rulestest.Summary(fs), "\n"))
+	}
+	fs = rulestest.Run(t, lcs.New(), csharp.Register, catalog.NestedTernary, map[string]string{"Q.cs": `class Q {
+    string Tone(string s) => s == "running" ? "live" : s is "done" ? "done" : s == "error" ? "error" : "idle";
+}
+`})
+	if len(fs) != 1 || !strings.Contains(fs[0].Message, "each compare `s`") || !strings.Contains(fs[0].Message, "`s switch { … }`") {
+		t.Errorf("C#: a chain on one value is a switch expression:\n%s", strings.Join(rulestest.Summary(fs), "\n"))
 	}
 	fs = rulestest.Run(t, lts.New(), typescript.Register, catalog.NestedTernary, map[string]string{"src/V.tsx": `export function V({ a, b, c }: { a: boolean; b: boolean; c: boolean }) {
   return <div>{a ? <p>{b ? "one" : "two"}</p> : c ? <p>three</p> : null}</div>;

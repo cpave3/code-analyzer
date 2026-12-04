@@ -132,7 +132,7 @@ var Rules = []rules.Rule{
 	{ID: NestedTernary, Category: rules.CatReadability, Severity: rules.Advisory,
 		Summary: "A ternary nested in another's condition or true branch, directly or in parentheses (a ? b ? c : d : e), or a chain of ternaries nested only in false branches longer than defects.nestedTernary.maxChain (default 2: a ? x : b ? y : z passes, one more ternary is reported).",
 		Limits: []string{"direct nesting only, as ESLint's no-nested-ternary: a ternary inside a call, a lambda or a JSX element within a branch is its own expression",
-			"one finding per outermost ternary"}},
+			"one finding per outermost ternary; a chain whose cases all compare one value is named a lookup (C#: an `x is A.B ? …` case parses as a member of the pattern in the grammar, so such a chain gets the general advice)"}},
 }
 
 // Define adds the catalog to a registry.
