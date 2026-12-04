@@ -34,3 +34,8 @@ func newBox() *box {
 	}
 	return b
 }
+
+// ready alternates && and || four levels deep: readability/mixed-condition.
+var ready = func(paid, packed, held, express bool) bool {
+	return paid && (packed || (express && !held)) || express && held
+}

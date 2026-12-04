@@ -29,3 +29,10 @@ public class Slop
         return n;
     }
 }
+
+// Ready alternates && and || four levels deep: readability/mixed-condition.
+public static class Shipping
+{
+    public static bool Ready(bool paid, bool packed, bool held, bool express) =>
+        paid && (packed || (express && !held)) || express && held;
+}

@@ -33,6 +33,8 @@ const (
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 
 	UndeclaredKey = "config/undeclared-key"
+
+	MixedCondition = "readability/mixed-condition"
 )
 
 // Rules is the initial rule set.
@@ -119,6 +121,12 @@ var Rules = []rules.Rule{
 			"it does not prove the key is supplied in any deployment, nor that a declared key is",
 			"only literal names: a key built at run time, read through a wrapper or a config library is not seen",
 			"a commented-out assignment (# KEY=...) declares the key; a mention in docs or code comments does not"}},
+
+	{ID: MixedCondition, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "A condition whose && and || alternate: groups of one operator nested in a run of the other, deeper or more of them than defects.mixedCondition allows (default: 3 levels, or 3 nested groups). A flat run of one operator is never reported, however long.",
+		Limits: []string{"syntax only: what the operands mean, and whether a name would help, is a reader's call, so it is advisory",
+			"a negated group counts as its De Morgan dual (a && !(b || c) is flat); ternaries, ?? and bitwise operators are operands, not groups",
+			"each whole condition is measured on its own: a condition inside an operand (a lambda's, a call argument's) is another condition"}},
 }
 
 // Define adds the catalog to a registry.

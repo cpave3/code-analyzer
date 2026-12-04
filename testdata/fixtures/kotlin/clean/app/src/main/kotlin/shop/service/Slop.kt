@@ -35,3 +35,11 @@ class Slop(private val log: Logger) {
 interface Logger {
     fun warn(message: String, e: Throwable)
 }
+
+// ready names the parts of its condition.
+fun ready(paid: Boolean, packed: Boolean, held: Boolean, express: Boolean): Boolean {
+    val expressReady = express && !held
+    val shippable = paid && (packed || expressReady)
+    val heldExpress = express && held
+    return shippable || heldExpress
+}

@@ -66,3 +66,7 @@ internal fun internalUnused(): Int = 7
 interface Logger {
     fun warn(message: String, e: Throwable)
 }
+
+// ready alternates && and || four levels deep: readability/mixed-condition.
+fun ready(paid: Boolean, packed: Boolean, held: Boolean, express: Boolean): Boolean =
+    paid && (packed || (express && !held)) || express && held

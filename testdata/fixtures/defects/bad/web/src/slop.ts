@@ -32,3 +32,7 @@ console.log(run());
 console.log(size());
 flush();
 load().then((n) => console.log(n));
+
+// ready alternates && and || four levels deep: readability/mixed-condition.
+export const ready = (paid: boolean, packed: boolean, held: boolean, express: boolean) =>
+  (paid && (packed || (express && !held))) || (express && held);
