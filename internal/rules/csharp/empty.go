@@ -11,9 +11,8 @@ import (
 // parameters, and not partial (a generator may add the rest) or abstract.
 func emptyClass(c *rules.Context) {
 	c.EachNode(true, []string{"class_declaration"}, func(f *rules.File, n *sitter.Node) {
-		name := n.ChildByFieldName("name")
-		body := n.ChildByFieldName("body")
-		if name == nil || body != nil && (len(rules.Code(body)) > 0 || rules.HasComment(body)) {
+		name, body := n.ChildByFieldName("name"), n.ChildByFieldName("body")
+		if name == nil || body != nil && rules.HasContent(body) {
 			return
 		}
 		for _, ch := range rules.Named(n) {

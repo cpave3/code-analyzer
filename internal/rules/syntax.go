@@ -178,6 +178,9 @@ func Code(block *sitter.Node) []*sitter.Node {
 	return out
 }
 
+// HasContent reports a body that holds anything: code or a comment.
+func HasContent(body *sitter.Node) bool { return len(Code(body)) > 0 || HasComment(body) }
+
 // HasChild reports whether n has a direct child (named or not) of kind.
 func HasChild(n *sitter.Node, kind string) bool {
 	for i := uint(0); i < n.ChildCount(); i++ {

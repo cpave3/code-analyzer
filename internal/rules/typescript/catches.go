@@ -85,12 +85,9 @@ func logAndRethrow(c *rules.Context) {
 			name, stmts = caught(f, n), rules.Code(n.ChildByFieldName("body"))
 		}
 		if logRethrow(f, stmts, name) {
-			c.At(f, at, symbol(f, n), "log-rethrow:"+rules.Hash(rules.Tokens(f, at)), rethrowMessage(name), "")
+			c.At(f, at, symbol(f, n), "log-rethrow:"+rules.Hash(rules.Tokens(f, at)),
+				"the handler logs `"+name+"` and rethrows it unchanged: whoever handles it upstream will likely log it again. "+
+					"Log it here and handle it, or rethrow it (with context added), not both", "")
 		}
 	})
-}
-
-func rethrowMessage(name string) string {
-	return "the handler logs `" + name + "` and rethrows it unchanged: whoever handles it upstream will likely log it again. " +
-		"Log it here and handle it, or rethrow it (with context added), not both"
 }

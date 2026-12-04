@@ -177,6 +177,11 @@ func docAbove(g *commentGroup) bool {
 // that is a comment (commented-out code keeps its own comments).
 var trailing = regexp.MustCompile(`(?m)(?:^|\s)//.*$`)
 
+// readsAsCode reports comment text that has code characters and is not
+// prose by the checks below (no parse): commented-out code, for rules that
+// read comments as prose.
+func readsAsCode(text string) bool { return codeChars.MatchString(text) && !prose(text) }
+
 // prose rules out text that parses but reads as words. Comments inside it
 // are not read.
 func prose(text string) bool {
@@ -285,6 +290,19 @@ func paragraphs(lines []string) [][2]int {
 	return out
 }
 
+// codeIn is the code lines of a group's runs: how many, and their text.
+func codeIn(g *commentGroup, runs [][2]int) (n int, code string) {
+	for _, r := range runs {
+		for _, l := range g.lines[r[0]:r[1]] {
+			if t := strings.TrimSpace(l); t != "" {
+				n++
+				code += t + "\n"
+			}
+		}
+	}
+	return n, code
+}
+
 // CommentedOutCode reports comments that hold code: one finding per comment
 // group, at its first line of code.
 func CommentedOutCode(c *Context, cc CodeComments) {
@@ -294,20 +312,12 @@ func CommentedOutCode(c *Context, cc CodeComments) {
 			if len(runs) == 0 {
 				continue
 			}
-			n, code := 0, ""
-			for _, r := range runs {
-				for _, l := range g.lines[r[0]:r[1]] {
-					if strings.TrimSpace(l) != "" {
-						n++
-						code += strings.TrimSpace(l) + "\n"
-					}
-				}
-			}
-			at := g.at(runs[0][0])
+			n, code := codeIn(g, runs)
 			lines := "a line"
 			if n > 1 {
 				lines = fmt.Sprintf("%d lines", n)
 			}
+			at := g.at(runs[0][0])
 			c.At(f, at, cc.Symbol(f, at), "commented-out:"+Hash(code),
 				fmt.Sprintf("%s of commented-out code (`%s`): delete it, version control keeps the old version; if it shows an example, say so in prose around it", lines, Norm(strings.SplitN(code, "\n", 2)[0])), "")
 		}

@@ -90,7 +90,7 @@ func RestatingComments(c *Context, blocks map[string]bool, symbol SymbolOf) {
 	c.EachNode(false, sitterutil.CommentKinds, func(f *File, n *sitter.Node) {
 		next := statementBelow(f, n, blocks)
 		body := CommentBody(f.Text(n))
-		if next == nil || Tooling(body) || codeChars.MatchString(body) && !prose(body) || !Restates(body, f.Text(next)) {
+		if next == nil || Tooling(body) || readsAsCode(body) || !Restates(body, f.Text(next)) {
 			return
 		}
 		c.At(f, n, symbol(f, n), "restates:"+Norm(body)+"|"+Norm(f.Text(next)),
