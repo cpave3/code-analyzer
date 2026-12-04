@@ -40,3 +40,12 @@ export const ready = (paid: boolean, packed: boolean, held: boolean, express: bo
 // label nests a ternary in another's true branch: readability/nested-ternary.
 export const label = (paid: boolean, held: boolean, express: boolean) =>
   paid ? held ? "held" : express ? "express" : "standard" : "unpaid";
+
+// reload's catch only rethrows: defensive/useless-catch.
+export async function reload(): Promise<number> {
+  try {
+    return await load();
+  } catch (e) {
+    throw e;
+  }
+}

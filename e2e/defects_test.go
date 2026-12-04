@@ -143,7 +143,7 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 }
 
 // goGaps mirror the Go entries of knownGaps in internal/rules/all.
-var goGaps = map[string]bool{"readability/nested-ternary": true}
+var goGaps = map[string]bool{"readability/nested-ternary": true, "defensive/useless-catch": true}
 
 // csharpGaps mirror knownGaps in internal/rules/all.
 var csharpGaps = map[string]bool{

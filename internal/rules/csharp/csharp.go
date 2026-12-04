@@ -48,6 +48,8 @@ func Register(r *rules.Registry) error {
 			Note: "&& and || in binary expressions, parentheses and `!`, and `and`/`or` patterns; a LINQ predicate gets expression-safe advice"},
 		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,
 			Note: "catch blocks followed by more statements that only call Console.Write*, Debug/Trace or a log/logger member, or do that then return a constant"},
+		{Rule: catalog.UselessCatch, FileLocal: true, Check: uselessCatch,
+			Note: "the last catch clause of a try, without a `when` filter, whose only statement is `throw;` or `throw e;` for the caught `e`"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "methods and local functions whose block body is only `throw new NotImplementedException()`, another exception with a not-implemented message, or a TODO/FIXME comment; expression-bodied members are not checked"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,

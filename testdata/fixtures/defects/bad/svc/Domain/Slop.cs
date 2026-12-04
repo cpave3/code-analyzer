@@ -28,6 +28,19 @@ public class Slop
         }
         return n;
     }
+
+    // Parse's catch only rethrows: defensive/useless-catch.
+    public int Parse(string s)
+    {
+        try
+        {
+            return int.Parse(s);
+        }
+        catch (FormatException)
+        {
+            throw;
+        }
+    }
 }
 
 // Ready alternates && and || four levels deep: readability/mixed-condition.

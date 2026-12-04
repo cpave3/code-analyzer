@@ -36,6 +36,8 @@ const (
 
 	MixedCondition = "readability/mixed-condition"
 	NestedTernary  = "readability/nested-ternary"
+
+	UselessCatch = "defensive/useless-catch"
 )
 
 // Rules is the initial rule set.
@@ -115,6 +117,11 @@ var Rules = []rules.Rule{
 		Limits: []string{"syntactic and name-based, within one block's direct statements: a loop, switch or try between the two sites, a closure that references the name, its address being taken, or any reassignment cancels what was known",
 			"Go: a method call is not a dereference (methods may accept a nil receiver); only field reads and *x are",
 			"TypeScript: after a member read only null/undefined checks are reported, never !x (an empty string or 0 is falsy); a bound value must be const"}},
+
+	{ID: UselessCatch, Category: rules.CatDefensive, Severity: rules.Advisory,
+		Summary: "A catch that only rethrows the error it caught (`catch (e) { throw e }`, C# `catch { throw; }`): without it the error propagates the same way.",
+		Limits: []string{"a catch followed by another catch of the same try is not reported: rethrowing there keeps the later one from handling the error; neither is a C# catch with a `when` filter",
+			"Go and Rust have no exceptions: returning an error unchanged is how it propagates"}},
 
 	{ID: UndeclaredKey, Category: rules.CatConfig, Severity: rules.Advisory,
 		Summary: "Production code reads an environment variable by its literal name, and the declaration files the CodeEval config names (configKeys.declarations, dotenv format) do not declare it.",

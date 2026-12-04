@@ -61,6 +61,8 @@ func Register(r *rules.Registry) error {
 			Note: "functions whose block or expression body is only TODO(), throw NotImplementedError(...), another throw or error(...) whose message marks it unimplemented, or a TODO/FIXME comment"},
 		{Rule: catalog.NeedlessCheck, Check: needlessCheck,
 			Note: "a null check (== null, != null, ?., ?:, !!) of a parameter or local whose declared type is not nullable (type parameters excepted), or of a parameter or local val after an `if (x == null)` guard that returns, throws, breaks or continues, or after requireNotNull(x)/checkNotNull(x), earlier in the same block; a same-named declaration elsewhere in the function cancels it, and a type alias declared in the repository's Kotlin (it may stand for a nullable type) is not judged; a library's alias is not seen. The compiler warns about the first kind; it is reported because a build may not fail on warnings"},
+		{Rule: catalog.UselessCatch, FileLocal: true, Check: uselessCatch,
+			Note: "the last catch block of a try whose only statement is `throw e` for the caught `e`"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,
 			Note: "System.getenv(\"K\") (also java.lang.System, or getenv imported) with a literal key, in non-test files; System.getProperty reads JVM properties, not the environment, and is not read"},
 	}

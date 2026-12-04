@@ -54,6 +54,8 @@ func Register(r *rules.Registry) error {
 			Note: "catch blocks (without finally) followed by more statements, and .catch(cb)/.then(_, cb) callbacks whose result is used or awaited before more statements, that only call console.* or a log/logger value's log/error/warn/info/debug/trace, or do that then return a constant"},
 		{Rule: catalog.NeedlessCheck, FileLocal: true, Check: needlessCheck,
 			Note: "if conditions `!x`, `x`, `x == null`, `x === undefined` (and their negations), `x?.` and `x ?? …` after `const x = new T()`, an object, array, string or number literal; after an `if (!x) return/throw` or null guard; or (null checks, ?. and ?? only) after an unconditional `x.f` in an earlier statement of the same block"},
+		{Rule: catalog.UselessCatch, FileLocal: true, Check: uselessCatch,
+			Note: "catch clauses whose only statement is `throw e` for the caught `e`, and .catch(e => { throw e })/.then(_, e => { throw e }) callbacks"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "functions, methods and functions assigned to a variable whose body is only a thrown error whose message marks the body unimplemented or a TODO/FIXME comment; anonymous callbacks are not checked"},
 		{Rule: catalog.SuppressionDirective, FileLocal: true, Check: suppressionDirective,

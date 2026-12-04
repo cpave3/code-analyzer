@@ -262,6 +262,7 @@ var ruleActions = map[string]struct{ kind, verb string }{
 	catalog.LogAndContinue: {scorev2.ActHandle, "Handle or return the error"},
 	catalog.MixedCondition: {scorev2.ActCondition, "Name the parts of the condition"},
 	catalog.NestedTernary:  {scorev2.ActTernary, "Unnest the ternary"},
+	catalog.UselessCatch:   {scorev2.ActRedundant, "Remove the catch"},
 }
 
 // changeActions are what to do about a change, by what it is worth: reuse

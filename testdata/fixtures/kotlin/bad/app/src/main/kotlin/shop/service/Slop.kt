@@ -70,3 +70,12 @@ interface Logger {
 // ready alternates && and || four levels deep: readability/mixed-condition.
 fun ready(paid: Boolean, packed: Boolean, held: Boolean, express: Boolean): Boolean =
     paid && (packed || (express && !held)) || express && held
+
+// rethrown's catch only rethrows: defensive/useless-catch.
+fun rethrown(order: Order): Int {
+    try {
+        return order.lines.first().quantity
+    } catch (e: NoSuchElementException) {
+        throw e
+    }
+}
