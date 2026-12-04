@@ -8,6 +8,8 @@ or releases.
 
 ## Unreleased
 
+## 0.10.0 (2026-12-04)
+
 - **Releases.** `.github/workflows/release.yml`, run from `main` with
   `patch`, `minor` or `major`, raises the highest `vX.Y.Z` tag (0.9.3 when
   there is none), tests the commit with the CI workflow, stamps this file,
