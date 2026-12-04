@@ -34,7 +34,7 @@ export function sum(a: number, b: number): number {
   /* oldCall(a, b); */
   /** @example sum(1, 2) */
   // Completes tasks on its seeded target
-  // (campaign/qld/target);
+  // (orders/eu/seeded-target);
   // rerun only on a fresh seed.
   // console.error("could not load the user from the store", err);
   // old approach, kept for reference:
@@ -106,7 +106,7 @@ fun f(a: Int): Int {
     // if (x > 0) return x
     // check this value
     // A scrim over whatever is on screen; a tap outside closes it
-    // normalizeServerUrl reduces what the person typed to the origin
+    // normalizeAddress reduces what the person typed to the origin
     // (` + "`http://192.168.1.20:3080`" + `), the form every connection uses.
     return a
 }

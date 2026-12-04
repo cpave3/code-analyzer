@@ -253,7 +253,7 @@ var midSentence = regexp.MustCompile(`[A-Za-z,]$`)
 // runs finds the longest runs of code in lines[from:to]. A run that opens
 // with a parenthesis cannot start right after a line that ends
 // mid-sentence: that is the sentence going on ("the seeded target\n
-// (campaign/qld/target);"). Code under a line of prose ("TODO: restore\n
+// (orders/eu/seeded-target);"). Code under a line of prose ("TODO: restore\n
 // x = load();") is still code.
 func (cc CodeComments) runs(lines []string, from, to int) [][2]int {
 	codeLine := func(i int) bool { return codeChars.MatchString(lines[i]) }
