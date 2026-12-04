@@ -170,44 +170,37 @@ func collect(src []byte, g *cgroup, n *sitter.Node) {
 // comparisons are the operators a range check is made of.
 var comparisons = map[string]bool{"<": true, "<=": true, ">": true, ">=": true}
 
+// bound is one comparison read as an order: lo < hi (or <=), whatever way
+// round it was written.
+type bound struct{ lo, hi string }
+
+// asBound reads a comparison, through parentheses, as a bound.
+func asBound(src []byte, n *sitter.Node) (bound, bool) {
+	u, negated := unwrap(src, n)
+	if negated || u.Kind() != "binary_expression" {
+		return bound{}, false
+	}
+	op, l, r := u.ChildByFieldName("operator"), u.ChildByFieldName("left"), u.ChildByFieldName("right")
+	if op == nil || l == nil || r == nil || !comparisons[text(src, op)] {
+		return bound{}, false
+	}
+	b := bound{strings.Join(strings.Fields(text(src, l)), " "), strings.Join(strings.Fields(text(src, r)), " ")}
+	if t := text(src, op); t == ">" || t == ">=" {
+		b.lo, b.hi = b.hi, b.lo
+	}
+	return b, true
+}
+
 // isRange reports a pair of comparisons that bound one value from both
 // sides: lo <= x && x <= hi, x >= lo && x < hi.
 func isRange(src []byte, operands []*sitter.Node) bool {
 	if len(operands) != 2 {
 		return false
 	}
-	var sides [2][2]string
-	var dirs [2]int // +1: the left side is the smaller, -1: the larger
-	for i, o := range operands {
-		u, negated := unwrap(src, o)
-		if negated || u.Kind() != "binary_expression" {
-			return false
-		}
-		op, l, r := u.ChildByFieldName("operator"), u.ChildByFieldName("left"), u.ChildByFieldName("right")
-		if op == nil || l == nil || r == nil || !comparisons[text(src, op)] {
-			return false
-		}
-		sides[i] = [2]string{strings.Join(strings.Fields(text(src, l)), " "), strings.Join(strings.Fields(text(src, r)), " ")}
-		dirs[i] = 1
-		if t := text(src, op); t == ">" || t == ">=" {
-			dirs[i] = -1
-		}
-	}
-	// x is the side the two comparisons share; it must be bounded above
-	// by one and below by the other.
-	for a := 0; a < 2; a++ {
-		for b := 0; b < 2; b++ {
-			if sides[0][a] != sides[1][b] {
-				continue
-			}
-			// x on the left of a comparison with direction +1 (x < hi) is
-			// bounded above; on the right (lo < x), below.
-			above0 := (a == 0) == (dirs[0] == 1)
-			above1 := (b == 0) == (dirs[1] == 1)
-			return above0 != above1
-		}
-	}
-	return false
+	a, ok1 := asBound(src, operands[0])
+	b, ok2 := asBound(src, operands[1])
+	// The shared value is above one bound and below the other.
+	return ok1 && ok2 && (a.hi == b.lo || a.lo == b.hi)
 }
 
 // measure returns a group's depth, nested groups and operands, and
