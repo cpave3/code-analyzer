@@ -716,8 +716,9 @@ JSON report).
 | `incomplete/stub-body` | advisory | A production function or method whose whole body is a not-implemented marker: Go `panic("…not implemented…")` or a return of `errors.New`/`fmt.Errorf` with such a message; TS `throw new Error("not implemented")`; C# `throw new NotImplementedException()`; or only a TODO/FIXME comment. Messages match "not implemented", "not yet implemented", "unimplemented" or "TODO". Test files, interface and abstract declarations, closures and anonymous callbacks are not checked; a stub kept on purpose is reported too |
 | `defensive/needless-check` | advisory | A nil/null check an earlier statement of the same block already settles: the name was just bound to a value that cannot be nil (Go `&T{}`, `make`, `new`, a slice or map literal; TS `const x = new T()`, an object, array, string or number literal); an earlier early-exit guard (`if x == nil { return }`, `if (!x) throw`) already excluded it; or an earlier statement dereferenced it unconditionally (Go a field read or `*x`, not a method call, which may accept a nil receiver; TS `x.f`, after which only null/undefined checks, `?.` and `??` are reported, never `!x`). Check sites: `if x == nil`/`!= nil`; TS `!x`, `x`, `== null`, `=== undefined` and negations, `x?.`, `x ?? …`. Only direct statements of one block: a loop, switch or try between the sites, a closure referencing the name, `&x` or any reassignment cancels what was known. C# is a recorded gap (nullable reference types already cover it) |
 | `readability/mixed-condition` | advisory | A condition whose `&&` and `||` alternate: groups of one operator nested in a run of the other, 3 or more levels deep (`a || (b && (c || d))`) or with 3 or more such groups (`a || (b && c) || (d && e) || (f && g)`). A flat run of one operator passes however long it is, and so do ordinary guards (`a && (b || c)`, `(l || r) && (t || b)`). Parentheses around a group of the same operator change nothing; a negated group counts as its De Morgan dual (`a && !(b || c)` is flat); a range check (`lo <= x && x <= hi`) is one operand. The message lists the groups to name (inside the one big group, when the condition is a guard around one), says when a group relies on `&&` binding tighter than `||`, and asks for names: a local boolean or a small predicate named for the rule it checks. In C#, a condition inside a LINQ predicate (`.Where(...)`, `.Any(...)` …) is told to name its parts as query steps instead (chained `.Where`, a named `Expression<Func<T, bool>>` or an `IQueryable<T>` extension method), since EF does not translate a method or local inside the lambda. Limits: `defects.mixedCondition` (below) |
+| `readability/nested-ternary` | advisory | A ternary nested in another's condition or true branch, directly or in parentheses (`a ? b ? c : d : e`), or an else-if chain of ternaries (nested only in false branches) longer than `defects.nestedTernary.maxChain` (default 2: `a ? x : b ? y : z` passes, a third ternary is reported; 1 reports every chain, as ESLint's `no-nested-ternary` does). A ternary inside a call, a lambda or a JSX element within a branch is its own expression. TypeScript and C#; Go, Kotlin and Rust have no ternary operator (recorded gaps) |
 
-- **C#** implements 15 of the 22 (the comment rules, stub bodies, log-and-continue and mixed conditions too):
+- **C#** implements 16 of the 23 (the comment rules, stub bodies, log-and-continue and both readability rules too):
   - unused variable, unreachable code, unused private method, empty catch,
     and catch returning a constant;
   - tautological and un-awaited async assertions (xUnit, NUnit, MSTest,
@@ -729,7 +730,7 @@ JSON report).
   Unused usings, unused public API, the dependency rules and relaxed analysis
   configuration are recorded gaps: they need type resolution, `.csproj`
   package data or MSBuild evaluation. `codeeval rules` lists each gap.
-- **Kotlin** implements 20 of the 22; the undeclared and unused dependency
+- **Kotlin** implements 20 of the 23 (it has no ternary, so `readability/nested-ternary` is a recorded gap); the undeclared and unused dependency
   rules are recorded gaps (they need Gradle coordinates, version catalogs
   included, mapped to the packages each artifact provides). The Kotlin forms:
   - dead code: a single-name import whose name (or alias) the file never uses,
@@ -778,7 +779,7 @@ JSON report).
     warnings);
   - `System.getenv("K")` (undeclared key; `System.getProperty` reads JVM
     properties, not the environment).
-- **Rust** implements 21 of the 22; `defensive/needless-check` is a recorded
+- **Rust** implements 21 of the 23 (no ternary either); `defensive/needless-check` is a recorded
   gap (Rust has no null: references are never null and `Option` is
   unwrapped by pattern matching the compiler checks). Nothing is compiled
   or macro-expanded; a crate's targets and module tree come from
@@ -891,15 +892,16 @@ JSON report).
 
 ### Readability items
 
-`readability/mixed-condition` judges how a condition reads, which is a
-matter of taste, so it is advisory and never fails a check. It exists to
+`readability/mixed-condition` and `readability/nested-ternary` judge how
+code reads, which is a matter of taste, so they are advisory and never fail
+a check. It exists to
 steer agents: in change mode, `analyze` lists the readability findings a
 change introduced in a section of their own, **Readability**, one line per
 item with an ID (`[r-…]`), as judgement items are listed. Both stop hooks
 hand each one to the agent once at a stop that passes, without blocking,
 and list them beside anything that blocks. "Do this first" names them too
-(*Name the parts of the condition*). `codeeval-ignore
-readability/mixed-condition: <reason>` on or above the condition keeps it.
+(*Name the parts of the condition*, *Unnest the ternary*). `codeeval-ignore
+readability/<rule>: <reason>` on or above the code keeps it.
 
 What it asks for is a name per group, so the condition reads as one level:
 
@@ -931,6 +933,14 @@ reported. In Legato (Go and TypeScript, `29a388e7`): 549 mixed, 478 with
 one group; 40 reported. Two groups, such as
 `(l || r) && (t || b)`, mostly read well; a third level or a third group
 is where the samples got hard to follow.
+
+`readability/nested-ternary` asks for an if/else with early returns, a
+switch, or a name for the inner choice. Its chain limit,
+`defects.nestedTernary.maxChain` (default 2), lets a two-way else-if
+through: those are most nested ternaries (152 of 210 in Legato, 231 of 334
+in the private repository, mostly JSX), while ternaries nested in a
+condition or a true branch (35 and 58) and longer chains (23 and 45) are
+the ones reported. Raising `maxChain` is a reported relaxation.
 
 ## Configuring rules
 
@@ -966,7 +976,7 @@ level and what set it (`default`, the repository's file at a commit, or a
     "judgement/thin-wrapper": "off",
     "debt/length": "off"
   },
-  "defects": {"disable": ["incomplete/stub-body"], "mixedCondition": {"maxDepth": 2, "maxNested": 2}},
+  "defects": {"disable": ["incomplete/stub-body"], "mixedCondition": {"maxDepth": 2, "maxNested": 2}, "nestedTernary": {"maxChain": 2}},
   "judgement": {"disable": ["unused-option"], "movedCode": {"similarity": 0.9}},
   "complexity": {"hotspotCognitive": 20},
   "duplication": {"minTokens": 50},
@@ -1462,8 +1472,8 @@ effects.
 | Go | Supported: Tree-sitter adapter with symbols, complexity, fingerprints, package import graph (via the nearest `go.mod`) and name-based references |
 | TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) | Supported (since 0.2.0): Tree-sitter adapter (TSX grammar with TypeScript fallback) with functions, classes/methods, interfaces/types/enums and top-level arrow-function components/hooks; complexity; fingerprints; a directory-level import graph resolved via relative specifiers, `tsconfig` `paths` and workspace package names; name-based references |
 | C# (`.cs`) | Supported (since 0.8.0): Tree-sitter adapter (tree-sitter-c-sharp v0.23.5) with classes/structs/records/interfaces/enums (nested as Outer.Inner); methods, constructors, destructors, operators and properties/indexers with bodies; complexity (if/loops/switch sections/switch-expression arms/catch/ternary/&&/\|\|/??; lambdas and local functions count toward the enclosing member); fingerprints; a directory graph in which a `using` links only to the directories of that namespace that declare a type (or extension method) the file references, and only within its project or towards projects it references (`.csproj` `ProjectReference`, transitive), so an unused `using` adds no edge and impossible cross-project cycles cannot appear; name-based references. Defect rules: 10 of 16 (see `codeeval rules`) |
-| Kotlin (`.kt`, `.kts`) | Supported: Tree-sitter adapter (tree-sitter-kotlin v1.1.0) with classes (data, sealed, enum, value, annotation, inner), interfaces, objects, companion objects and type aliases (nested as Outer.Inner); functions, member and extension functions (an extension's container is its receiver), secondary constructors, init blocks and properties with accessor bodies; cognitive complexity (`when` counts once, as a switch; labelled `break`/`continue` add 1, `return@label` does not; an `else` that is an expression, `if (c) a else b`, adds nothing, as in SonarSource's Kotlin implementation; `?:` and `?.` add nothing); parameters without the extension receiver, default-valued ones counted; fingerprints; a directory graph from `package` and imports resolved to the directories of the repository's packages that declare the imported name, and same-package names used across directories, restricted to a Gradle module or the modules it depends on (`project(":x")` outside comments, test configurations and test source sets; transitive); name-based references, `$name` templates included. Tests: Gradle test source sets and `*Test.kt`, `*Tests.kt`, `*Spec.kt`. Known gaps: Java sources are not read; `fun interface` and a one-line body holding a property are grammar parse errors. Defect rules: 20 of 22 |
-| Rust (`.rs`) | Supported: Tree-sitter adapter (tree-sitter-rust v0.24.2) with free functions, impl methods and trait default methods, structs, enums, unions, traits and type aliases (items of an inline `mod x {}` named `x.Item`; trait impl methods under `<Type as Trait>`; `#[cfg]` variants of one item kept apart by their predicate); cognitive complexity (`if`/`if let`/`else`, `match` once, loops, `let`-`else`, runs of `&&`/`||`, labelled `break`/`continue`, direct recursion; closures and nested `fn`s nest; `?` is free; macro arguments are token trees and add nothing); parameters without `self`; fingerprints; a module-file graph from `use` declarations and `crate::`/`self::`/`super::`/crate-name paths, resolved through each Cargo target's `mod` tree (`#[path]` read, `pub use` re-exports followed) and across workspace crates a package depends on by path or workspace dependency; `mod` declarations are structure, not edges; name-based references, `{name}` format arguments included. Tests: `tests/`, `benches/`, `*_test.rs`, `tests.rs`, and inside source files every item under a cfg that requires test (`#[cfg(test)]`, `all(test, …)`; not `feature = "test"` or `any(test, unix)`) and every `#[test]`/`#[tokio::test]`-style function, which produce no symbols, references or imports. Defect rules: 21 of 22 |
+| Kotlin (`.kt`, `.kts`) | Supported: Tree-sitter adapter (tree-sitter-kotlin v1.1.0) with classes (data, sealed, enum, value, annotation, inner), interfaces, objects, companion objects and type aliases (nested as Outer.Inner); functions, member and extension functions (an extension's container is its receiver), secondary constructors, init blocks and properties with accessor bodies; cognitive complexity (`when` counts once, as a switch; labelled `break`/`continue` add 1, `return@label` does not; an `else` that is an expression, `if (c) a else b`, adds nothing, as in SonarSource's Kotlin implementation; `?:` and `?.` add nothing); parameters without the extension receiver, default-valued ones counted; fingerprints; a directory graph from `package` and imports resolved to the directories of the repository's packages that declare the imported name, and same-package names used across directories, restricted to a Gradle module or the modules it depends on (`project(":x")` outside comments, test configurations and test source sets; transitive); name-based references, `$name` templates included. Tests: Gradle test source sets and `*Test.kt`, `*Tests.kt`, `*Spec.kt`. Known gaps: Java sources are not read; `fun interface` and a one-line body holding a property are grammar parse errors. Defect rules: 20 of 23 |
+| Rust (`.rs`) | Supported: Tree-sitter adapter (tree-sitter-rust v0.24.2) with free functions, impl methods and trait default methods, structs, enums, unions, traits and type aliases (items of an inline `mod x {}` named `x.Item`; trait impl methods under `<Type as Trait>`; `#[cfg]` variants of one item kept apart by their predicate); cognitive complexity (`if`/`if let`/`else`, `match` once, loops, `let`-`else`, runs of `&&`/`||`, labelled `break`/`continue`, direct recursion; closures and nested `fn`s nest; `?` is free; macro arguments are token trees and add nothing); parameters without `self`; fingerprints; a module-file graph from `use` declarations and `crate::`/`self::`/`super::`/crate-name paths, resolved through each Cargo target's `mod` tree (`#[path]` read, `pub use` re-exports followed) and across workspace crates a package depends on by path or workspace dependency; `mod` declarations are structure, not edges; name-based references, `{name}` format arguments included. Tests: `tests/`, `benches/`, `*_test.rs`, `tests.rs`, and inside source files every item under a cfg that requires test (`#[cfg(test)]`, `all(test, …)`; not `feature = "test"` or `any(test, unix)`) and every `#[test]`/`#[tokio::test]`-style function, which produce no symbols, references or imports. Defect rules: 21 of 23 |
 | JS, Python, Swift, Java, SQL, shell | Recognised and counted as unsupported coverage |
 
 The Go adapter does not type-check, resolve interface dispatch or build a call

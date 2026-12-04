@@ -42,6 +42,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, csBlocks, symbol) },
 			Note: "comments in method bodies above a one-line statement"},
+		{Rule: catalog.NestedTernary, FileLocal: true, Check: func(c *rules.Context) { rules.NestedTernaries(c, "conditional_expression", symbol) },
+			Note: "conditional_expression (?:) nested directly or in parentheses"},
 		{Rule: catalog.MixedCondition, FileLocal: true, Check: func(c *rules.Context) { rules.MixedConditions(c, symbol, linqAdvice) },
 			Note: "&& and || in binary expressions, parentheses and `!`, and `and`/`or` patterns; a LINQ predicate gets expression-safe advice"},
 		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,

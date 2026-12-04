@@ -35,6 +35,7 @@ const (
 	UndeclaredKey = "config/undeclared-key"
 
 	MixedCondition = "readability/mixed-condition"
+	NestedTernary  = "readability/nested-ternary"
 )
 
 // Rules is the initial rule set.
@@ -127,6 +128,11 @@ var Rules = []rules.Rule{
 		Limits: []string{"syntax only: what the operands mean, and whether a name would help, is a reader's call, so it is advisory",
 			"a negated group counts as its De Morgan dual (a && !(b || c) is flat); a range check (lo <= x && x <= hi) is one operand; ternaries, ?? and bitwise operators are operands, not groups",
 			"each whole condition is measured on its own: a condition inside an operand (a lambda's, a call argument's) is another condition"}},
+
+	{ID: NestedTernary, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "A ternary nested in another's condition or true branch, directly or in parentheses (a ? b ? c : d : e), or a chain of ternaries nested only in false branches longer than defects.nestedTernary.maxChain (default 2: a ? x : b ? y : z passes, one more ternary is reported).",
+		Limits: []string{"direct nesting only, as ESLint's no-nested-ternary: a ternary inside a call, a lambda or a JSX element within a branch is its own expression",
+			"one finding per outermost ternary"}},
 }
 
 // Define adds the catalog to a registry.

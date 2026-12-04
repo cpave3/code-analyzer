@@ -135,6 +135,27 @@ type Defects struct {
 	// MixedCondition sets readability/mixed-condition's limits. Omitted
 	// when unset, so configuration hashes without it are unchanged.
 	MixedCondition MixedCondition `json:"mixedCondition,omitzero"`
+	// NestedTernary sets readability/nested-ternary's options. Omitted when
+	// unset, as MixedCondition is.
+	NestedTernary NestedTernary `json:"nestedTernary,omitzero"`
+}
+
+// NestedTernary: what readability/nested-ternary lets pass.
+type NestedTernary struct {
+	// MaxChain is the longest chain of ternaries nested only in false
+	// branches (a ? x : b ? y : z, which reads as else-if) that passes.
+	// 0 or left out: the default.
+	MaxChain int `json:"maxChain,omitempty"`
+}
+
+// Chain is MaxChain or its default: a two-way else-if passes.
+func (n NestedTernary) Chain() int { return cmp.Or(n.MaxChain, 2) }
+
+func (n NestedTernary) validate() error {
+	if n.MaxChain < 0 {
+		return fmt.Errorf("defects.nestedTernary.maxChain must be 1 or more (0 or left out: the default)")
+	}
+	return nil
 }
 
 // MixedCondition: how far && and || may alternate in one condition before
@@ -334,7 +355,7 @@ func decode(data []byte, c *Config) error {
 			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
 	}
-	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Defects.MixedCondition.validate()); err != nil {
+	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Defects.MixedCondition.validate(), c.Defects.NestedTernary.validate()); err != nil {
 		return err
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {

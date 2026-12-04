@@ -46,6 +46,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, tsBlocks, symbol) },
 			Note: "comments in function bodies above a one-line statement"},
+		{Rule: catalog.NestedTernary, FileLocal: true, Check: func(c *rules.Context) { rules.NestedTernaries(c, "ternary_expression", symbol) },
+			Note: "ternary_expression nested directly or in parentheses; JSX branches holding a ternary inside an element are not nested"},
 		{Rule: catalog.MixedCondition, FileLocal: true, Check: func(c *rules.Context) { rules.MixedConditions(c, symbol, nil) },
 			Note: "&& and || in binary expressions, parentheses and `!`; JSX guards (`a && <X/>`) are conditions too"},
 		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,

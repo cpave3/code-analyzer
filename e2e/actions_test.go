@@ -16,7 +16,7 @@ func TestAnalyzeListsActionsFirst(t *testing.T) {
 	r = cli(t, "analyze", "--repo", repos["defects"], "--config", scenarios["defects"].Config, "--base", "base", "--target", "bad", "--checks", "quick", "--no-cache")
 	head, _, _ = strings.Cut(r.stdout, "## Summary")
 	if !strings.Contains(head, "1. Delete: ") || strings.Count(head, ". Delete: ") != 8 ||
-		!strings.Contains(head, "\n29 more: 4 pieces of dead code to delete; 3 errors to handle or return; 3 stubs to implement or remove; 2 needless checks to remove; 6 comments to rewrite or delete; 3 conditions to give named parts; 8 dependencies to fix. Full list below.\n") {
+		!strings.Contains(head, "\n31 more: 4 pieces of dead code to delete; 3 errors to handle or return; 3 stubs to implement or remove; 2 needless checks to remove; 6 comments to rewrite or delete; 3 conditions to give named parts; 2 nested ternaries to rewrite; 8 dependencies to fix. Full list below.\n") {
 		t.Errorf("dead code the change left is an action; eight are listed and the rest summed up:\n%s", head)
 	}
 	r = cli(t, "analyze", "--repo", repos["complexity"], "--base", "base", "--target", "bad", "--checks", "quick", "--no-cache")
