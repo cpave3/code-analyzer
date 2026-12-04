@@ -60,6 +60,7 @@ const (
 	CatComments     = "comments"
 	CatIncomplete   = "incomplete"
 	CatDefensive    = "defensive"
+	CatReadability  = "readability"
 )
 
 // Rule is the language-neutral definition of a defect rule.

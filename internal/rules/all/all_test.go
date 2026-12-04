@@ -16,6 +16,7 @@ var knownGaps = map[string]map[string]string{
 	"dependencies/undeclared-dependency": {"csharp": "needs .csproj PackageReference and a namespace-to-package mapping"},
 	"dependencies/unused-dependency":     {"csharp": "needs .csproj PackageReference and a namespace-to-package mapping"},
 	"defensive/needless-check":           {"csharp": "C# nullability is mostly declared (nullable reference types) and checked by the compiler; a syntactic version would duplicate its warnings"},
+	"readability/nested-ternary":         {"go": "Go has no ternary operator", "kotlin": "Kotlin has no ternary operator: a conditional value is an if or when expression, whose branches are blocks on lines of their own", "rust": "Rust has no ternary operator: a conditional value is an if or match expression, whose branches are blocks on lines of their own"},
 	"guardrails/relaxed-analysis-config": {"csharp": "C# analysis settings live in .editorconfig severities and MSBuild properties (NoWarn, Nullable, TreatWarningsAsErrors) across imported .props files; normalising them needs MSBuild evaluation"},
 }
 

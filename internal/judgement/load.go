@@ -238,8 +238,17 @@ func (r *run) sites(c *callable) []site {
 func (c *callable) reachable(caller *callable, call call) bool {
 	g := c.file.g
 	here := g.samePlace(c.sym, caller.sym)
+	visible := here || !g.private(c.sym)
 	if c.sym.Kind == model.KindMethod {
-		return (call.member || g.implicitReceiver && here) && (here || !g.private(c.sym))
+		// A method is called on a receiver, or, where the grammar allows
+		// it, by its bare name from inside its own unit.
+		onReceiver := call.member || g.implicitReceiver && here
+		return onReceiver && visible
 	}
-	return !call.member && here || !g.private(c.sym) && !here
+	// A function is called by its bare name in its own unit, or from
+	// another where it is visible.
+	if here {
+		return !call.member
+	}
+	return visible
 }

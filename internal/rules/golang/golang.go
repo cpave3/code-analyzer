@@ -52,6 +52,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment except build, lint and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, goBlocks, funcName) },
 			Note: "// comments in function bodies above a one-line statement"},
+		{Rule: catalog.MixedCondition, FileLocal: true, Check: func(c *rules.Context) { rules.MixedConditions(c, funcName, nil) },
+			Note: "&& and || in binary expressions, parentheses and `!`"},
 		{Rule: catalog.LogAndContinue, FileLocal: true, Check: logAndContinue,
 			Note: "`if err != nil` branches without else whose statements are only log.Print*, slog.*, fmt.Print*, fmt.Fprint* to os.Stderr/os.Stdout or a log/logger value's Debug/Info/Warn/Error/Print/Log calls, followed by more statements; or such calls then `return nil` / zero values and a nil error in a function returning error"},
 		{Rule: catalog.NeedlessCheck, FileLocal: true, Check: needlessCheck,

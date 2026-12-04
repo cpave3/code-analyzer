@@ -18,13 +18,15 @@ const (
 	ActStub       = "stub"
 	ActCheck      = "check"
 	ActComment    = "comment"
+	ActCondition  = "condition"
+	ActTernary    = "ternary"
 	ActSimplify   = "simplify"
 	ActNarrow     = "narrow"
 	ActShorten    = "shorten"
 	ActDependency = "dependency"
 )
 
-var actionOrder = []string{ActReuse, ActDelete, ActHandle, ActStub, ActCheck, ActComment, ActSimplify, ActNarrow, ActShorten, ActDependency}
+var actionOrder = []string{ActReuse, ActDelete, ActHandle, ActStub, ActCheck, ActComment, ActCondition, ActTernary, ActSimplify, ActNarrow, ActShorten, ActDependency}
 
 // Action is one concrete thing to do about what a change introduced.
 type Action struct {
@@ -165,6 +167,10 @@ func remainder(as []Action) string {
 			part = plural(n, "needless check", "needless checks") + " to remove"
 		case ActComment:
 			part = plural(n, "comment", "comments") + " to rewrite or delete"
+		case ActCondition:
+			part = plural(n, "condition", "conditions") + " to give named parts"
+		case ActTernary:
+			part = plural(n, "nested ternary", "nested ternaries") + " to rewrite"
 		case ActSimplify:
 			part = fmt.Sprintf("%s above cognitive complexity %d (%s)", plural(n, "function", "functions"), limit, span(vals))
 		case ActNarrow:

@@ -29,3 +29,14 @@ public class Slop
         return n;
     }
 }
+
+// Ready alternates && and || four levels deep: readability/mixed-condition.
+public static class Shipping
+{
+    public static bool Ready(bool paid, bool packed, bool held, bool express) =>
+        paid && (packed || (express && !held)) || express && held;
+
+    // Label nests a ternary in another's true branch: readability/nested-ternary.
+    public static string Label(bool paid, bool held, bool express) =>
+        paid ? held ? "held" : express ? "express" : "standard" : "unpaid";
+}

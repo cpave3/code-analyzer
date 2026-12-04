@@ -55,6 +55,8 @@ func Register(r *rules.Registry) error {
 			Note: "every comment and KDoc except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, ktBlocks, symbol) },
 			Note: "comments in function bodies and lambdas above a one-line statement"},
+		{Rule: catalog.MixedCondition, FileLocal: true, Check: func(c *rules.Context) { rules.MixedConditions(c, symbol, nil) },
+			Note: "&& and || in binary expressions, parentheses and `!`"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "functions whose block or expression body is only TODO(), throw NotImplementedError(...), another throw or error(...) whose message marks it unimplemented, or a TODO/FIXME comment"},
 		{Rule: catalog.NeedlessCheck, Check: needlessCheck,

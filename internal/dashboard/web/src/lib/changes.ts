@@ -33,6 +33,14 @@ export interface Comparison {
   counts: Record<ChangeState, number>;
 }
 
+// changeState says how an item's debt moved: changes under 0.01 are rounding.
+function changeState(before: number | null, debt: number): ChangeState {
+  if (before == null) return "new";
+  if (debt > before + 0.01) return "up";
+  if (debt < before - 0.01) return "down";
+  return "same";
+}
+
 export function compare(now: GraphData, prev: GraphData | null): Comparison {
   const a = items(now);
   const b = prev ? items(prev) : null;
@@ -40,7 +48,7 @@ export function compare(now: GraphData, prev: GraphData | null): Comparison {
   const counts: Record<ChangeState, number> = { new: 0, up: 0, down: 0, same: 0 };
   for (const [id, x] of a) {
     const before = b ? (b.get(id)?.debt ?? null) : x.debt;
-    const state: ChangeState = before == null ? "new" : x.debt > before + 0.01 ? "up" : x.debt < before - 0.01 ? "down" : "same";
+    const state = changeState(before, x.debt);
     counts[state]++;
     states.set(id, { id, ...x, before, delta: before == null ? x.debt : x.debt - before, state });
   }

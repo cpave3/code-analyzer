@@ -385,7 +385,10 @@ func (is *islands) entryPoint(s *model.Symbol) bool {
 	if is.language(s.File) == goGrammar.id {
 		return s.Name == "main" || s.Name == "init" || s.Exported && !underInternal(s.File)
 	}
-	return configFile.MatchString(path.Base(s.File)) || s.Exported && (is.entries()[s.File] || conventional(s.File))
+	if configFile.MatchString(path.Base(s.File)) {
+		return true
+	}
+	return s.Exported && (is.entries()[s.File] || conventional(s.File))
 }
 
 // conventional: a framework loads the file by its path (route files, pages/).

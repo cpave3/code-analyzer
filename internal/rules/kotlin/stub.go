@@ -13,7 +13,10 @@ func stubExpression(f *rules.File, s *sitter.Node) bool {
 	switch s.Kind() {
 	case "call_expression":
 		nm, obj := callee(f, s)
-		return obj == nil && (nm == "TODO" || nm == "error" && rules.MarkedLiteral(f, s, "string_literal"))
+		if obj != nil {
+			return false
+		}
+		return nm == "TODO" || nm == "error" && rules.MarkedLiteral(f, s, "string_literal")
 	case "throw_expression":
 		if v := rules.Named(s); len(v) == 1 && v[0].Kind() == "call_expression" {
 			if nm, _ := callee(f, v[0]); nm == "NotImplementedError" {

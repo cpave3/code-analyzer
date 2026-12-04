@@ -33,6 +33,9 @@ const (
 	RelaxedAnalysisConfig = "guardrails/relaxed-analysis-config"
 
 	UndeclaredKey = "config/undeclared-key"
+
+	MixedCondition = "readability/mixed-condition"
+	NestedTernary  = "readability/nested-ternary"
 )
 
 // Rules is the initial rule set.
@@ -119,6 +122,17 @@ var Rules = []rules.Rule{
 			"it does not prove the key is supplied in any deployment, nor that a declared key is",
 			"only literal names: a key built at run time, read through a wrapper or a config library is not seen",
 			"a commented-out assignment (# KEY=...) declares the key; a mention in docs or code comments does not"}},
+
+	{ID: MixedCondition, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "A condition whose && and || alternate: groups of one operator nested in a run of the other, deeper or more of them than defects.mixedCondition allows (default: 3 levels, or 3 nested groups). A flat run of one operator is never reported, however long.",
+		Limits: []string{"syntax only: what the operands mean, and whether a name would help, is a reader's call, so it is advisory",
+			"a negated group counts as its De Morgan dual (a && !(b || c) is flat); a range check (lo <= x && x <= hi) is one operand; ternaries, ?? and bitwise operators are operands, not groups",
+			"each whole condition is measured on its own: a condition inside an operand (a lambda's, a call argument's) is another condition"}},
+
+	{ID: NestedTernary, Category: rules.CatReadability, Severity: rules.Advisory,
+		Summary: "A ternary nested in another's condition or true branch, directly or in parentheses (a ? b ? c : d : e), or a chain of ternaries nested only in false branches longer than defects.nestedTernary.maxChain (default 2: a ? x : b ? y : z passes, one more ternary is reported).",
+		Limits: []string{"direct nesting only, as ESLint's no-nested-ternary: a ternary inside a call, a lambda or a JSX element within a branch is its own expression",
+			"one finding per outermost ternary; a chain whose cases all compare one value is named a lookup (C#: an `x is A.B ? …` case parses as a member of the pattern in the grammar, so such a chain gets the general advice)"}},
 }
 
 // Define adds the catalog to a registry.

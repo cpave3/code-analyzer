@@ -165,6 +165,11 @@ checked too:
   from, so the next stops ask about them even after the base has moved, and
   not about code undone since. None are offered once the pull
   request is approved.
+- **Readability items:** a condition the change added whose `&&` and `||`
+  groups nest (`readability/mixed-condition`), or a nested ternary
+  (`readability/nested-ternary`), both advisory, is handed over the same
+  way, once, without blocking
+  ([Readability items](../../README.md#readability-items)).
 - **Escape hatches:** these keep the hook from trapping an agent in a fixing
   loop or forcing it to "fix" a false positive.
   - It blocks at most once per turn, except on an invalid repository

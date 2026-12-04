@@ -45,3 +45,8 @@ pub fn later() -> u32 {
 pub fn audit_topic() -> Option<String> {
     std::env::var("RS_AUDIT_TOPIC").ok()
 }
+
+/// Alternates && and || four levels deep: readability/mixed-condition.
+pub fn ready(paid: bool, packed: bool, held: bool, express: bool) -> bool {
+    paid && (packed || (express && !held)) || express && held
+}

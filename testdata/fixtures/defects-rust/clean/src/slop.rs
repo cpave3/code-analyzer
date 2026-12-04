@@ -22,3 +22,11 @@ pub fn save(path: &str, body: &str) -> std::io::Result<bool> {
 pub fn audit_topic() -> Option<String> {
     std::env::var("TRIM_SUFFIX").ok()
 }
+
+/// Names the parts of its condition.
+pub fn ready(paid: bool, packed: bool, held: bool, express: bool) -> bool {
+    let express_ready = express && !held;
+    let shippable = paid && (packed || express_ready);
+    let held_express = express && held;
+    shippable || held_express
+}

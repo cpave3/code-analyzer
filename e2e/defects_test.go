@@ -47,6 +47,9 @@ func TestDefectsEveryRuleAndLanguageDetects(t *testing.T) {
 	}
 	for _, rule := range catalog.Rules {
 		for _, l := range []string{"go", "typescript", "csharp"} {
+			if goGaps[rule.ID] && l == "go" {
+				continue
+			}
 			if csharpGaps[rule.ID] && l == "csharp" {
 				if seen[rule.ID+"|"+l] {
 					t.Errorf("%s is a recorded C# gap but reported a C# finding", rule.ID)
@@ -128,7 +131,7 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 		if strings.Contains(line, "  [") && !strings.HasPrefix(line, " ") {
 			rule = strings.Fields(line)[0]
 		}
-		if strings.Contains(line, "not implemented") && !(strings.Contains(line, "csharp") && csharpGaps[rule]) && !(strings.Contains(line, "kotlin") && kotlinGaps[rule]) && !(strings.Contains(line, "rust") && rustGaps[rule]) {
+		if strings.Contains(line, "not implemented") && !(strings.Contains(line, "go ") && goGaps[rule]) && !(strings.Contains(line, "csharp") && csharpGaps[rule]) && !(strings.Contains(line, "kotlin") && kotlinGaps[rule]) && !(strings.Contains(line, "rust") && rustGaps[rule]) {
 			t.Errorf("unexpected gap under %s: %s", rule, line)
 		}
 	}
@@ -138,6 +141,9 @@ func TestDefectsMarkdownAndRulesCommand(t *testing.T) {
 		}
 	}
 }
+
+// goGaps mirror the Go entries of knownGaps in internal/rules/all.
+var goGaps = map[string]bool{"readability/nested-ternary": true}
 
 // csharpGaps mirror knownGaps in internal/rules/all.
 var csharpGaps = map[string]bool{

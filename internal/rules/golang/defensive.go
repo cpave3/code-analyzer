@@ -125,7 +125,9 @@ func derefs(f *rules.File, s *sitter.Node) []string {
 	}
 	var out []string
 	rules.Walk(s, func(n *sitter.Node) bool {
-		if o := f.Text(n.ChildByFieldName("operator")); n.Kind() == "func_literal" || n.Kind() == "binary_expression" && (o == "&&" || o == "||") {
+		o := f.Text(n.ChildByFieldName("operator"))
+		conditional := n.Kind() == "binary_expression" && (o == "&&" || o == "||")
+		if n.Kind() == "func_literal" || conditional {
 			return false
 		}
 		if name := dereferenced(f, n); name != "" {

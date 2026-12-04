@@ -7,7 +7,10 @@ export const BANDS: Band[] = ["critical", "high", "medium", "low"];
 
 // Severity bands group v2 debt points per item; a reading aid, not calibrated.
 export function band(debt: number): Band {
-  return debt >= 25 ? "critical" : debt >= 10 ? "high" : debt >= 4 ? "medium" : "low";
+  if (debt >= 25) return "critical";
+  if (debt >= 10) return "high";
+  if (debt >= 4) return "medium";
+  return "low";
 }
 
 export const KIND_NAMES: Record<string, string> = {

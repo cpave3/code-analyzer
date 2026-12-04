@@ -56,6 +56,8 @@ func Register(r *rules.Registry) error {
 			Note: "every // and /* */ comment, doc comments included"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, blocks, symbol) },
 			Note: "comments in function bodies above a one-line statement"},
+		{Rule: catalog.MixedCondition, FileLocal: true, Check: func(c *rules.Context) { rules.MixedConditions(c, symbol, nil) },
+			Note: "&& and || in binary expressions, parentheses and `!`, and let chains (`if let … && …`)"},
 		{Rule: catalog.StubBody, FileLocal: true, Check: stubBody,
 			Note: "functions and methods whose body is only todo!(), unimplemented!(), panic! with a not-implemented message, or a TODO/FIXME comment; unreachable!() is not a stub (it states the path cannot happen); test code skipped"},
 		{Rule: catalog.UndeclaredKey, Check: undeclaredKey,

@@ -260,6 +260,8 @@ var findingActions = map[string]struct{ kind, verb string }{
 // category as a whole is not.
 var ruleActions = map[string]struct{ kind, verb string }{
 	catalog.LogAndContinue: {scorev2.ActHandle, "Handle or return the error"},
+	catalog.MixedCondition: {scorev2.ActCondition, "Name the parts of the condition"},
+	catalog.NestedTernary:  {scorev2.ActTernary, "Unnest the ternary"},
 }
 
 // changeActions are what to do about a change, by what it is worth: reuse
@@ -440,6 +442,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	fmt.Fprintln(w, demote(sec.Bytes()))
 	if r.check != nil {
 		scorev2.WriteJudgementMarkdown(w, r.check.Judgement, "#")
+		writeReadability(w, d)
 	}
 	sec.Reset()
 	fmt.Fprintln(w, "# Defects (rules/v1)")
@@ -510,6 +513,28 @@ func writeClones(w io.Writer, c *CloneSection, top int) {
 	}
 	for _, n := range c.Notes {
 		fmt.Fprintf(w, "- %s\n", n)
+	}
+	fmt.Fprintln(w)
+}
+
+// writeReadability lists the readability findings a change introduced as
+// items, one line each starting with its ID, as judgement items are, so a
+// hook hands each to the agent once. They are advisory: they fail nothing
+// unless defects fail on any finding.
+func writeReadability(w io.Writer, d *rules.Report) {
+	var items []rules.Finding
+	for _, f := range d.Findings {
+		if f.Category == rules.CatReadability && f.Change == "introduced" {
+			items = append(items, f)
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "# Readability (%d)\n\nNew code a reader has to work through. Advisory: fix it, or keep it with `codeeval-ignore <rule>: <reason>` above it.\n\n", len(items))
+	for _, f := range items {
+		h := sha256.Sum256([]byte(f.Rule + "\x00" + f.File + "\x00" + f.Key))
+		fmt.Fprintf(w, "- [r-%s] **%s** in `%s` at `%s:%d`: %s\n", hex.EncodeToString(h[:4]), f.Rule, f.Symbol, f.File, f.Line, f.Message)
 	}
 	fmt.Fprintln(w)
 }

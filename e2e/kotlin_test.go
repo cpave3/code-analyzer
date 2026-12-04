@@ -12,7 +12,7 @@ import (
 )
 
 // kotlinGaps mirror the Kotlin entries of knownGaps in internal/rules/all.
-var kotlinGaps = map[string]bool{"dependencies/undeclared-dependency": true, "dependencies/unused-dependency": true}
+var kotlinGaps = map[string]bool{"dependencies/undeclared-dependency": true, "dependencies/unused-dependency": true, "readability/nested-ternary": true}
 
 func kotlinDefects(t *testing.T, wantCode int, args ...string) *rules.Report {
 	t.Helper()

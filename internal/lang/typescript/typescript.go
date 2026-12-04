@@ -315,11 +315,16 @@ func (p *fileParser) typeDecl(n *sitter.Node, exported bool) {
 		ExactFP: fb.Exact(), StructFP: fb.Struct(), Tokens: fb.Tokens(), Signature: strings.TrimSuffix(n.Kind(), "_declaration"), InErrorRegion: p.inError(line(n), endLine(n))})
 }
 
+// loadsModule reports a callee that loads a module: import(...) or require(...).
+func (p *fileParser) loadsModule(fn *sitter.Node) bool {
+	return fn.Kind() == "import" || fn.Kind() == "identifier" && p.text(fn) == "require"
+}
+
 // dynamicImports records import("x") and require("x") with literal specifiers.
 func (p *fileParser) dynamicImports(n *sitter.Node) {
 	if n.Kind() == "call_expression" {
 		fn, args := n.ChildByFieldName("function"), n.ChildByFieldName("arguments")
-		if fn != nil && args != nil && (fn.Kind() == "import" || (fn.Kind() == "identifier" && p.text(fn) == "require")) && args.NamedChildCount() > 0 {
+		if fn != nil && args != nil && p.loadsModule(fn) && args.NamedChildCount() > 0 {
 			if a := args.NamedChild(0); a.Kind() == "string" {
 				p.pf.Imports = append(p.pf.Imports, model.Import{Path: unquote(p.text(a)), Line: line(n)})
 			}
@@ -419,7 +424,7 @@ var measureSpec = &sitterutil.MeasureSpec{
 		return (strings.HasSuffix(kind, "_statement") && kind != "statement_block") || kind == "lexical_declaration" || kind == "variable_declaration"
 	},
 	Nests: func(n *sitter.Node) bool {
-		return nestingKinds[n.Kind()] && !(n.Kind() == "if_statement" && n.Parent() != nil && n.Parent().Kind() == "else_clause")
+		return nestingKinds[n.Kind()] && !sitterutil.ElseIf(n, "if_statement", "else_clause")
 	},
 }
 

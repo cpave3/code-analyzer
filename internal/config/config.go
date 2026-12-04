@@ -11,6 +11,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -131,6 +132,54 @@ func (k ConfigKeys) validate() error {
 type Defects struct {
 	// Disable rule IDs or category prefixes (e.g. "dead-code/unused-export").
 	Disable []string `json:"disable,omitempty"`
+	// MixedCondition sets readability/mixed-condition's limits. Omitted
+	// when unset, so configuration hashes without it are unchanged.
+	MixedCondition MixedCondition `json:"mixedCondition,omitzero"`
+	// NestedTernary sets readability/nested-ternary's options. Omitted when
+	// unset, as MixedCondition is.
+	NestedTernary NestedTernary `json:"nestedTernary,omitzero"`
+}
+
+// NestedTernary: what readability/nested-ternary lets pass.
+type NestedTernary struct {
+	// MaxChain is the longest chain of ternaries nested only in false
+	// branches (a ? x : b ? y : z, which reads as else-if) that passes.
+	// 0 or left out: the default.
+	MaxChain int `json:"maxChain,omitempty"`
+}
+
+// Chain is MaxChain or its default: a two-way else-if passes.
+func (n NestedTernary) Chain() int { return cmp.Or(n.MaxChain, 2) }
+
+func (n NestedTernary) validate() error {
+	if n.MaxChain < 0 {
+		return fmt.Errorf("defects.nestedTernary.maxChain must be 1 or more (0 or left out: the default)")
+	}
+	return nil
+}
+
+// MixedCondition: how far && and || may alternate in one condition before
+// readability/mixed-condition reports it. A limit left out (or 0) is its
+// default.
+type MixedCondition struct {
+	// MaxDepth is the most alternating levels: 1 is a flat run, 2 one level
+	// of groups of the other operator inside it.
+	MaxDepth int `json:"maxDepth,omitempty"`
+	// MaxNested is the most groups of the other operator, at any level.
+	MaxNested int `json:"maxNested,omitempty"`
+}
+
+// Depth is MaxDepth or its default.
+func (m MixedCondition) Depth() int { return cmp.Or(m.MaxDepth, 2) }
+
+// Nested is MaxNested or its default.
+func (m MixedCondition) Nested() int { return cmp.Or(m.MaxNested, 2) }
+
+func (m MixedCondition) validate() error {
+	if m.MaxDepth < 0 || m.MaxNested < 0 || m.MaxDepth == 1 {
+		return fmt.Errorf("defects.mixedCondition: maxDepth must be 2 or more and maxNested 0 or more (0 or left out: the default)")
+	}
+	return nil
 }
 
 // Duplication thresholds.
@@ -306,7 +355,7 @@ func decode(data []byte, c *Config) error {
 			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
 	}
-	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate()); err != nil {
+	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Defects.MixedCondition.validate(), c.Defects.NestedTernary.validate()); err != nil {
 		return err
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {

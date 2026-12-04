@@ -390,7 +390,7 @@ func Fragments(cs []Callable, opt Options, near []Pair) []Pair {
 			if rb.File < ra.File || (rb.File == ra.File && rb.StartLine < ra.StartLine) {
 				ra, rb = rb, ra // stable order, as for near misses
 			}
-			if old, ok := best[k]; !ok || length > old.Shared || (length == old.Shared && (ra.StartLine < old.A.StartLine || (ra.StartLine == old.A.StartLine && rb.StartLine < old.B.StartLine))) {
+			if old, ok := best[k]; !ok || longerOrEarlier(length, ra, rb, old) {
 				best[k] = Pair{Kind: "fragment", Language: ca.Language, A: ra, B: rb, Shared: length, Key: k}
 			}
 		}
@@ -423,4 +423,17 @@ func periodic(run []int, maxPeriod int) bool {
 		}
 	}
 	return false
+}
+
+// longerOrEarlier reports whether a fragment of length tokens at ra and rb
+// should replace old as the pair's fragment: it shares more tokens, or as
+// many and starts earlier (in A, then in B), so the choice is stable.
+func longerOrEarlier(length int, ra, rb Ref, old Pair) bool {
+	if length != old.Shared {
+		return length > old.Shared
+	}
+	if ra.StartLine != old.A.StartLine {
+		return ra.StartLine < old.A.StartLine
+	}
+	return rb.StartLine < old.B.StartLine
 }
