@@ -33,6 +33,18 @@ tasks:
     cmds:
       - ./scripts/release.sh {{.CLI_ARGS}}
 
+  package:
+    desc: Build a release archive for this platform with its binary stamped VERSION (task package -- VERSION [OUT]; default OUT bin/dist)
+    cmds:
+      - ./scripts/package.sh {{.CLI_ARGS}}
+
+  release:run:
+    desc: Start the GitHub release workflow on main (task release:run -- patch|minor|major)
+    env:
+      GOFLAGS: ""
+    cmds:
+      - gh workflow run release.yml --ref main -f bump={{.CLI_ARGS}}
+
   link:
     desc: Build codeeval and symlink it into $GOBIN (defaults to $GOPATH/bin)
     cmds:

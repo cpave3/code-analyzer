@@ -1,0 +1,124 @@
+name: Release
+
+# Run from main (Actions > Release > Run workflow, or
+# `gh workflow run release.yml -f bump=minor`). It tests the commit, stamps
+# CHANGELOG.md's "Unreleased" section with the new version, pushes that
+# commit to main with the tag vX.Y.Z, builds an archive per platform and
+# publishes a GitHub release with the section as its notes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Releases are made from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::run the release from main, not $GITHUB_REF"
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version=$(scripts/next-version.sh "$BUMP")
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::tag v$version already exists"
+            exit 1
+          fi
+          scripts/changelog.sh notes > /dev/null
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$version ($BUMP)" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+
+  tag:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp the changelog, commit and tag
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          scripts/changelog.sh stamp "$VERSION" "$(date -u +%F)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "release: v$VERSION"
+          git tag -a "v$VERSION" -m "v$VERSION"
+          # Fails without pushing anything if main has moved since the run began.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
+
+  build:
+    needs: [plan, tag]
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.plan.outputs.version }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - id: package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: echo "archive=$(scripts/package.sh "$VERSION" "$RUNNER_TEMP/dist")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.runner }}
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ needs.plan.outputs.version }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          (cd dist && sha256sum *.tar.gz > checksums.txt)
+          scripts/changelog.sh notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" dist/*.tar.gz dist/checksums.txt \
+            --verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
