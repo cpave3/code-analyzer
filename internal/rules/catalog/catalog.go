@@ -37,7 +37,8 @@ const (
 	MixedCondition = "readability/mixed-condition"
 	NestedTernary  = "readability/nested-ternary"
 
-	UselessCatch = "defensive/useless-catch"
+	UselessCatch     = "defensive/useless-catch"
+	CommentedOutCode = "comments/commented-out-code"
 )
 
 // Rules is the initial rule set.
@@ -106,6 +107,12 @@ var Rules = []rules.Rule{
 		Summary: "A one-line comment directly above a one-line statement says nothing the statement does not: each of its content words (at least two) is a word of the statement's identifiers, keywords or operators.",
 		Limits: []string{"word matching after crude stemming, with a small stop list; a comment that adds a reason in other words is not reported",
 			"comments in function bodies only: doc comments on declarations are exempt; longer comments and multi-line statements are not checked"}},
+
+	{ID: CommentedOutCode, Category: rules.CatComments, Severity: rules.Advisory,
+		Summary: "A comment that holds code: its text parses with the file's own grammar (at the top level, in a function body or in a class body) and is not prose.",
+		Limits: []string{"prose that parses is filtered out: text without any of ; { } ( ) = [ ] := => ->, a label (\"Note: ...\", \"TODO: fix()\", a URL), a word followed by \" (\"; code that a filter catches, or that does not parse on its own, is missed",
+			"adjacent line comments are one group, tried whole and then paragraph by paragraph; a doc comment (///, //!, /** */, or a Go comment directly above a declaration whose whole text is not code) is not checked, so its examples are not reported",
+			"advisory: an example kept on purpose is reported too"}},
 
 	{ID: StubBody, Category: rules.CatIncomplete, Severity: rules.Advisory,
 		Summary: "A production callable whose whole body is a not-implemented marker (a panic, thrown error or returned error whose message says it is unimplemented, not yet implemented or TODO; C# NotImplementedException) or only a TODO/FIXME comment.",

@@ -3,6 +3,7 @@ function run(): number {
   let total = 1;
   // increment the total
   total++;
+  // total = total * 2;
   return total;
 }
 

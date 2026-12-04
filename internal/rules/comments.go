@@ -84,12 +84,13 @@ func statementBelow(f *File, n *sitter.Node, blocks map[string]bool) *sitter.Nod
 
 // RestatingComments reports a one-line comment, alone, directly above a
 // one-line statement in a block (one of blocks) whose content words all
-// occur in that statement: it says nothing the code does not.
+// occur in that statement: it says nothing the code does not. A comment
+// that reads as code is commented-out code, not a restatement.
 func RestatingComments(c *Context, blocks map[string]bool, symbol SymbolOf) {
 	c.EachNode(false, sitterutil.CommentKinds, func(f *File, n *sitter.Node) {
 		next := statementBelow(f, n, blocks)
 		body := CommentBody(f.Text(n))
-		if next == nil || Tooling(body) || !Restates(body, f.Text(next)) {
+		if next == nil || Tooling(body) || codeChars.MatchString(body) && !prose(body) || !Restates(body, f.Text(next)) {
 			return
 		}
 		c.At(f, n, symbol(f, n), "restates:"+Norm(body)+"|"+Norm(f.Text(next)),

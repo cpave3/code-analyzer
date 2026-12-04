@@ -8,6 +8,7 @@ import (
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
+	lts "github.com/cameron/code-evaluator/internal/lang/typescript"
 	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/catalog"
 )
@@ -42,6 +43,8 @@ func Register(r *rules.Registry) error {
 			Note: "expect(A).toBe/toEqual/toStrictEqual(A) and chai equal/eql forms, node:assert equal/deepEqual families, and constant truthiness assertions; .not chains are skipped"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "expect(...).resolves/.rejects chains used as a bare statement (neither awaited nor returned)"},
+		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
+			Note: "// and /* */ comments (JSDoc /** */ excluded); tried as a module and as a class body, TSX first"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, tsBlocks, symbol) },
@@ -660,3 +663,7 @@ func lostAsync(c *rules.Context) {
 		})
 	}
 }
+
+var codeComments = rules.CodeComments{Parse: lts.New().ParseSyntax, Wraps: [][2]string{{"", ""}, {"class _ {\n", "\n}"}}, Symbol: symbol}
+
+func commentedOut(c *rules.Context) { rules.CommentedOutCode(c, codeComments) }

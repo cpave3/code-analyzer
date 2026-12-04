@@ -76,6 +76,7 @@ fun rethrown(order: Order): Int {
     try {
         return order.lines.first().quantity
     } catch (e: NoSuchElementException) {
+        // log.warn("rethrown", e)
         throw e
     }
 }

@@ -10,6 +10,7 @@ import (
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
+	lgo "github.com/cameron/code-evaluator/internal/lang/golang"
 	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/catalog"
 )
@@ -48,6 +49,8 @@ func Register(r *rules.Registry) error {
 			Note: "//nolint comments (golangci-lint), with their linter list and explanation; scope as golangci-lint applies it: the line it trails, the whole file above the package clause, else the next declaration or statement"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
 			Note: "linters listed under linters.disable in .golangci.yml/.golangci.yaml (block or one-line flow list); a file whose list uses anchors, aliases, tags or flow mappings is skipped with a diagnostic; disable-all/default: none and per-issue exclusions are not reported"},
+		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
+			Note: "// and /* */ comments; tried as top-level declarations and as a function body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, funcName) },
 			Note: "every comment except build, lint and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, goBlocks, funcName) },
@@ -645,3 +648,7 @@ func lostAsync(c *rules.Context) {
 		})
 	}
 }
+
+var codeComments = rules.CodeComments{TabDoc: true, Parse: lgo.New().ParseSyntax, Wraps: [][2]string{{"package p\n", ""}, {"package p\nfunc _() {\n", "\n}"}}, Symbol: funcName}
+
+func commentedOut(c *rules.Context) { rules.CommentedOutCode(c, codeComments) }

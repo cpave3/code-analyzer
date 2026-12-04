@@ -50,3 +50,8 @@ pub fn audit_topic() -> Option<String> {
 pub fn ready(paid: bool, packed: bool, held: bool, express: bool) -> bool {
     paid && (packed || (express && !held)) || express && held
 }
+
+pub fn doubled(n: u32) -> u32 {
+    // let n = n * 2;
+    n
+}

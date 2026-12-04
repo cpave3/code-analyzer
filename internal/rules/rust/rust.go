@@ -52,6 +52,8 @@ func Register(r *rules.Registry) error {
 			Note: "#[allow(...)] and #[expect(...)] attributes and #![allow(...)] inner attributes (also inside #[cfg_attr(..., allow(...))]) with their lints and reason = \"...\": an inner attribute at the top of a file covers the whole file, an outer one its item or statement"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
 			Note: "Cargo.toml [lints.*] and [workspace.lints.*] entries set to allow; clippy.toml/.clippy.toml thresholds raised above Clippy's defaults; -A/--allow/--cap-lints in .cargo/config(.toml) rustflags"},
+		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
+			Note: "// and /* */ comments (doc comments ///, //! and /** */ excluded); tried as items, a function body and an impl body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
 			Note: "every // and /* */ comment, doc comments included"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, blocks, symbol) },
@@ -148,3 +150,7 @@ func tokenText(f *rules.File, toks []*sitter.Node) string {
 	}
 	return strings.Join(strings.Fields(string(f.Source()[toks[0].StartByte():toks[len(toks)-1].EndByte()])), " ")
 }
+
+var codeComments = rules.CodeComments{Parse: lrust.New().ParseSyntax, Wraps: [][2]string{{"", ""}, {"fn _() {\n", "\n}"}, {"impl _ {\n", "\n}"}}, Symbol: symbol}
+
+func commentedOut(c *rules.Context) { rules.CommentedOutCode(c, codeComments) }

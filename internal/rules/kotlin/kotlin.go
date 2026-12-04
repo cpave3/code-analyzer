@@ -51,6 +51,8 @@ func Register(r *rules.Registry) error {
 			Note: "@Suppress, @file:Suppress and @SuppressWarnings with their names (ktlint:, detekt: or compiler and IDE inspection names) and a trailing comment as the reason; //noinspection comments; // ktlint-disable comments (the line they trail, else to a ktlint-enable or the end of the file)"},
 		{Rule: catalog.RelaxedAnalysisConfig, Check: relaxedConfig,
 			Note: "detekt YAML (detekt*.yml/.yaml): rules and rule sets with active: false and build.maxIssues above 0; .editorconfig ktlint_* = disabled and disabled_rules; Android lint.xml issues with severity ignore; build.gradle(.kts): suppressWarnings = true, allWarningsAsErrors = false, ignoreFailures = true, abortOnError = false and lint disable lists"},
+		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
+			Note: "// and /* */ comments (KDoc /** */ excluded); tried as a file, a function body and a class body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
 			Note: "every comment and KDoc except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, ktBlocks, symbol) },
@@ -816,3 +818,7 @@ func lostAsync(c *rules.Context) {
 		})
 	}
 }
+
+var codeComments = rules.CodeComments{ProseKinds: []string{"infix_expression"}, Parse: lkt.New().ParseSyntax, Wraps: [][2]string{{"", ""}, {"fun _() {\n", "\n}"}, {"class _ {\n", "\n}"}}, Symbol: symbol}
+
+func commentedOut(c *rules.Context) { rules.CommentedOutCode(c, codeComments) }

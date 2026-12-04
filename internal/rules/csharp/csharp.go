@@ -14,6 +14,7 @@ import (
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
+	lcs "github.com/cameron/code-evaluator/internal/lang/csharp"
 	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/catalog"
 )
@@ -38,6 +39,8 @@ func Register(r *rules.Registry) error {
 			Note: "xUnit/NUnit/MSTest Assert.Equal/AreEqual/Same/NotEqual (and Assert.That(x, Is.EqualTo(x))) and FluentAssertions Should().Be/BeEquivalentTo comparing call-free identical expressions or two literals; Assert.True(true)/IsTrue(true)/False(false)"},
 		{Rule: catalog.LostAsyncAssertion, FileLocal: true, Check: lostAsync,
 			Note: "Assert.*Async(...) and FluentAssertions .Should()...Async() assertions used as a bare statement (not awaited)"},
+		{Rule: catalog.CommentedOutCode, FileLocal: true, Check: commentedOut,
+			Note: "// and /* */ comments (/// XML docs excluded); tried as a compilation unit, a class body and a method body"},
 		{Rule: catalog.ChangeNarration, FileLocal: true, Check: func(c *rules.Context) { rules.NarratingComments(c, symbol) },
 			Note: "every comment except lint, type-checker and codeeval directives"},
 		{Rule: catalog.RestatesCode, FileLocal: true, Check: func(c *rules.Context) { rules.RestatingComments(c, csBlocks, symbol) },
@@ -459,3 +462,7 @@ func lostAsync(c *rules.Context) {
 		})
 	}
 }
+
+var codeComments = rules.CodeComments{Parse: lcs.New().ParseSyntax, Wraps: [][2]string{{"", ""}, {"class _ {\n", "\n}"}, {"class _ { void _() {\n", "\n} }"}}, Symbol: symbol}
+
+func commentedOut(c *rules.Context) { rules.CommentedOutCode(c, codeComments) }

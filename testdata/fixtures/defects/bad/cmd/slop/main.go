@@ -11,6 +11,8 @@ func main() {
 	// increment the total
 	total++
 	println(total)
+	// save()
+	// flush()
 	save()
 	println(newBox().n)
 	flush()

@@ -10,6 +10,7 @@ public class Slop
         var total = 0;
         // increment the total
         total++;
+        // total = total * 2;
         return total;
     }
 
