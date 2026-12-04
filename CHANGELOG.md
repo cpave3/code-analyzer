@@ -1,8 +1,32 @@
 # Changelog
 
-All versions are local proof-of-concept builds; there is no remote or release.
+Releases are tagged `vX.Y.Z` and published on
+[GitHub](https://github.com/cpave3/code-analyzer/releases); the release
+workflow turns `## Unreleased` into the new version's section and uses it as
+the release notes. Versions up to 0.9.3-poc were local builds, without tags
+or releases.
 
 ## Unreleased
+
+- **Releases.** `.github/workflows/release.yml`, run from `main` with
+  `patch`, `minor` or `major`, raises the highest `vX.Y.Z` tag (0.9.3 when
+  there is none), tests the commit with the CI workflow, stamps this file,
+  pushes the release commit and tag, builds an archive per platform
+  (`linux_amd64`, `linux_arm64`, `darwin_arm64`) and publishes a GitHub
+  release with `checksums.txt` and this section as notes. New scripts:
+  `scripts/next-version.sh`, `scripts/changelog.sh` and
+  `scripts/package.sh` (`task package`); `task release:run` starts the
+  workflow. CI gained a `package` job that builds and packages a release on
+  each of those platforms.
+- **The version comes from the build.** A release binary reports its
+  release's version (set with `-ldflags -X`; `scripts/release.sh` stamps it
+  from `CODEEVAL_VERSION` and now builds with `-trimpath`). Any other build
+  reports `dev+<commit>`, with `.dirty` for uncommitted changes, where it
+  reported 0.9.3-poc. `tool.version` in reports follows.
+- **Documentation** no longer describes a proof of concept: the README has
+  Install (from a release), Build from source (without one host's paths), CI
+  and releases, and Open work; its read-only section is now "What it reads
+  and writes".
 
 - **Legato plugin** (`codeeval plugin install --tool legato`, LEG-760): a
   CodeEval button on each Legato agent's view opens the report on that

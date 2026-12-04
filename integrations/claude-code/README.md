@@ -1,6 +1,8 @@
-# Claude Code integration (templates)
+# Claude Code integration
 
-These files are templates. Nothing here is installed automatically.
+A skill and hooks for Claude Code. `codeeval hook install --tool
+claude-code` installs the hooks into a project ([Install into a
+project](#install-into-a-project)); the skill is copied by hand (below).
 
 ## Skill
 

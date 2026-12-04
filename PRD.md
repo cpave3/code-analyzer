@@ -1,7 +1,7 @@
 # PRD: Codebase-Aware Workflow Evaluator
 
 **Version:** v0 MVP  
-**Status:** Draft  
+**Status:** The original product brief, kept as written. The README describes the tool as built.  
 **Working name:** CodeEvaluator
 
 ## 1. Overview

@@ -4,7 +4,7 @@
 
 | Purpose | Choice | Why / trade-off |
 |---|---|---|
-| Language | Go 1.26 | Required by the PRD. Single static CLI. |
+| Language | Go 1.26 | Required by the PRD. One CLI binary; cgo (Tree-sitter) means it is not fully static. |
 | Parsing | `github.com/tree-sitter/go-tree-sitter` v0.25.0 (official bindings) + `github.com/tree-sitter/tree-sitter-go` v0.25.0, `tree-sitter-typescript` v0.23.2, `tree-sitter-c-sharp` v0.23.5 (v0.23.5 rather than v0.23.1: on a 5,221-file C# repository it parses all but 40 files, 34 of them generated with #if branches, against 122 for v0.23.1) | Required by the PRD. These are the official, maintained bindings, and grammars for TypeScript and C# exist for the same runtime. Trade-off: cgo, so a C compiler is needed to build. There was no toolchain blocker, so the prescribed parser was kept. `go/ast` would have been simpler for Go alone but would not generalise to TS/C#. |
 | TypeScript grammar | `github.com/tree-sitter/tree-sitter-typescript` v0.23.2 | Official grammar (TypeScript and TSX) for the same Tree-sitter runtime; added in 0.2.0, fetched once through the Go module proxy with checksum verification. Known grammar gaps seen on Legato: a semicolon-free interface member whose name starts with `in` (e.g. `in_review: number`) and `typeof import("…")` inside type arguments produce parse errors; affected symbols are excluded from duplication and the files are reported. |
 | Kotlin grammar | `github.com/tree-sitter-grammars/tree-sitter-kotlin` v1.1.0 | The maintained Kotlin grammar for this runtime. It has few fields (a call's callee and arguments, a function's body, an if's branches and a navigation's parts are read by position), so the shared cognitive walk and the judgement detectors take optional hooks for them, and `true`, `false`, `null`, `break` and `continue` parse as identifiers. Known gaps: `fun interface`, and a one-line body holding a property (`object O { val x = 1 }`), are parse errors; the affected symbols are excluded from duplication and the files are reported. |
@@ -12,12 +12,13 @@
 | Index | `modernc.org/sqlite` v1.63.0 | Pure-Go SQLite, so no second cgo dependency. Stores parse results and a queryable `symbol` table keyed by (adapter, adapter version, blob id). Unchanged blobs are never reparsed across snapshots, commits or runs. |
 | Git | `git` CLI | Required by the PRD. Uses plumbing only: `rev-parse`, `ls-tree -z`, `cat-file --batch`, `diff --name-status -M -z`, `rev-list --first-parent`, `ls-files -z`. |
 
-Toolchain used for development and verification: go1.26.0 installed by
-mise at `/home/cameron/.local/share/mise/installs/go/1.26.0/bin`, with
-`/usr/bin/gcc` 16.1.1 and `/usr/bin/git` 2.55.0, on the Bazzite 44 host (no
-container). Go is not on a minimal system `PATH`. Prefix `PATH` with that
-directory and set `GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=readonly` for
-an offline, reproducible build (see README → Build environment).
+Builds are offline and pinned: `GOTOOLCHAIN=local GOPROXY=off
+GOFLAGS=-mod=readonly`, with the module cache populated (README → Build from
+source). CI builds and tests with the Go version `go.mod` names and the
+runner's C compiler. A release is built natively on a GitHub runner per
+platform, since cgo rules out cross-compiling from one host, and the binary
+is stamped with the release's version through `-ldflags -X`
+(README → CI and releases).
 
 There are no other third-party dependencies. Line diffs (bounded Myers),
 glob matching, MinHash and Tarjan SCC are small in-process implementations.
@@ -162,7 +163,7 @@ the grammar what a node is, so a language is supported once it has a grammar.
   named as not reliably measured, and snapshot reports carry coverage.
 - **Deterministic output.** No timestamps, sorted findings, sorted maps, and deterministic Git identities in fixtures. A test
   asserts byte-identical JSON across cold-cache, warm-cache and no-cache runs.
-- **Safety.** See the README's read-only guarantees.
+- **Read-only evaluation.** See the README's "What it reads and writes".
 - **Configuration can come from the evaluated repository, from the base.**
   This replaced the earlier rule that configuration is never read from the
   evaluated repository. A project tunes checks where it works on them, in a

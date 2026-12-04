@@ -1,5 +1,5 @@
 // Package viz renders a scoring/v2 snapshot as a self-contained, interactive
-// HTML graph (POC): modules, debt-carrying callables, clone groups and import
+// HTML graph: modules, debt-carrying callables, clone groups and import
 // edges, in a force-directed "knowledge graph" view. The page has no external
 // dependencies, so it works offline.
 package viz
@@ -113,7 +113,7 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 	d := &Data{Schema: Schema, Scoring: scorev2.Version, Tool: report.ToolVersion, Repository: repo, Revision: rev,
 		Weights: a.Weights, Coverage: a.Coverage, Codebase: a.Codebase, Languages: a.Languages, Cycles: a.Cycles,
 		Notes: []string{
-			"POC view of scoring/v2-experimental debt: node size and colour are uncalibrated structural proxies, not quality verdicts",
+			"View of scoring/v2-experimental debt: node size and colour are uncalibrated structural proxies, not quality verdicts",
 			"callables shown carry complexity debt (hotspots: cognitive complexity above the threshold) or belong to a structural clone group; other callables are omitted",
 			"TypeScript complexity includes inline callbacks and JSX conditionals; cross-language sizes are not directly comparable",
 			"import edges are module (directory/package) level; architecture rules are only those configured",

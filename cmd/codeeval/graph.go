@@ -11,7 +11,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/viz"
 )
 
-// graphCmd writes the POC interactive debt graph for one revision.
+// graphCmd writes the interactive debt graph for one revision.
 func graphCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
 	fs.SetOutput(stderr)

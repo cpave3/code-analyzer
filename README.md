@@ -1,4 +1,4 @@
-# CodeEval (POC)
+# CodeEval
 
 A local, read-only Go CLI that measures code quality **in the context of the
 repository**: duplication against existing code, cognitive complexity,
@@ -7,8 +7,8 @@ change (or a snapshot) itself, not what an agent or workflow says about it.
 See [PRD.md](PRD.md) for the product brief, [TECH.md](TECH.md) for design and
 trade-offs, and [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
-This is a **proof of concept**. It measures structure. It never runs the
-evaluated code and makes no claim about correctness or design quality.
+It measures structure. It never runs the evaluated code and makes no claim
+about correctness or design quality.
 
 ## Commands at a glance
 
@@ -18,7 +18,7 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval score --base A --target B [--steps]` | Debt ledger for a change, where per-commit steps sum exactly to the net | v2 |
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
 | `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened, questions about its shape (`judgement/*`), and as information its exported API and dependency changes, test churn and what it could not measure. Exit 3 on failure | v2 |
-| `codeeval graph --rev R --output g.html` | Interactive offline debt graph (POC) | v2 |
+| `codeeval graph --rev R --output g.html` | Interactive offline debt graph | v2 |
 | `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt by component, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow); the check tally (`codeeval votes`) | v2 + `rules/v1` + `clones/v1` |
@@ -31,9 +31,10 @@ evaluated code and makes no claim about correctness or design quality.
 | `codeeval attribution --base A --target B --group-by model,harness,workflow [--defects]` | Per-step v2 debt deltas (and defects) grouped by commit provenance: which model, harness and workflow made each change | v2 (+ `rules/v1`) |
 | `codeeval languages` / `version` | Adapters and their limits, version | – |
 
-Languages: **Go** and **TypeScript** (Tree-sitter adapters). Other languages
-are counted as unsupported coverage, never scored as neutral. Claude Code
-templates (a skill and a Stop hook) are in
+Languages: **Go**, **TypeScript**, **C#**, **Kotlin** and **Rust**
+(Tree-sitter adapters; see [Languages](#languages)). Other languages are
+counted as unsupported coverage, never scored as neutral. The Claude Code
+skill and hooks are in
 [integrations/claude-code/](integrations/claude-code/README.md). Worked
 examples on a real repository are in [examples/legato/](examples/legato/).
 
@@ -46,9 +47,38 @@ historical records that can no longer be regenerated. v2 is an experimental,
 uncalibrated debt model; its debt should not be optimised on its own. The
 earlier 0–100 v2 score is gone: it could be raised by adding simple code.
 
-## Build and run
+## Install
 
-Requires Go 1.26+, git and a C compiler (Tree-sitter uses cgo).
+Each [GitHub release](https://github.com/cpave3/code-analyzer/releases) has
+an archive per platform (`linux_amd64`, `linux_arm64`, `darwin_arm64`) and a
+`checksums.txt`. An archive holds one folder: the `codeeval` binary, the
+Claude Code integration's README and skill, `legato-hook/` and
+`legato-plugin/`. The binary needs `git` at run time.
+
+Releases go in `~/.local/share/codeeval`, with a `current` link to the one in
+use. The Legato hook and plugin require that path, so moving the link
+upgrades them too:
+
+```bash
+v=1.0.0 p=linux_amd64
+mkdir -p ~/.local/share/codeeval ~/.local/bin
+cd ~/.local/share/codeeval
+gh release download "v$v" -R cpave3/code-analyzer -p "codeeval_${v}_$p.tar.gz" -p checksums.txt
+grep "codeeval_${v}_$p.tar.gz" checksums.txt | sha256sum -c    # macOS: shasum -a 256 -c
+tar -xzf "codeeval_${v}_$p.tar.gz"
+ln -sfn "codeeval_${v}_$p" current
+ln -sfn ~/.local/share/codeeval/current/codeeval ~/.local/bin/codeeval
+codeeval version
+```
+
+Then, if you use them: `codeeval hook install --tool claude-code` in a
+project, `codeeval hook install --tool legato`, and `codeeval plugin install
+--tool legato`.
+
+## Build from source
+
+Requires Go 1.26+, git and a C compiler (Tree-sitter uses cgo). Builds are
+not fully static, because the Tree-sitter grammars are C.
 
 With [Task](https://taskfile.dev) installed, `Taskfile.yml` sets the offline,
 pinned environment below (and `CGO_ENABLED=1`) for every task:
@@ -59,42 +89,28 @@ task install    # go install into $GOBIN / $GOPATH/bin
 task link       # build, then symlink $GOBIN/codeeval -> bin/codeeval
 task check      # build, gofmt check, vet, all tests
 task serve      # build and open the dashboard for this checkout (task serve -- PATH --max 100)
+task package -- 1.2.3   # a release archive for this platform in bin/dist
 task --list     # everything else: test:short, test:race, test:cover, analyze …
 ```
 
-Builds are not fully static, because the Tree-sitter grammars are C.
-
-### Build environment (where this POC was built and tested)
-
-| Tool | Location on the dev host | Notes |
-|---|---|---|
-| Go | `/home/cameron/.local/share/mise/installs/go/1.26.0/bin/go` (go1.26.0 linux/amd64) | Installed by **mise**, per user. It is on `PATH` only in shells where mise is activated, such as Cameron's normal terminal. It is not in `/usr/bin`. |
-| C compiler | `/usr/bin/gcc` (GCC 16.1.1) | Needed for cgo (Tree-sitter) |
-| git | `/usr/bin/git` (2.55.0) | |
-| OS | Bazzite 44 (Fedora Kinoite), on the host directly | No container or toolbox needed |
-| Go modules | `~/go/pkg/mod` (already populated) | The build works offline with `GOPROXY=off` |
-
-**`go: command not found` (exit 127) is a toolchain `PATH` setup issue, not a code failure.**
-A minimal `PATH` (`/usr/bin:/bin`) has no `go`, so the command fails before
-any code is compiled. Put the existing toolchain directory first; nothing
-needs installing globally:
+Without Task, set the same environment:
 
 ```bash
-cd /home/cameron/Projects/code-evaluator
-export PATH=/home/cameron/.local/share/mise/installs/go/1.26.0/bin:$PATH
-export GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=readonly   # offline, pinned toolchain, go.mod not modified
-go version                                   # go1.26.0 linux/amd64
+export CGO_ENABLED=1 GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=readonly
 go build -o bin/codeeval ./cmd/codeeval
 go vet ./... && go test -count=1 ./...
 ```
 
-This exact sequence was verified under `env -i HOME=$HOME PATH=<go dir>:/usr/bin:/bin`:
-build, vet and every test passed. The e2e tests themselves call `go` (to
-build the binary and to run `go test` in fixture variants), so the Go
-directory must be on `PATH`, not just invoked by absolute path. Without
-mise, any Go ≥ 1.26 plus gcc works. Point `PATH` at its `bin` instead.
-The scripts in `scripts/` need the same `PATH` and stop with a clear message
-if `go` is missing.
+`GOPROXY=off` needs the modules in the module cache; for a first build,
+run `go mod download` once without it. `GOTOOLCHAIN=local` uses the Go on
+`PATH` and never downloads another, and `-mod=readonly` leaves `go.mod` as it
+is. The e2e tests call `go` themselves (to build the binary and to run
+`go test` in fixture variants), so Go must be on `PATH`; the scripts in
+`scripts/` need it there too.
+
+A build from source reports its version as `dev+<commit>` (`.dirty` with
+uncommitted changes); release builds report their release's version. The
+version is `tool.version` in every report.
 
 ### Pinned, reproducible build
 
@@ -105,46 +121,46 @@ outside the repository:
 
 ```bash
 W=$(mktemp -d)
-git -c core.hooksPath=/dev/null clone -q --no-local /home/cameron/Projects/code-evaluator "$W/src"
+git -c core.hooksPath=/dev/null clone -q https://github.com/cpave3/code-analyzer "$W/src"
 git -C "$W/src" checkout -q --detach <commit>
-cd "$W/src" && env PATH=/home/cameron/.local/share/mise/installs/go/1.26.0/bin:/usr/bin:/bin \
-  GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=readonly CGO_ENABLED=1 \
+cd "$W/src" && env GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-mod=readonly CGO_ENABLED=1 \
   go build -trimpath -o "$W/bin/codeeval" ./cmd/codeeval
 sha256sum "$W/bin/codeeval"; go version -m "$W/bin/codeeval" | grep vcs
 ```
 
-The Legato cleanup pilot pins the build of `6639e38`:
-sha256 `e2ed35adaa66e85664fabf9a1dd71cb9a60b93a69df5c3d5e62ec284fba90229`
-(same host toolchain; reproduced independently). The Legato v1 reports used
-the frozen `scoring/v1` build of `5e0c679` (see
+The checksum depends on the Go and C toolchains as well as the commit. The
+Legato cleanup pilot pins the build of `6639e38` (go1.26.0, GCC 16.1.1,
+linux/amd64):
+sha256 `e2ed35adaa66e85664fabf9a1dd71cb9a60b93a69df5c3d5e62ec284fba90229`.
+The Legato v1 reports used the frozen `scoring/v1` build of `5e0c679` (see
 [examples/legato/EVIDENCE.md](examples/legato/EVIDENCE.md)). Don't rebuild a
 pinned binary from a different commit under the same name.
 
-```bash
-go build -o bin/codeeval ./cmd/codeeval
+## Usage
 
+```bash
 # Check a change (JSON + Markdown summary); debt and defects together with analyze
-bin/codeeval check --repo ../some-repo --base main --target HEAD \
+codeeval check --repo ../some-repo --base main --target HEAD \
   --output /tmp/check.json --summary /tmp/check.md
-bin/codeeval analyze --repo ../some-repo --base main --target HEAD
+codeeval analyze --repo ../some-repo --base main --target HEAD
 
 # Working-tree changes against a base: tracked files plus untracked files that
 # are not ignored (--untracked=false reads tracked files only)
-bin/codeeval check --repo ../some-repo --base HEAD --working-tree
+codeeval check --repo ../some-repo --base HEAD --working-tree
 
 # Net change plus a ledger per first-parent commit or merge in a window
-bin/codeeval score --repo ../some-repo --base <sha> --target <sha> --steps \
+codeeval score --repo ../some-repo --base <sha> --target <sha> --steps \
   --config my-rules.json --output /tmp/steps.json --summary /tmp/steps.md
 
-bin/codeeval languages   # adapters, capabilities, limits, unsupported languages
-bin/codeeval rules       # every named check and its level
+codeeval languages   # adapters, capabilities, limits, unsupported languages
+codeeval rules       # every named check and its level
 ```
 
 Flags: `--config FILE` (JSON, `configVersion: 1`), `--format md|json|none`
 (stdout), `--cache-dir DIR` (SQLite index, default `$XDG_CACHE_HOME/codeeval`),
 `--no-cache`. Output is deterministic.
 
-### Read-only guarantees
+### What it reads and writes
 
 The evaluated repository is only read through Git plumbing (`ls-tree`,
 `cat-file --batch`, `diff --name-status -z`). The tool never checks out,
@@ -174,7 +190,7 @@ scripts or hooks. It also:
 The e2e tests fingerprint refs, status, stash, worktrees and every file
 (content and mtime) before and after each run.
 
-These guarantees are about evaluating. Writing is explicit, and says where:
+That is evaluating. Writing is explicit, and says where:
 `hook install` writes the hooks (in `.claude/` or Legato's folder). The
 tally is **off by default**, and then no check writes anything to the
 repository: `analyze --tally` (which the hooks pass) is a no-op and `vote`
@@ -385,8 +401,8 @@ target, steps, acceptance criteria and caution.
 - **Requires judgement:** see [below](#requires-judgement). Never part of a
   failure.
 
-JSON schemas are `codeeval.explain/v2` and `codeeval.check/v2`. Claude Code
-templates (a skill and a Stop hook) are in
+JSON schemas are `codeeval.explain/v2` and `codeeval.check/v2`. The Claude Code
+skill and hooks are in
 [integrations/claude-code/](integrations/claude-code/README.md), with Legato
 samples in `examples/legato/fix/`. The remediation text is rule-based guidance,
 not a guarantee. The numbers are uncalibrated structural proxies, and nothing
@@ -634,11 +650,10 @@ the default branch. `CODEEVAL_CONFIG` is laid over it. When the file there
 is not valid, both block every stop, outside the block budget, until it is
 fixed ([Configuring rules](#configuring-rules)).
 
-**Releases:** `scripts/release.sh [DIR]` (`task release`) builds a release
-folder: the binary, its README and skill, and `legato-hook/`, whose `HOOK.yaml`
-requires `~/.local/share/codeeval/current`.
+A release's `legato-hook/` requires `~/.local/share/codeeval/current`
+([Install](#install)).
 
-## Debt graph view (POC)
+## Debt graph view
 
 ```bash
 codeeval graph --repo PATH --rev REV --output debt-graph.html [--json data.json] [--max-callables N] [--config FILE]
@@ -1544,7 +1559,7 @@ omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged. Reports also name the configuration files
 used (`config`), which is left out when there are none.
 
-## Proof of value
+## Fixtures and evidence
 
 ### Fixtures
 
@@ -1611,32 +1626,64 @@ The same folder holds, each linked from `EVIDENCE.md`:
   (`ts/`), which records partial coverage and parser gaps;
 - the debt graph (`viz/`) and sample factor reports and PR checks (`fix/`).
 
-## POC scope and deferred PRD work
+## Open work
 
-Done here:
-- **Inputs and index:** Git change input (refs and working tree), Tree-sitter
-  Go and TypeScript adapters, and a SQLite parse/symbol index keyed by blob.
-- **scoring/v1** (removed; its signals carried into v2): change-attributed
-  −2…+2 scores per analyzer.
-- **v2 (experimental):** snapshot debt per module and language, telescoping
-  deltas, advisory gates, scoped factor reports with remediation, a PR check
-  with API, dependency and coverage context, and the graph view.
-- **Integration:** Claude Code skill and hook templates.
-
-Deferred:
-
-- C# adapter
 - calibrating v2 weights and thresholds (per language), and percentile bands
   from a repository's own history
-- rule types the config cannot express (allow-lists, stdlib-only,
-  symbol-level), and TypeScript architecture rules for real projects
+- rule types the config cannot express (stdlib-only, symbol-level), and
+  TypeScript architecture rules for real projects
 - type-resolved references and a call graph (references are name-based)
 - detecting lines moved within a file (only symbol moves are detected)
-- cognitive complexity
 - an optional LLM judgment layer (PRD phase 6); remediation text is
-  rule-based today
+  rule-based
 - a correctness signal from independently run tests
-- calibrating any score against human review
+- calibrating any measure against human review
+- Windows and `darwin_amd64` release builds
+
+## CI and releases
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull
+request:
+
+- **go:** gofmt, `go vet` and every test (unit, contract and e2e) on Linux.
+- **package:** `scripts/package.sh` on each platform a release ships
+  (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-latest`): it builds the
+  release folder with a stamped version, checks that `codeeval version`
+  reports it, and archives it.
+- **web:** the dashboard page's type check, lint, unit tests and builds, and
+  that the committed builds (`dist`, the Legato plugin's page) are what the
+  sources build.
+
+`.github/workflows/release.yml` makes a release. Run it from `main` with
+the part of the version to raise:
+
+```bash
+task release:run -- minor     # or: gh workflow run release.yml --ref main -f bump=minor
+```
+
+1. **plan:** the version is the highest `vX.Y.Z` tag with that part raised
+   (`scripts/next-version.sh`; without a tag the base is 0.9.3, the last
+   untagged version, so the first `major` is 1.0.0). It stops if the tag
+   exists or `CHANGELOG.md` has nothing under `## Unreleased`.
+2. **test:** the whole CI workflow on that commit.
+3. **tag:** `scripts/changelog.sh stamp` turns `## Unreleased` into
+   `## X.Y.Z (date)` under a new, empty `## Unreleased`, and the commit
+   `release: vX.Y.Z` and the annotated tag `vX.Y.Z` are pushed together. If
+   `main` moved since the run began, the push fails and nothing is
+   published.
+4. **build:** `scripts/package.sh X.Y.Z` on each platform, from the tag.
+5. **publish:** a GitHub release `vX.Y.Z` with the archives,
+   `checksums.txt` (SHA-256) and the version's changelog section as its
+   notes.
+
+So every change that should be in the notes goes under `## Unreleased` in
+`CHANGELOG.md` as it lands. The tag step pushes to `main` with the
+workflow's token: branch protection that refuses that push stops the
+release at that step. A run that fails after the tag is pushed (a build or
+the publish) is finished with *Re-run failed jobs*.
+
+`scripts/release.sh [DIR]` (`task release`) builds the same folder for this
+machine without archiving it; `CODEEVAL_VERSION=X.Y.Z` stamps its binary.
 
 ## Dogfooding in this repository
 
@@ -1653,12 +1700,12 @@ them as provenance notes. Run `codeeval attribution` to read them.
 
 ## For agents working on this repository
 
-`main` is the integration branch (the POC was built on
-`poc/go-first-evaluator` and merged into it). There is no remote.
+`main` is the integration branch; the repository is
+[cpave3/code-analyzer](https://github.com/cpave3/code-analyzer) on GitHub.
 
 This project's learnings, pitfalls and open threads are kept in the engram
 identity **`assayer`**. Run `engram --as assayer boot` at the start of a
 session and `engram recall "<query>" --as assayer` before assuming. Build and
 test with the offline environment described under
-[Build environment](#build-environment-where-this-poc-was-built-and-tested).
+[Build from source](#build-from-source).
 Never modify a repository you evaluate.
