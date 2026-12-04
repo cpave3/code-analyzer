@@ -8,6 +8,8 @@ or releases.
 
 ## Unreleased
 
+## 0.11.0 (2026-12-04)
+
 - **`readability/mixed-condition`** (advisory, new category `readability`):
   a condition whose `&&` and `||` alternate, groups of one operator nested
   in a run of the other, 3 or more levels deep or with 3 or more such
