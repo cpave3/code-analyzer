@@ -5,6 +5,10 @@
 #
 #   scripts/release.sh [DIR]   (default bin/release/<short commit>)
 #
+# CODEEVAL_VERSION=X.Y.Z stamps the binary with that version (`codeeval
+# version`, and tool.version in every report); without it the binary is a
+# dev build named by its commit.
+#
 # To install it, put the folder in ~/.local/share/codeeval and move the
 # `current` link there to it: that is the path the hook's HOOK.yaml and the
 # plugin's PLUGIN.yaml require, and `codeeval hook install --tool legato` and
@@ -17,7 +21,11 @@ dir=$(cd "$dir" && pwd)
 if [ -n "${CODEEVAL_RELEASE_BIN:-}" ]; then   # an already built binary (tests)
   cp "$CODEEVAL_RELEASE_BIN" "$dir/codeeval"
 else
-  (cd "$root" && go build -o "$dir/codeeval" ./cmd/codeeval)
+  ldflags=
+  if [ -n "${CODEEVAL_VERSION:-}" ]; then
+    ldflags="-X github.com/cameron/code-evaluator/internal/report.ToolVersion=$CODEEVAL_VERSION"
+  fi
+  (cd "$root" && go build -trimpath -ldflags "$ldflags" -o "$dir/codeeval" ./cmd/codeeval)
 fi
 cp "$root/integrations/claude-code/README.md" "$dir/README.md"
 cp "$root/integrations/claude-code/skills/codeeval-complexity/SKILL.md" "$dir/SKILL.md"

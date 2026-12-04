@@ -2,12 +2,48 @@
 // the revisions a report pins.
 package report
 
+import "runtime/debug"
+
 // Schema is the scoring/v1 report format, which is no longer produced;
 // `codeeval version` still prints it so that line stays as it was.
 const Schema = "codeeval.report/v1"
 
-// ToolVersion is the evaluator version.
-const ToolVersion = "0.9.3-poc"
+// ToolVersion is the evaluator version. A release build sets it to the
+// release's version (scripts/release.sh with CODEEVAL_VERSION) through
+// -ldflags "-X github.com/cameron/code-evaluator/internal/report.ToolVersion=X.Y.Z".
+// Any other build is "dev", followed by the commit Go recorded it was built
+// from, if any: dev+b05b4b4, or dev+b05b4b4.dirty with uncommitted changes.
+var ToolVersion = "dev"
+
+func init() {
+	if ToolVersion != "dev" {
+		return
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		ToolVersion = devVersion(info.Settings)
+	}
+}
+
+// devVersion names a build that no release stamped by its commit.
+func devVersion(settings []debug.BuildSetting) string {
+	rev, dirty := "", false
+	for _, s := range settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if len(rev) < 7 {
+		return "dev"
+	}
+	v := "dev+" + rev[:7]
+	if dirty {
+		v += ".dirty"
+	}
+	return v
+}
 
 // Tool identifies the producer.
 type Tool struct {
