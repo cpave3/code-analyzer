@@ -62,3 +62,14 @@ func Restart(s *Store, id string) string {
 func Restarter(s *Store) func(string) string { return s.restart }
 
 func (s *Store) restart(id string) string { return Restart(s, id) }
+
+// Stale reports a row to drop.
+func Stale(row string) bool {
+	return row != "" && expired(row)
+}
+
+// expired is a predicate named for the rule it checks, the shape
+// readability/mixed-condition asks for: not a thin wrapper.
+func expired(row string) bool {
+	return strings.HasPrefix(row, "tmp.") || strings.HasSuffix(row, ".lock") && row != ".lock"
+}

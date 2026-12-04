@@ -14,7 +14,7 @@ func thinWrappers(r *run, cfg config.Judgement) []found {
 	for _, c := range r.fresh {
 		g := c.file.g
 		n := g.statements(c.body)
-		if !g.private(c.sym) || !cfg.ThinWrapper.Tiny(n, len(tokens(g, c.body, c.file.src))) || r.named(c.sym, model.ClassTest) > 0 {
+		if !g.private(c.sym) || !cfg.ThinWrapper.Tiny(n, len(tokens(g, c.body, c.file.src))) || r.named(c.sym, model.ClassTest) > 0 || namedPredicate(c) {
 			continue
 		}
 		// Any other use of the name (a value, a same-named method) may be

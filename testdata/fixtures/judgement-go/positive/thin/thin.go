@@ -32,3 +32,13 @@ func Restart(s *Store, id string) string {
 	}
 	return strings.ToUpper(row)
 }
+
+// Stale reports a row to drop.
+func Stale(row string) bool {
+	return row != "" && cond2(row)
+}
+
+// cond2 is a predicate whose name says only that it is a piece.
+func cond2(row string) bool {
+	return strings.HasPrefix(row, "tmp.") || strings.HasSuffix(row, ".lock") && row != ".lock"
+}

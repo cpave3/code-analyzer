@@ -55,7 +55,7 @@ func wantSignals(t *testing.T, what string, got []string, want ...string) {
 // A new private function with one caller, a tiny body and no test of its own.
 func TestJudgementThinWrapper(t *testing.T) {
 	c, _ := judged(t, "judgement-go", "positive")
-	wantSignals(t, "go", signals(c, "thin-wrapper"), "trimmed thin-wrapper")
+	wantSignals(t, "go", signals(c, "thin-wrapper"), "trimmed thin-wrapper", "cond2 thin-wrapper")
 	for _, it := range c.Judgement.Items {
 		if it.Symbol == "trimmed" && (it.File != "thin/thin.go" || it.StartLine != 23 || !strings.Contains(it.Signals[0].Detail, "Resume") ||
 			it.Signals[0].Question != "Did this name add meaning, or only move a line?") {
@@ -316,10 +316,10 @@ func TestJudgementConfig(t *testing.T) {
 	}{
 		{"disable", `"disable": ["thin-wrapper", "flat-split"]`, []string{"extras unrelated-tuple", "guarded unrelated-tuple", "Problems literal-check-loop", "shipping moved-code", "extras moved-code"}, 0},
 		{"thresholds", `"thinWrapper": {"maxStatements": 1}, "unrelatedTuple": {"minResults": 3}, "literalCheckLoop": {"minChecks": 3}, "movedCode": {"minTokens": 60}`,
-			[]string{"trimmed thin-wrapper", "Price flat-split"}, 0},
+			[]string{"trimmed thin-wrapper", "Price flat-split", "cond2 thin-wrapper"}, 0},
 		{"similarity", `"disable": ["thin-wrapper", "unrelated-tuple", "literal-check-loop"], "movedCode": {"similarity": 1}`, []string{}, 0},
 		{"accept", `"accept": [{"detector": "thin-wrapper", "path": "thin/**", "reason": "named steps"}, {"symbol": "extras", "reason": "read together"}]`,
-			[]string{"Problems literal-check-loop", "Price flat-split", "guarded unrelated-tuple"}, 3},
+			[]string{"Problems literal-check-loop", "Price flat-split", "guarded unrelated-tuple"}, 4},
 	} {
 		c, _ := judged(t, "judgement-go", "positive", "--config", writeConfig(t, `{"configVersion": 1, "judgement": {`+tc.body+`}}`))
 		wantSignals(t, tc.name, signals(c), tc.want...)
