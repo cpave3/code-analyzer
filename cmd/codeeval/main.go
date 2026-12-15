@@ -24,6 +24,7 @@ Usage:
   codeeval check    --repo PATH --base REV (--target REV | --working-tree) [--path P ...] [--fail-on new-debt|net-debt|gates|structure|none] [--debt-budget N] [--top N]
                                                                                     (PR check: factors introduced/worsened; exit 3 on failure)
   codeeval graph    --repo PATH --rev REV --output FILE.html [--json FILE] [--max-callables N] [--config FILE]   (debt graph view)
+  codeeval map      --repo PATH (--base REV (--target REV | --working-tree) [--refs NAME ...] | --rev REV) [--output FILE.html] [--json FILE]   (change map: areas → projects → files → symbols, clusters, folds, wiring, ≈ callers)
   codeeval defects  --repo PATH (--rev REV | --base REV (--target REV | --working-tree)) [--rule ID ...] [--path P ...] [--fail-on gate|any|none] [--top N]   (defect rules, rules/v1)
   codeeval analyze  --repo PATH (--rev REV | --base REV (--target REV | --working-tree)) [--path P ...] [--debt-fail-on ...] [--debt-budget N] [--defects-fail-on ...]   (v2 debt + defects in one report)
   codeeval serve    [PATH] [--last N | --since DATE --until DATE] [--base REV] [--target REV] [--max N] [--addr 127.0.0.1:8765]   (web dashboard of the checkout's history: quality over time, graph per commit, provenance)
@@ -82,6 +83,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return checkCmd(args[1:], stdout, stderr)
 	case "graph":
 		return graphCmd(args[1:], stdout, stderr)
+	case "map":
+		return mapCmd(args[1:], stdout, stderr)
 	case "defects":
 		return defectsCmd(args[1:], stdout, stderr)
 	case "rules":

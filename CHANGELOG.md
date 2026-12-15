@@ -8,6 +8,12 @@ or releases.
 
 ## Unreleased
 
+- **`codeeval map`** (spike, CE-11): a change map (`--base`/`--target`)
+  or explore map (`--rev`) as `codeeval.map/v1` JSON and one offline page,
+  hierarchical and collapsed by default (README, "Change map"). New:
+  paired hunks in `textdiff`, a wiring pass over C# trees and generated
+  TypeScript clients, relabel folds, clusters, and ≈ unchanged callers.
+
 ## 0.11.0 (2026-12-04)
 
 - **`readability/mixed-condition`** (advisory, new category `readability`):

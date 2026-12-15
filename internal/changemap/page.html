@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[[.Title]]</title>
+<style>
+:root {
+  --bg: #fbfbfa; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #d9d8d3; --box: #ffffff;
+  --add: #2f8f4e; --del: #c4413a; --mod: #c98a10; --ren: #3a6fc4; --ctx: #a3a29c; --wire: #7a4fc2; --focus: #111111;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; --sans: system-ui, -apple-system, Segoe UI, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9b9a93; --line: #3a3936; --box: #232321;
+    --add: #5cc27d; --del: #ec6b63; --mod: #e2a93a; --ren: #6f9bea; --ctx: #6a6964; --wire: #a983ef; --focus: #ffffff;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9b9a93; --line: #3a3936; --box: #232321;
+  --add: #5cc27d; --del: #ec6b63; --mod: #e2a93a; --ren: #6f9bea; --ctx: #6a6964; --wire: #a983ef; --focus: #ffffff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); }
+body { display: grid; grid-template-rows: auto 1fr; grid-template-columns: 1fr 340px; height: 100vh; }
+header { grid-column: 1 / 3; padding: 8px 16px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+header h1 { font-size: 14px; margin: 0; font-weight: 600; }
+.stat { color: var(--muted); font-variant-numeric: tabular-nums; }
+.stat b { color: var(--ink); font-weight: 600; }
+#chips { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; cursor: pointer; background: var(--panel); white-space: nowrap; }
+.chip.on { outline: 2px solid var(--focus); }
+.chip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+#stage { position: relative; overflow: hidden; outline: none; }
+svg { width: 100%; height: 100%; display: block; cursor: grab; }
+aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px; }
+aside h2 { font-size: 13px; margin: 0 0 2px; word-break: break-all; }
+aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 4px; font-weight: 600; }
+aside ul { list-style: none; margin: 0; padding: 0; }
+aside li { padding: 2px 0; font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+aside .k { color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 11.5px; }
+#cmd { display: block; background: var(--bg); border: 1px solid var(--line); padding: 6px; border-radius: 4px; user-select: all; word-break: break-all; }
+#toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 4px 10px; border-radius: 4px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.show { opacity: .92; }
+#help { position: absolute; right: 12px; top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: 12px; display: none; max-width: 300px; }
+#help.show { display: block; }
+#help td:first-child { font-family: var(--mono); padding-right: 10px; white-space: nowrap; }
+.box rect.body { fill: var(--box); stroke: var(--line); }
+.box text { fill: var(--ink); font-size: 12px; pointer-events: none; }
+.box text.sub { fill: var(--muted); font-size: 10.5px; font-family: var(--mono); }
+.box.ctx { opacity: .55; }
+.box.ctx rect.body { stroke-dasharray: 3 3; }
+.box.focus rect.body { stroke: var(--focus); stroke-width: 2.5; }
+.box.hl rect.body { stroke-width: 2.5; }
+.cont > rect.body { fill: none; stroke: var(--line); }
+.cont > rect.head { fill: var(--line); opacity: .35; }
+.cont.focus > rect.body { stroke: var(--focus); stroke-width: 2; }
+.edge { fill: none; stroke-linecap: round; }
+.edge.same { stroke: var(--ctx); }
+.edge.added { stroke: var(--add); }
+.edge.removed { stroke: var(--del); stroke-dasharray: 5 4; }
+.edge.mixed { stroke: var(--mod); }
+.edge.wire { stroke-dasharray: 2 3; }
+.edge.cur { stroke-width: 4 !important; }
+.elabel { font: 10.5px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+@media (max-width: 760px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 1fr 38vh; }
+  header { grid-column: 1; }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="stat" id="stats"></span>
+  <div id="chips"></div>
+</header>
+<div id="stage" tabindex="0">
+  <svg id="svg"><defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
+  </defs><g id="view"><g id="edges"></g><g id="boxes"></g></g></svg>
+  <div id="toast"></div>
+  <div id="help"><table>
+    <tr><td>j k</td><td>next / previous box</td></tr>
+    <tr><td>l Enter</td><td>expand, or step in</td></tr>
+    <tr><td>h</td><td>collapse, or step out</td></tr>
+    <tr><td>za zM zR</td><td>toggle, collapse all, open changed path</td></tr>
+    <tr><td>]e [e</td><td>next / previous new or removed edge</td></tr>
+    <tr><td>]b</td><td>next symbol with unchanged callers (≈)</td></tr>
+    <tr><td>]u</td><td>next Uncharted hunk</td></tr>
+    <tr><td>]c [c</td><td>next / previous cluster</td></tr>
+    <tr><td>]f [f</td><td>next / previous fold</td></tr>
+    <tr><td>gO</td><td>area card</td></tr>
+    <tr><td>e</td><td>copy nvimctl open for the box</td></tr>
+    <tr><td>c</td><td>show unchanged context</td></tr>
+    <tr><td>+ - 0</td><td>zoom, fit</td></tr>
+    <tr><td>?</td><td>this help</td></tr>
+  </table></div>
+</div>
+<aside id="panel"></aside>
+<script id="data" type="application/json">[[.Data]]</script>
+<script>
+"use strict";
+const M = JSON.parse(document.getElementById("data").textContent);
+const CHANGE = M.lens === "change";
+const PAL = ["#d9731a","#2f7fc1","#3c9a5f","#b8457e","#7a5bc2","#1f9a9a","#b39a1d","#c2513f","#5a7a2a","#4a5bbf","#a0522d","#2a8f6f","#8f3a9f","#5f6f7f","#c27a2a","#3a6a9a"];
+const KIND_ORDER = { group: 0, area: 1, project: 2, file: 3, symbol: 4 };
+
+const nodes = new Map(M.nodes.map(n => [n.id, n]));
+const kids = new Map();
+for (const n of M.nodes) { const p = n.parent || ""; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(n.id); }
+for (const list of kids.values()) list.sort((a, b) => {
+  const x = nodes.get(a), y = nodes.get(b);
+  return (KIND_ORDER[x.kind] - KIND_ORDER[y.kind]) || (x.kind === "symbol" ? (x.line || 0) - (y.line || 0) : 0) || x.label.localeCompare(y.label);
+});
+const hunksById = new Map((M.hunks || []).map(h => [h.id, h]));
+const hunksByFile = new Map();
+for (const h of M.hunks || []) { if (!hunksByFile.has(h.file)) hunksByFile.set(h.file, []); hunksByFile.get(h.file).push(h); }
+const callersBySym = new Map((M.unchangedCallers || []).filter(c => c.symbol).map(c => [c.symbol, c]));
+const groups = new Map([...(M.clusters || []), ...(M.folds || [])].map(g => [g.id, g]));
+const clusterColor = new Map((M.clusters || []).map((c, i) => [c.id, PAL[i % PAL.length]]));
+
+const state = { expanded: new Set(), focus: null, showCtx: !CHANGE, hl: null, curEdge: null, pending: "", card: null };
+const canvas = document.createElement("canvas").getContext("2d");
+const SANS = getComputedStyle(document.body).fontFamily, MONO = getComputedStyle(document.documentElement).getPropertyValue("--mono");
+const tw = s => { canvas.font = "12px " + SANS; return canvas.measureText(s).width; };
+const twm = s => { canvas.font = "10.5px " + MONO; return canvas.measureText(s).width; };
+
+// ---------- visibility and edges ----------
+function shown(id) { const n = nodes.get(id); return n && (state.showCtx || !n.context); }
+function children(id) { return (kids.get(id) || []).filter(shown); }
+function isOpen(id) { return state.expanded.has(id) && children(id).length > 0; }
+function ancestors(id) { const out = []; for (let n = nodes.get(id); n && n.parent; n = nodes.get(n.parent)) out.unshift(n.parent); return out; }
+// rep is the box an underlying node is drawn in: its outermost collapsed visible ancestor.
+function rep(id) {
+  if (!shown(id)) return null;
+  for (const a of ancestors(id)) if (!shown(a)) return null; else if (!isOpen(a)) return a;
+  return id;
+}
+function visibleList() {
+  const out = [];
+  const walk = id => { for (const c of children(id)) { out.push(c); if (isOpen(c)) walk(c); } };
+  walk("");
+  return out;
+}
+function leaves() { return visibleList().filter(id => !isOpen(id)); }
+
+function bundles() {
+  const map = new Map();
+  for (const e of M.edges) {
+    const a = rep(e.from), b = rep(e.to);
+    if (!a || !b || a === b) continue;
+    const k = a + "\u0000" + b;
+    let x = map.get(k);
+    if (!x) { x = { from: a, to: b, count: 0, added: 0, removed: 0, wire: 0, test: 0, labels: new Set(), raw: [] }; map.set(k, x); }
+    x.count += e.count; x.raw.push(e);
+    if (e.status === "added") x.added += e.count;
+    if (e.status === "removed") x.removed += e.count;
+    if (e.kind === "event" || e.kind === "http") { x.wire += e.count; if (e.label) x.labels.add(e.label); }
+    if (e.kind === "test") x.test += e.count;
+  }
+  return [...map.values()];
+}
+
+// ---------- layout: each open box lays out its children in layers ----------
+const PAD = 10, HEAD = 24, GAPX = 26, GAPY = 34, LEAFH = 42, MAXW = 1100;
+function leafSize(id) {
+  const n = nodes.get(id);
+  return { w: Math.max(110, Math.min(380, Math.max(tw(n.label) + 18, twm(subline(n)) + (n.clusters || []).length * 9) + 24)), h: LEAFH };
+}
+function siblingEdges(bs) {
+  const per = new Map();
+  for (const b of bs) {
+    const ca = ancestors(b.from).concat([b.from]), cb = ancestors(b.to).concat([b.to]);
+    let k = 0; while (k < ca.length && k < cb.length && ca[k] === cb[k]) k++;
+    const parent = k === 0 ? "" : ca[k - 1];
+    if (!per.has(parent)) per.set(parent, []);
+    per.get(parent).push([ca[k], cb[k]]);
+  }
+  return per;
+}
+function ranks(ids, edges) {
+  const out = new Map(ids.map(i => [i, []]));
+  for (const [a, b] of edges) if (out.has(a) && out.has(b) && a !== b && !out.get(a).includes(b)) out.get(a).push(b);
+  const state2 = new Map(), back = new Set();
+  const dfs = v => { state2.set(v, 1); for (const w of out.get(v)) { if (state2.get(w) === 1) back.add(v + ">" + w); else if (!state2.get(w)) dfs(w); } state2.set(v, 2); };
+  ids.forEach(v => { if (!state2.get(v)) dfs(v); });
+  const rank = new Map(ids.map(i => [i, 0]));
+  let changed = true, guard = 0;
+  while (changed && guard++ < ids.length + 2) {
+    changed = false;
+    for (const v of ids) for (const w of out.get(v)) if (!back.has(v + ">" + w) && rank.get(w) < rank.get(v) + 1) { rank.set(w, rank.get(v) + 1); changed = true; }
+  }
+  return { rank, out };
+}
+function layoutBox(id, per, pos) {
+  if (id !== "" && !isOpen(id)) { const s = leafSize(id); pos.set(id, { w: s.w, h: s.h, kids: null }); return s; }
+  const cs = children(id);
+  const sizes = new Map(cs.map(c => [c, layoutBox(c, per, pos)]));
+  const { rank } = ranks(cs, per.get(id) || []);
+  const layers = [];
+  for (const c of cs) { const r = rank.get(c); (layers[r] = layers[r] || []).push(c); }
+  const place = new Map();
+  let y = id === "" ? 0 : HEAD + PAD, width = 0, prevX = new Map();
+  for (const layer of layers.filter(Boolean)) {
+    layer.sort((a, b) => bary(a, per.get(id), prevX) - bary(b, per.get(id), prevX) || cs.indexOf(a) - cs.indexOf(b));
+    let x = id === "" ? 0 : PAD, rowH = 0;
+    for (const c of layer) {
+      const s = sizes.get(c);
+      if (x > PAD && x + s.w > MAXW) { y += rowH + GAPY * 0.6; x = id === "" ? 0 : PAD; rowH = 0; }
+      place.set(c, { x, y }); prevX.set(c, x + s.w / 2);
+      x += s.w + GAPX; rowH = Math.max(rowH, s.h); width = Math.max(width, x - GAPX);
+    }
+    y += rowH + GAPY;
+  }
+  const n = nodes.get(id);
+  const w = Math.max(width + (id === "" ? 0 : PAD), id === "" ? 0 : tw(n.label) + twm(subline(n)) + 26 + 2 * PAD);
+  const h = y - GAPY + (id === "" ? 0 : PAD);
+  pos.set(id, { w, h, kids: place });
+  return { w, h };
+}
+function bary(id, edges, prevX) {
+  let s = 0, k = 0;
+  for (const [a, b] of edges || []) if (b === id && prevX.has(a)) { s += prevX.get(a); k++; }
+  return k ? s / k : 1e9;
+}
+function absolute(id, x, y, pos, out) {
+  const p = pos.get(id);
+  out.set(id, { x, y, w: p.w, h: p.h, open: !!p.kids && id !== "" });
+  if (p.kids) for (const [c, q] of p.kids) absolute(c, x + q.x, y + q.y, pos, out);
+}
+
+// ---------- drawing ----------
+const svgNS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, parent) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+let boxes = new Map(), lastBundles = [];
+function subline(n) {
+  if (!CHANGE) return n.kind === "symbol" ? "L" + (n.line || "") : (n.kind === "file" ? n.size + " lines" : n.size + " lines");
+  const bits = [];
+  if (n.added || n.deleted) bits.push("+" + (n.added || 0) + " −" + (n.deleted || 0));
+  if (n.kind !== "file" && n.kind !== "symbol" && n.size) bits.push(n.size + " files");
+  if (n.kind === "symbol") bits.push(n.status);
+  if (n.kind === "file" && n.status && n.status !== "modified") bits.push(n.status);
+  const c = callersBySym.get(n.id); if (c) bits.push("≈" + c.count);
+  if (n.context) bits.push("unchanged");
+  return bits.join(" · ");
+}
+function statusColor(n) {
+  if (!CHANGE || n.context) return "var(--ctx)";
+  const s = n.status || "";
+  if (s === "added") return "var(--add)";
+  if (s === "deleted") return "var(--del)";
+  if (s === "renamed" || s === "moved") return "var(--ren)";
+  if (s === "formatting_only") return "var(--ctx)";
+  return "var(--mod)";
+}
+function heat(n) {
+  if (!CHANGE) return Math.min(0.35, Math.log10(1 + (n.size || 0)) / 14);
+  const lines = (n.added || 0) + (n.deleted || 0);
+  return n.context ? 0 : Math.min(0.42, 0.06 + Math.log10(1 + lines) / 9);
+}
+function folded(n) { return CHANGE && n.kind === "file" && !(n.clusters || []).length && (n.folds || []).length; }
+function draw() {
+  const bs = bundles(); lastBundles = bs;
+  const pos = new Map();
+  layoutBox("", siblingEdges(bs), pos);
+  boxes = new Map(); absolute("", 0, 0, pos, boxes); boxes.delete("");
+  const gB = document.getElementById("boxes"), gE = document.getElementById("edges");
+  gB.textContent = ""; gE.textContent = "";
+  for (const id of visibleList()) drawBox(id, gB);
+  for (const b of bs) drawEdge(b, gE);
+  document.querySelectorAll(".chip[data-g]").forEach(c => c.classList.toggle("on", c.dataset.g === state.hl));
+}
+function drawBox(id, g) {
+  const n = nodes.get(id), b = boxes.get(id);
+  const cls = ["box", b.open ? "cont" : "leaf", n.context ? "ctx" : "", id === state.focus ? "focus" : "", inHighlight(n) ? "hl" : ""].join(" ");
+  const grp = el("g", { class: cls, transform: `translate(${b.x},${b.y})`, "data-id": id }, g);
+  const body = el("rect", { class: "body", width: b.w, height: b.h, rx: b.open ? 6 : 5 }, grp);
+  if (b.open) {
+    el("rect", { class: "head", width: b.w, height: HEAD, rx: 6 }, grp);
+    const t = el("text", { x: 8, y: 16 }, grp); t.textContent = n.label;
+    const s = el("text", { class: "sub", x: 16 + tw(n.label), y: 16 }, grp); s.textContent = subline(n);
+  } else {
+    const col = statusColor(n);
+    body.setAttribute("style", `fill: color-mix(in srgb, ${col} ${Math.round(heat(n) * 100)}%, var(--box)); stroke: ${n.context ? "var(--line)" : col}`);
+    if (folded(n)) body.setAttribute("stroke-dasharray", "6 3");
+    const t = el("text", { x: 10, y: 17 }, grp); t.textContent = clip(n.label, b.w - 20, 12);
+    const s = el("text", { class: "sub", x: 10, y: 33 }, grp); s.textContent = clip(subline(n), b.w - 20, 10.5);
+    if (!b.open && children(id).length) { const m = el("text", { class: "sub", x: b.w - 14, y: 17 }, grp); m.textContent = "▸"; }
+  }
+  const dots = (n.clusters || []).slice(0, 8);
+  dots.forEach((c, i) => el("circle", { cx: b.w - 8 - i * 9, cy: b.open ? 12 : b.h - 7, r: 3.2, fill: clusterColor.get(c) || "var(--ctx)" }, grp));
+  if (state.hl && inHighlight(n)) body.style.stroke = groups.get(state.hl) && clusterColor.get(state.hl) || "var(--focus)";
+}
+function clip(s, w, size) { const m = size === 12 ? tw : twm; if (m(s) <= w) return s; let t = s; while (t.length > 3 && m("…" + t) > w) t = t.slice(1); return "…" + t; }
+function inHighlight(n) { return state.hl && ((n.clusters || []).includes(state.hl) || (n.folds || []).includes(state.hl)); }
+function anchorPt(b, tx, ty) {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, dx = tx - cx, dy = ty - cy;
+  const sx = dx ? (b.w / 2) / Math.abs(dx) : Infinity, sy = dy ? (b.h / 2) / Math.abs(dy) : Infinity, s = Math.min(sx, sy);
+  return [cx + dx * s, cy + dy * s];
+}
+function drawEdge(e, g) {
+  const A = boxes.get(e.from), B = boxes.get(e.to);
+  if (!A || !B) return;
+  const [x1, y1] = anchorPt(A, B.x + B.w / 2, B.y + B.h / 2), [x2, y2] = anchorPt(B, A.x + A.w / 2, A.y + A.h / 2);
+  const mx = (x1 + x2) / 2 + (y2 - y1) * 0.08, my = (y1 + y2) / 2 - (x2 - x1) * 0.08;
+  const st = e.added && e.removed ? "mixed" : e.added ? "added" : e.removed ? "removed" : "same";
+  const cls = ["edge", st, e.wire ? "wire" : "", state.curEdge === e.from + ">" + e.to ? "cur" : ""].join(" ");
+  const w = 1 + Math.log2(1 + e.count) * 0.7;
+  el("path", { class: cls, d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, "stroke-width": w, "marker-end": "url(#arr)", opacity: e.test === e.count ? 0.35 : 0.85 }, g);
+  const parts = [];
+  if (e.count > 1) parts.push(e.count);
+  if (e.added) parts.push("+" + e.added);
+  if (e.removed) parts.push("−" + e.removed);
+  if (e.wire && e.labels.size === 1) parts.push([...e.labels][0]);
+  else if (e.wire) parts.push(e.labels.size + " wires");
+  if (parts.length) { const t = el("text", { class: "elabel", x: mx, y: my }, g); t.textContent = parts.join(" "); }
+}
+
+// ---------- view: pan, zoom, follow focus ----------
+const svg = document.getElementById("svg"), view = document.getElementById("view");
+let T = { x: 20, y: 20, k: 1 };
+function apply() { view.setAttribute("transform", `translate(${T.x},${T.y}) scale(${T.k})`); }
+function fit() {
+  let w = 0, h = 0; for (const b of boxes.values()) { w = Math.max(w, b.x + b.w); h = Math.max(h, b.y + b.h); }
+  const r = svg.getBoundingClientRect();
+  T.k = Math.min(1.15, Math.max(0.15, Math.min((r.width - 40) / (w || 1), (r.height - 40) / (h || 1))));
+  T.x = 20; T.y = 20; apply();
+}
+function follow() {
+  const b = boxes.get(state.focus); if (!b) return;
+  const r = svg.getBoundingClientRect();
+  const x = T.x + b.x * T.k, y = T.y + b.y * T.k, w = b.w * T.k, h = b.h * T.k;
+  if (w > r.width - 40) T.x = 20 - b.x * T.k;
+  else if (x < 10 || x + w > r.width - 10) T.x += r.width / 2 - (x + w / 2);
+  if (h > r.height - 40) T.y = 20 - b.y * T.k;
+  else if (y < 10 || y + h > r.height - 10) T.y += r.height / 2 - (y + h / 2);
+  apply();
+}
+// reframe after the structure changes: fit the whole map when it fits at a
+// readable zoom, else keep the zoom and follow the focus.
+function reframe() {
+  let w = 0, h = 0; for (const b of boxes.values()) { w = Math.max(w, b.x + b.w); h = Math.max(h, b.y + b.h); }
+  const r = svg.getBoundingClientRect();
+  const k = Math.min(1.15, (r.width - 40) / (w || 1), (r.height - 40) / (h || 1));
+  if (k >= 0.6) { T.k = k; T.x = 20; T.y = 20; apply(); } else { T.k = Math.max(T.k, 0.6); follow(); }
+}
+let drag = null;
+svg.addEventListener("mousedown", e => { drag = { x: e.clientX - T.x, y: e.clientY - T.y, moved: false }; });
+window.addEventListener("mousemove", e => { if (drag) { T.x = e.clientX - drag.x; T.y = e.clientY - drag.y; drag.moved = true; apply(); } });
+window.addEventListener("mouseup", e => {
+  if (drag && !drag.moved) { const g = e.target.closest && e.target.closest("g.box"); if (g) setFocus(g.dataset.id); }
+  drag = null;
+});
+svg.addEventListener("dblclick", e => { const g = e.target.closest("g.box"); if (g) { toggle(g.dataset.id); } });
+svg.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, f = Math.exp(-e.deltaY * 0.0015);
+  T.x = px - (px - T.x) * f; T.y = py - (py - T.y) * f; T.k *= f; apply();
+}, { passive: false });
+
+// ---------- navigation ----------
+function render(keepView) { draw(); panel(); if (!keepView) follow(); }
+function setFocus(id) { state.focus = id; state.card = null; render(); }
+function reveal(id) { for (const a of ancestors(id)) state.expanded.add(a); if (nodes.get(id).context) state.showCtx = true; }
+function toggle(id) { if (state.expanded.has(id)) collapse(id); else state.expanded.add(id); state.focus = id; restructure(); }
+function restructure() { draw(); panel(); reframe(); }
+function collapse(id) {
+  state.expanded.delete(id);
+  for (const x of [...state.expanded]) if (ancestors(x).includes(id)) state.expanded.delete(x);
+}
+function move(d) {
+  const list = visibleList(); if (!list.length) return;
+  const i = list.indexOf(state.focus);
+  setFocus(list[(i + d + list.length) % list.length] || list[0]);
+}
+function right() {
+  const id = state.focus; if (!id) return;
+  if (!isOpen(id) && children(id).length) { state.expanded.add(id); restructure(); return; }
+  const cs = children(id); if (cs.length) setFocus(cs[0]);
+}
+function left() {
+  const id = state.focus; if (!id) return;
+  if (isOpen(id)) { collapse(id); restructure(); return; }
+  const p = nodes.get(id).parent; if (p) setFocus(p);
+}
+function collapseAll() { state.expanded.clear(); const a = state.focus && ancestors(state.focus)[0]; state.focus = a || state.focus || leaves()[0]; restructure(); }
+function openChanged() {
+  for (const n of M.nodes) if (!n.context && n.kind !== "file" && n.kind !== "symbol" && (n.changed || !CHANGE) && (CHANGE || n.kind !== "project")) state.expanded.add(n.id);
+  restructure();
+}
+function cycle(list, d, what) {
+  if (!list.length) { toast("No " + what); return null; }
+  const i = list.indexOf(state.cursor && state.cursor[what]);
+  const next = list[(i + d + list.length) % list.length];
+  state.cursor = Object.assign({}, state.cursor, { [what]: next });
+  toast(what + " " + (list.indexOf(next) + 1) + "/" + list.length);
+  return next;
+}
+const changedEdges = M.edges.filter(e => e.status !== "same");
+function nextEdge(d) {
+  const e = cycle(changedEdges, d, "edge"); if (!e) return;
+  reveal(e.from); reveal(e.to); state.focus = e.from;
+  draw(); state.curEdge = rep(e.from) + ">" + rep(e.to); state.edgeInfo = e; render();
+}
+const withCallers = (M.unchangedCallers || []).filter(c => c.symbol && nodes.get(c.symbol)).map(c => c.symbol);
+function nextCaller() { const id = cycle(withCallers, 1, "callers"); if (id) { reveal(id); setFocus(id); } }
+function nextUncharted() {
+  const hs = M.uncharted || [];
+  if (!hs.length) { toast("Uncharted: 0"); return; }
+  const h = cycle(hs, 1, "uncharted"); const id = "f:" + hunksById.get(h).file; reveal(id); setFocus(id);
+}
+function nextGroup(list, d, what) {
+  const g = cycle(list.map(x => x.id), d, what); if (!g) return;
+  state.hl = g;
+  const first = M.nodes.find(n => n.kind === "file" && ((n.clusters || []).includes(g) || (n.folds || []).includes(g)));
+  if (first) { reveal(first.id); state.focus = first.id; }
+  render();
+}
+function areaCard() {
+  const id = state.focus; if (!id) return;
+  const chain = ancestors(id).concat([id]);
+  state.card = chain.find(x => nodes.get(x).kind === "area") || chain[0];
+  panel();
+}
+function copyCmd() {
+  const n = nodes.get(state.focus); if (!n || !n.path || n.kind === "area" || n.kind === "group" || n.kind === "project") { toast("Focus a file or symbol"); return; }
+  const cmd = nvimCmd(n);
+  (navigator.clipboard ? navigator.clipboard.writeText(cmd) : Promise.reject()).then(() => toast("Copied: " + cmd), () => toast(cmd));
+}
+function nvimCmd(n) { return `nvimctl open '${n.path.replace(/'/g, "'\\''")}' --line ${n.line || 1}`; }
+function toast(s) { const t = document.getElementById("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 1800); }
+
+const stage = document.getElementById("stage");
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key, seq = state.pending + k;
+  const act = {
+    j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1),
+    l: right, Enter: right, ArrowRight: right, h: left, ArrowLeft: left,
+    za: () => toggle(state.focus), zM: collapseAll, zR: openChanged,
+    "]e": () => nextEdge(1), "[e": () => nextEdge(-1), "]b": nextCaller, "]u": nextUncharted,
+    "]c": () => nextGroup(M.clusters || [], 1, "cluster"), "[c": () => nextGroup(M.clusters || [], -1, "cluster"),
+    "]f": () => nextGroup(M.folds || [], 1, "fold"), "[f": () => nextGroup(M.folds || [], -1, "fold"),
+    gO: areaCard, e: copyCmd, c: () => { state.showCtx = !state.showCtx; toast(state.showCtx ? "Context shown" : "Context hidden"); render(); },
+    "+": () => { T.k *= 1.2; apply(); }, "=": () => { T.k *= 1.2; apply(); }, "-": () => { T.k /= 1.2; apply(); }, "0": fit,
+    "?": () => document.getElementById("help").classList.toggle("show"),
+    Escape: () => { state.hl = null; state.curEdge = null; state.edgeInfo = null; state.pending = ""; document.getElementById("help").classList.remove("show"); render(true); },
+  };
+  if (act[seq]) { e.preventDefault(); state.pending = ""; act[seq](); return; }
+  if (["z", "]", "[", "g"].includes(k)) { state.pending = k; e.preventDefault(); return; }
+  state.pending = "";
+});
+
+// ---------- side panel ----------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function chip(id) { const g = groups.get(id); if (!g) return ""; const c = clusterColor.get(id) || "var(--ctx)"; return `<span class="chip" data-g="${id}"><i style="background:${c}"></i>${esc(g.label)}</span>`; }
+function panel() {
+  const p = document.getElementById("panel");
+  if (state.card) { p.innerHTML = cardHTML(state.card); return; }
+  const n = nodes.get(state.focus);
+  if (!n) { p.innerHTML = overviewHTML(); return; }
+  let h = `<h2>${esc(n.label)}</h2><div class="k mono">${esc(n.kind)}${n.path ? " · " + esc(n.path) : ""}</div>`;
+  if (CHANGE) h += `<div class="mono" style="margin-top:4px">+${n.added || 0} −${n.deleted || 0}${n.status ? " · " + esc(n.status) : ""}${n.context ? " · unchanged" : ""}</div>`;
+  if ((n.clusters || []).length || (n.folds || []).length) h += `<h3>Clusters and folds</h3><div>${(n.clusters || []).concat(n.folds || []).map(chip).join(" ")}</div>`;
+  if (state.edgeInfo && state.focus === state.edgeInfo.from) { const e = state.edgeInfo; h += `<h3>Edge</h3><ul><li>${esc(e.status)} ${esc(e.kind)}${e.label ? " " + esc(e.label) : ""}</li><li class="k">→ ${esc(e.to.slice(2))}</li></ul>`; }
+  if (n.kind === "file") h += hunksHTML(n);
+  const c = callersBySym.get(n.id); if (c) h += callersHTML(c);
+  if (n.path && (n.kind === "file" || n.kind === "symbol")) h += `<h3>Open (e)</h3><code id="cmd">${esc(nvimCmd(n))}</code>`;
+  h += edgesHTML(n.id);
+  p.innerHTML = h;
+}
+function hunksHTML(n) {
+  const hs = hunksByFile.get(n.path) || []; if (!hs.length) return "";
+  return `<h3>Hunks (${hs.length})</h3><ul>` + hs.slice(0, 60).map(h => `<li>L${h.new[0]}${h.new[1] > h.new[0] ? "–" + h.new[1] : ""} <span class="k">+${h.added} −${h.deleted}</span> ${h.owner ? chip(h.owner) : "<b>Uncharted</b>"}${h.pairs ? ` <span class="k">${esc(h.pairs[0])}</span>` : ""}</li>`).join("") + "</ul>";
+}
+function callersHTML(c) {
+  return `<h3>≈ unchanged callers of ${esc(c.name)}</h3><div class="mono">${c.count} files${c.bounded != null ? ", " + c.bounded + " within the unit graph" : ""}${c.qualified != null ? ", " + c.qualified + " also naming its type" : ""}</div><ul>` +
+    c.sample.map(s => `<li>${esc(s.file)}:${s.line}</li>`).join("") + "</ul>";
+}
+function edgesHTML(id) {
+  const ins = lastBundles.filter(b => b.to === id), outs = lastBundles.filter(b => b.from === id);
+  if (!ins.length && !outs.length) return "";
+  const li = (b, other) => `<li>${b.added ? "+" : b.removed ? "−" : "·"} ${esc(nodes.get(other).label)} <span class="k">${b.count}${b.wire ? " · " + esc([...b.labels].join(", ")) : ""}</span></li>`;
+  return `<h3>Edges</h3><ul>${outs.map(b => li(b, b.to)).join("")}${ins.map(b => li(b, b.from).replace("<li>", "<li>← ")).join("")}</ul>`;
+}
+function cardHTML(id) {
+  const n = nodes.get(id);
+  const files = M.nodes.filter(x => x.kind === "file" && !x.context && (ancestors(x.id).includes(id)));
+  const cl = new Set(), fo = new Set(); files.forEach(f => { (f.clusters || []).forEach(c => cl.add(c)); (f.folds || []).forEach(c => fo.add(c)); });
+  return `<h2>${esc(n.label)}</h2><div class="k">area card (gO) · Esc to close</div>
+  <h3>Files</h3><div class="mono">${files.length} changed · +${n.added || 0} −${n.deleted || 0}</div>
+  <h3>Clusters</h3><div>${[...cl].map(chip).join(" ") || "none"}</div>
+  <h3>Folds</h3><div>${[...fo].map(chip).join(" ") || "none"}</div>
+  <h3>Files</h3><ul>${files.map(f => `<li>${esc(f.path.slice((n.path || "").length + 1))} <span class="k">+${f.added || 0} −${f.deleted || 0}</span></li>`).join("")}</ul>`;
+}
+function overviewHTML() {
+  if (!CHANGE) return `<h2>${esc(M.repository)}</h2><div class="k">explore lens · j/k to move, l to open, ? for keys</div>`;
+  const asked = (M.unchangedCallers || []).filter(c => c.asked);
+  return `<h2>${esc(M.repository)}</h2><div class="k">change lens · j/k to move, l to open, ? for keys</div>
+  <h3>Clusters</h3><ul>${(M.clusters || []).map(c => `<li>${chip(c.id)} <span class="k">${c.files.length} files +${c.added} −${c.deleted}</span></li>`).join("")}</ul>
+  <h3>Folds</h3><ul>${(M.folds || []).map(c => `<li>${chip(c.id)} <span class="k">${c.hunks.length} hunks, ${c.files.length} files</span></li>`).join("")}</ul>
+  ${asked.map(callersHTML).join("")}`;
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest && e.target.closest(".chip[data-g]"); if (!c) return;
+  const g = c.dataset.g; state.hl = state.hl === g ? null : g; render(true);
+});
+
+// ---------- header and start ----------
+(function header() {
+  document.getElementById("title").textContent = M.repository + " " + (M.base ? M.base.commit.slice(0, 8) + ".." : "") + M.target.commit.slice(0, 8);
+  const s = M.stats;
+  document.getElementById("stats").innerHTML = CHANGE
+    ? `<b>${s.files}</b> files · <b>${s.hunks}</b> hunks · +${s.linesAdded} −${s.linesDeleted} → <b>${s.clusters}</b> clusters + <b>${s.folds}</b> folds · Uncharted <b>${s.uncharted}</b> · ? keys`
+    : `<b>${s.nodes}</b> nodes · <b>${s.edges}</b> edges · ? keys`;
+  document.getElementById("chips").innerHTML = (M.clusters || []).concat(M.folds || []).map(g => chip(g.id)).join("");
+})();
+state.focus = children("")[0] || null;
+draw(); panel(); fit(); stage.focus();
+window.addEventListener("resize", fit);
+</script>
+</body>
+</html>

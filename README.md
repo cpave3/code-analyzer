@@ -19,6 +19,7 @@ about correctness or design quality.
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
 | `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened, questions about its shape (`judgement/*`), and as information its exported API and dependency changes, test churn and what it could not measure. Exit 3 on failure | v2 |
 | `codeeval graph --rev R --output g.html` | Interactive offline debt graph | v2 |
+| `codeeval map --base A --target B` or `--rev R`, `--output map.html --json map.json` | Change map (spike): areas → projects → files → symbols, collapsed by default, with bundled edges, runtime wiring, clusters, folds and ≈ unchanged callers, and Vim keys ([Change map](#change-map-spike)) | `codeeval.map/v1` (no score) |
 | `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt by component, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow); the check tally (`codeeval votes`) | v2 + `rules/v1` + `clones/v1` |
@@ -673,6 +674,54 @@ style of Obsidian's graph view, showing v2 debt.
 
 Sizes and colours are uncalibrated structural proxies, not quality verdicts.
 See `examples/legato/viz/`.
+
+## Change map (spike)
+
+```bash
+codeeval map --repo PATH --base A (--target B | --working-tree) [--refs NAME ...] --output map.html [--json map.json]
+codeeval map --repo PATH --rev R --output map.html [--json map.json]
+```
+
+A deterministic, read-only map of a change (or, with `--rev`, of one
+revision), written as `codeeval.map/v1` JSON and one offline page. It is a
+spike (CE-11): the schema and the heuristics may change.
+
+- **Hierarchy:** group → area → project → file → symbol. A project is the
+  nearest directory with a manifest (`*.csproj`, `package.json`, `go.mod`,
+  `Cargo.toml`); its area is the directory above it unless that is a package
+  root or holds other areas. Areas come from every manifest of the
+  snapshot, so a unit's place does not depend on what changed. When more
+  than 10 areas changed, areas with a common parent are grouped. The page
+  opens collapsed, at the top level, and draws one edge per pair of visible
+  boxes with its count; new and removed edges are coloured.
+- **Folds** (skim): hunks that only move, rename or reformat symbols (the
+  change set's statuses), documentation, and **relabels**: hunks whose
+  token diff is only replacements (`Admin Manager → Listings Admin`) that
+  at least 3 files make. A hunk with any other edit stays out, and every
+  relabel hunk is re-diffed to check it (`impureFoldHunks`).
+- **Clusters** (read): connected components over the changed symbols,
+  joined by the same file, by changed names their changed lines use, by a
+  file of the same area using a changed name another declares, and by
+  runtime wiring. Across areas a name link must be same-language and
+  bounded by the unit graph, and a file whose names more than 3 changed
+  files use (a hub) joins only its own area; each area's hunks that use a
+  hub join each other. Tests and other files attach to the cluster whose
+  names they use; anything unclaimed is **Uncharted**.
+- **Wiring:** `[EventSubscription(typeof(X))]` and `[QueueTrigger]`
+  subscribe to X, and `new X` in non-test C# publishes it (X an
+  `EventContracts` type); a TypeScript file importing
+  `@scope/x.<service>.client` that names `use<Fn>` calls the `[HttpTrigger]`
+  function `Fn` in a directory named after the service. Links present at
+  only one revision are added or removed.
+- **≈ unchanged callers:** files at the target outside the change that use
+  a changed name (no type resolution), with how many of those are within
+  the unit graph and, for a member, how many also name its type.
+  `--refs NAME` lists them for any name.
+- **Keys:** `j`/`k` move, `l`/`Enter` expand or step in, `h` collapse or
+  step out, `za` `zM` `zR`, `]e`/`[e` new or removed edges, `]b` symbols
+  with ≈ callers, `]u` Uncharted, `]c`/`[c` clusters, `]f`/`[f` folds,
+  `gO` area card, `e` copies `nvimctl open 'path' --line N`, `c` shows
+  unchanged context, `?` help.
 
 ## Defect rules (`codeeval defects`, rules/v1)
 
