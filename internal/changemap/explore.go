@@ -16,7 +16,7 @@ var exploreNotes = []string{
 // lens: nothing is changed, sizes are line counts.
 func BuildExplore(repo, tool string, rev Rev, s *index.Snapshot) *Map {
 	b := &builder{in: Input{TargetSnap: s, BaseSnap: s}, nodes: map[string]*Node{}, edges: map[string]*Edge{}, inDiff: map[string]bool{},
-		m: &Map{Schema: Schema, Tool: tool, Repository: repo, Lens: LensExplore, Target: rev, Notes: exploreNotes, Uncharted: []string{}}}
+		m: &Map{Schema: Schema, Tool: tool, Repository: repo, Lens: LensExplore, Target: rev, Notes: exploreNotes, Uncharted: []string{}, Nodes: []*Node{}, Edges: []*Edge{}}}
 	var files []string
 	for _, p := range s.Paths {
 		f := s.Files[p]

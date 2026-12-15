@@ -42,7 +42,7 @@ type builder struct {
 func BuildChange(in Input) (*Map, error) {
 	base := in.Base
 	b := &builder{in: in, hunks: map[string]*Hunk{}, nodes: map[string]*Node{}, inDiff: map[string]bool{}, edges: map[string]*Edge{},
-		m: &Map{Schema: Schema, Tool: in.Tool, Repository: in.Repository, Lens: LensChange, Base: &base, Target: in.Target, Notes: changeNotes, Uncharted: []string{}}}
+		m: &Map{Schema: Schema, Tool: in.Tool, Repository: in.Repository, Lens: LensChange, Base: &base, Target: in.Target, Notes: changeNotes, Uncharted: []string{}, Nodes: []*Node{}, Edges: []*Edge{}}}
 	files, err := buildFiles(in.Change, in.BaseSnap, in.TargetSnap)
 	if err != nil {
 		return nil, err

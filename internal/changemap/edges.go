@@ -2,7 +2,6 @@ package changemap
 
 import (
 	"sort"
-	"strings"
 
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/model"
@@ -63,7 +62,7 @@ func (b *builder) wiring() []link {
 func contractLinks(links []link, s *index.Snapshot) []link {
 	decl := map[string]string{}
 	for _, sym := range s.Symbols {
-		if sym.Kind == model.KindType && sym.Container == "" && strings.Contains(sym.File, "/EventContracts/") {
+		if sym.Kind == model.KindType && sym.Container == "" && inContracts(sym.File) {
 			decl[sym.Name] = sym.File
 		}
 	}
@@ -249,8 +248,7 @@ func (b *builder) addCallers(cl *clusterer) {
 	seen := map[string]bool{}
 	for i := range b.in.Change.Symbols {
 		sc := &b.in.Change.Symbols[i]
-		s := sc.Primary()
-		f := b.in.TargetSnap.Files[b.targetPath(s.File)]
+		s, f := b.callerSide(sc)
 		if !s.Exported && s.Kind != model.KindType || seen[s.Name] || len(s.Name) < 3 || !callerStatus[sc.Status] || f == nil || !codeClass(f.Class) {
 			continue
 		}
@@ -265,6 +263,16 @@ func (b *builder) addCallers(cl *clusterer) {
 		b.keepCaller(c)
 	}
 	sort.SliceStable(b.m.Callers, func(i, j int) bool { return b.m.Callers[i].Count > b.m.Callers[j].Count })
+}
+
+// callerSide is the declaration untouched callers still name: the base
+// one for a deleted or renamed symbol, else the target one.
+func (b *builder) callerSide(sc *change.SymbolChange) (*model.Symbol, *index.File) {
+	if sc.Base != nil && (sc.Status == change.SymDeleted || sc.Status == change.SymRenamed) {
+		return sc.Base, b.in.BaseSnap.Files[sc.Base.File]
+	}
+	s := sc.Primary()
+	return s, b.in.TargetSnap.Files[b.targetPath(s.File)]
 }
 
 var callerStatus = map[string]bool{change.SymModified: true, change.SymDeleted: true, change.SymRenamed: true}

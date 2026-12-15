@@ -67,12 +67,14 @@ func buildFiles(cs *change.Set, base, target *index.Snapshot) ([]*fileInfo, erro
 }
 
 func contents(fc *change.FileChange, oldPath string, base, target *index.Snapshot) (oldB, newB []byte, err error) {
-	if fc.Status != change.Added {
+	// A side the snapshot lacks (added, deleted, or a symlink side of a
+	// type change) reads as empty.
+	if fc.Status != change.Added && base.Files[oldPath] != nil {
 		if oldB, err = base.Content(oldPath); err != nil {
 			return nil, nil, fmt.Errorf("read %s at base: %w", oldPath, err)
 		}
 	}
-	if fc.Status != change.Deleted {
+	if fc.Status != change.Deleted && target.Files[fc.Path] != nil {
 		if newB, err = target.Content(fc.Path); err != nil {
 			return nil, nil, fmt.Errorf("read %s at target: %w", fc.Path, err)
 		}
@@ -109,9 +111,10 @@ func attachSymbols(files []*fileInfo, cs *change.Set) {
 	for _, f := range files {
 		f.syms = unionSyms(byNew[f.path], byOld[f.oldPath])
 		for _, h := range f.hunks {
-			hits := overlapping(byNew[f.path], h.New, func(sc *change.SymbolChange) *model.Symbol { return sc.Target })
-			hits = append(hits, overlapping(byOld[f.oldPath], h.Old, func(sc *change.SymbolChange) *model.Symbol { return sc.Base })...)
-			h.Symbols = innermost(hits)
+			// Each side is narrowed in its own line numbers.
+			target := overlapping(byNew[f.path], h.New, func(sc *change.SymbolChange) *model.Symbol { return sc.Target })
+			base := overlapping(byOld[f.oldPath], h.Old, func(sc *change.SymbolChange) *model.Symbol { return sc.Base })
+			h.Symbols = innermost(base, innermost(target, nil))
 		}
 	}
 }
@@ -147,11 +150,14 @@ func overlapping(scs []*change.SymbolChange, r [2]int, side func(*change.SymbolC
 	return out
 }
 
-// innermost keeps the hits that contain no other hit (a method, not its
-// class), as symbol node ids.
-func innermost(hits []symHit) []string {
+// innermost appends to out the hits that strictly contain no other hit
+// (a method, not its class), as symbol node ids. Hits must share one
+// side's line numbers.
+func innermost(hits []symHit, out []string) []string {
 	seen := map[string]bool{}
-	var out []string
+	for _, id := range out {
+		seen[id] = true
+	}
 	for i, h := range hits {
 		if containsOther(i, hits) {
 			continue
@@ -167,7 +173,8 @@ func innermost(hits []symHit) []string {
 
 func containsOther(i int, hits []symHit) bool {
 	for j, o := range hits {
-		if j != i && o.sc != hits[i].sc && hits[i].span[0] <= o.span[0] && o.span[1] <= hits[i].span[1] {
+		a, b := hits[i].span, o.span
+		if j != i && o.sc != hits[i].sc && a[0] <= b[0] && b[1] <= a[1] && a != b {
 			return true
 		}
 	}

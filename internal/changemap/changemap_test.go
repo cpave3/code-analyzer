@@ -1,6 +1,7 @@
 package changemap_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,8 +68,21 @@ public class OrderService
 	"services/orders/Orders.Domain/B.cs": strings.Replace(relabel, "%s", "B", 1),
 	"services/orders/Orders.Domain/C.cs": strings.Replace(relabel, "%s", "C", 1),
 	"services/orders/Orders.Domain/D.cs": strings.Replace(relabel, "%s", "D", 1),
-	"apps/package.json":                  "{}",
-	"apps/portal/package.json":           `{"name":"portal"}`,
+	"packages/core/Core/Legacy.cs": `namespace Core;
+
+public class Legacy
+{
+}
+`,
+	"packages/core/Core/Uses.cs": `namespace Core;
+
+public class Uses
+{
+    public Legacy Old { get; set; }
+}
+`,
+	"apps/package.json":        "{}",
+	"apps/portal/package.json": `{"name":"portal"}`,
 	"apps/portal/src/page.ts": `export function page(): string {
   return "page";
 }
@@ -77,7 +91,8 @@ public class OrderService
 
 // target changes base: a relabel in A, B and C; the same relabel plus a
 // real edit in D's hunk; a publisher, a subscriber and a client call that
-// did not exist; and a signature change with an unchanged caller.
+// did not exist; a signature change with an unchanged caller; and it
+// deletes Legacy.cs, which unchanged Uses.cs still names.
 var target = map[string]string{
 	"services/orders/Orders.Domain/A.cs": strings.Replace(strings.Replace(relabel, "%s", "A", 1), "Admin Manager", "Listings Admin", 1),
 	"services/orders/Orders.Domain/B.cs": strings.Replace(strings.Replace(relabel, "%s", "B", 1), "Admin Manager", "Listings Admin", 1),
@@ -140,7 +155,9 @@ func write(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-func build(t *testing.T) *changemap.Map {
+func build(t *testing.T) *changemap.Map { return buildRange(t, "HEAD") }
+
+func buildRange(t *testing.T, targetRef string) *changemap.Map {
 	t.Helper()
 	dir := t.TempDir()
 	git(t, dir, "init", "-q")
@@ -149,6 +166,7 @@ func build(t *testing.T) *changemap.Map {
 	git(t, dir, "commit", "-q", "-m", "base")
 	git(t, dir, "tag", "base")
 	write(t, dir, target)
+	git(t, dir, "rm", "-q", "packages/core/Core/Legacy.cs")
 	git(t, dir, "add", "-A")
 	git(t, dir, "commit", "-q", "-m", "target")
 	ev, err := engine.New(engine.Options{RepoPath: dir, Config: config.Default(), Langs: languages.Default()})
@@ -160,7 +178,7 @@ func build(t *testing.T) *changemap.Map {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tsha, ts, err := ev.ResolveSnapshot("HEAD")
+	tsha, ts, err := ev.ResolveSnapshot(targetRef)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +187,7 @@ func build(t *testing.T) *changemap.Map {
 		t.Fatal(err)
 	}
 	m, err := changemap.BuildChange(changemap.Input{Repository: "fixture", Base: changemap.Rev{Ref: "base", Commit: bsha},
-		Target: changemap.Rev{Ref: "HEAD", Commit: tsha}, BaseSnap: bs, TargetSnap: ts, Change: cs})
+		Target: changemap.Rev{Ref: targetRef, Commit: tsha}, BaseSnap: bs, TargetSnap: ts, Change: cs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,6 +297,35 @@ func TestUnchangedCallers(t *testing.T) {
 		}
 	}
 	t.Fatalf("no ≈ callers for Label: %+v", m.Callers)
+}
+
+// A deleted type's callers are searched by its base declaration: Uses.cs
+// still names Legacy, which no longer exists at the target.
+func TestCallersOfDeletedType(t *testing.T) {
+	m := build(t)
+	for _, c := range m.Callers {
+		if c.Name == "Legacy" {
+			if c.Count != 1 || len(c.Sample) != 1 || !strings.HasSuffix(c.Sample[0].File, "Uses.cs") {
+				t.Fatalf("Legacy callers %+v", c)
+			}
+			return
+		}
+	}
+	t.Fatalf("no ≈ callers for Legacy: %+v", m.Callers)
+}
+
+// An empty change writes empty arrays, not null: the page reads them
+// without guards.
+func TestEmptyChangeHasArrays(t *testing.T) {
+	b, err := json.Marshal(buildRange(t, "base"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{`"nodes":[]`, `"edges":[]`} {
+		if !strings.Contains(string(b), k) {
+			t.Errorf("want %s in %s", k, b)
+		}
+	}
 }
 
 func sorted(s []string) []string {

@@ -13,15 +13,24 @@ import (
 // MaxCallerSample is how many ≈ files each name lists with a line.
 const MaxCallerSample = 12
 
-// decls indexes a snapshot's exported top-level declarations by directory,
-// for name-based file edges bounded by the unit graph.
+// decls indexes a snapshot's exported top-level declarations by graph
+// unit, for name-based file edges bounded by the unit graph.
 type decls struct {
-	snap  *index.Snapshot
-	byDir map[string][]*model.Symbol
+	snap   *index.Snapshot
+	byUnit map[string][]*model.Symbol
+}
+
+// unitOf is the unit-graph key of path p under f's language adapter (a
+// directory for most languages, the file itself for Rust).
+func unitOf(f *index.File, p string) string {
+	if f == nil || f.Adapter == nil {
+		return path.Dir(p)
+	}
+	return f.Adapter.PackageOf(p)
 }
 
 func newDecls(s *index.Snapshot) *decls {
-	d := &decls{snap: s, byDir: map[string][]*model.Symbol{}}
+	d := &decls{snap: s, byUnit: map[string][]*model.Symbol{}}
 	for _, sym := range s.Symbols {
 		f := s.Files[sym.File]
 		if f == nil || !codeClass(f.Class) || !sym.Exported || sym.Container != "" {
@@ -30,8 +39,8 @@ func newDecls(s *index.Snapshot) *decls {
 		if f.Language == "csharp" && sym.Kind != model.KindType {
 			continue
 		}
-		dir := path.Dir(sym.File)
-		d.byDir[dir] = append(d.byDir[dir], sym)
+		u := unitOf(f, sym.File)
+		d.byUnit[u] = append(d.byUnit[u], sym)
 	}
 	return d
 }
@@ -40,24 +49,24 @@ func codeClass(c model.FileClass) bool {
 	return c == model.ClassSource || c == model.ClassGenerated
 }
 
-// targets lists the files p uses a declaration of: in its own directory,
-// or in a directory its unit has a graph edge to from p itself.
+// targets lists the files p uses a declaration of: in its own unit, or in
+// a unit its unit has a graph edge to from p itself.
 func (d *decls) targets(p string) []string {
 	f := d.snap.Files[p]
 	if f == nil || f.Parsed == nil {
 		return nil
 	}
-	dirs := []string{path.Dir(p)}
+	units := []string{unitOf(f, p)}
 	if g := d.snap.Graphs[f.Language]; g != nil {
-		for to, sites := range g.Edges[path.Dir(p)] {
+		for to, sites := range g.Edges[units[0]] {
 			if citedBy(sites, p) {
-				dirs = append(dirs, to)
+				units = append(units, to)
 			}
 		}
 	}
 	seen := map[string]bool{}
-	for _, dir := range dirs {
-		for _, sym := range d.byDir[dir] {
+	for _, u := range units {
+		for _, sym := range d.byUnit[u] {
 			if sym.File != p && f.Parsed.Refs[sym.Name] > 0 && d.snap.Files[sym.File].Language == f.Language {
 				seen[sym.File] = true
 			}
@@ -78,11 +87,11 @@ func citedBy(sites []model.Location, p string) bool {
 // bounded reports whether a file's unit is the declaring unit or has a
 // graph edge to it.
 func bounded(s *index.Snapshot, caller, declFile string) bool {
-	cd, dd := path.Dir(caller), path.Dir(declFile)
+	f := s.Files[caller]
+	cd, dd := unitOf(f, caller), unitOf(f, declFile)
 	if cd == dd {
 		return true
 	}
-	f := s.Files[caller]
 	if f == nil {
 		return false
 	}

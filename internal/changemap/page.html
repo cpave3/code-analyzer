@@ -94,6 +94,7 @@ code, .mono { font-family: var(--mono); font-size: 11.5px; }
     <tr><td>]c [c</td><td>next / previous cluster</td></tr>
     <tr><td>]f [f</td><td>next / previous fold</td></tr>
     <tr><td>gO</td><td>area card</td></tr>
+    <tr><td>go</td><td>overview: clusters, folds, --refs</td></tr>
     <tr><td>e</td><td>copy nvimctl open for the box</td></tr>
     <tr><td>c</td><td>show unchanged context</td></tr>
     <tr><td>+ - 0</td><td>zoom, fit</td></tr>
@@ -105,6 +106,7 @@ code, .mono { font-family: var(--mono); font-size: 11.5px; }
 <script>
 "use strict";
 const M = JSON.parse(document.getElementById("data").textContent);
+M.nodes = M.nodes || []; M.edges = M.edges || [];
 const CHANGE = M.lens === "change";
 const PAL = ["#d9731a","#2f7fc1","#3c9a5f","#b8457e","#7a5bc2","#1f9a9a","#b39a1d","#c2513f","#5a7a2a","#4a5bbf","#a0522d","#2a8f6f","#8f3a9f","#5f6f7f","#c27a2a","#3a6a9a"];
 const KIND_ORDER = { group: 0, area: 1, project: 2, file: 3, symbol: 4 };
@@ -123,6 +125,7 @@ const callersBySym = new Map((M.unchangedCallers || []).filter(c => c.symbol).ma
 const groups = new Map([...(M.clusters || []), ...(M.folds || [])].map(g => [g.id, g]));
 const clusterColor = new Map((M.clusters || []).map((c, i) => [c.id, PAL[i % PAL.length]]));
 
+const OVERVIEW = "*";
 const state = { expanded: new Set(), focus: null, showCtx: !CHANGE, hl: null, curEdge: null, pending: "", card: null };
 const canvas = document.createElement("canvas").getContext("2d");
 const SANS = getComputedStyle(document.body).fontFamily, MONO = getComputedStyle(document.documentElement).getPropertyValue("--mono");
@@ -403,7 +406,7 @@ function cycle(list, d, what) {
 const changedEdges = M.edges.filter(e => e.status !== "same");
 function nextEdge(d) {
   const e = cycle(changedEdges, d, "edge"); if (!e) return;
-  reveal(e.from); reveal(e.to); state.focus = e.from;
+  reveal(e.from); reveal(e.to); state.focus = e.from; state.card = null;
   draw(); state.curEdge = rep(e.from) + ">" + rep(e.to); state.edgeInfo = e; render();
 }
 const withCallers = (M.unchangedCallers || []).filter(c => c.symbol && nodes.get(c.symbol)).map(c => c.symbol);
@@ -415,7 +418,7 @@ function nextUncharted() {
 }
 function nextGroup(list, d, what) {
   const g = cycle(list.map(x => x.id), d, what); if (!g) return;
-  state.hl = g;
+  state.hl = g; state.card = null;
   const first = M.nodes.find(n => n.kind === "file" && ((n.clusters || []).includes(g) || (n.folds || []).includes(g)));
   if (first) { reveal(first.id); state.focus = first.id; }
   render();
@@ -445,10 +448,10 @@ document.addEventListener("keydown", e => {
     "]e": () => nextEdge(1), "[e": () => nextEdge(-1), "]b": nextCaller, "]u": nextUncharted,
     "]c": () => nextGroup(M.clusters || [], 1, "cluster"), "[c": () => nextGroup(M.clusters || [], -1, "cluster"),
     "]f": () => nextGroup(M.folds || [], 1, "fold"), "[f": () => nextGroup(M.folds || [], -1, "fold"),
-    gO: areaCard, e: copyCmd, c: () => { state.showCtx = !state.showCtx; toast(state.showCtx ? "Context shown" : "Context hidden"); render(); },
+    gO: areaCard, go: () => { state.card = OVERVIEW; panel(); }, e: copyCmd, c: () => { state.showCtx = !state.showCtx; toast(state.showCtx ? "Context shown" : "Context hidden"); render(); },
     "+": () => { T.k *= 1.2; apply(); }, "=": () => { T.k *= 1.2; apply(); }, "-": () => { T.k /= 1.2; apply(); }, "0": fit,
     "?": () => document.getElementById("help").classList.toggle("show"),
-    Escape: () => { state.hl = null; state.curEdge = null; state.edgeInfo = null; state.pending = ""; document.getElementById("help").classList.remove("show"); render(true); },
+    Escape: () => { state.card = null; state.hl = null; state.curEdge = null; state.edgeInfo = null; state.pending = ""; document.getElementById("help").classList.remove("show"); render(true); },
   };
   if (act[seq]) { e.preventDefault(); state.pending = ""; act[seq](); return; }
   if (["z", "]", "[", "g"].includes(k)) { state.pending = k; e.preventDefault(); return; }
@@ -460,7 +463,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 function chip(id) { const g = groups.get(id); if (!g) return ""; const c = clusterColor.get(id) || "var(--ctx)"; return `<span class="chip" data-g="${id}"><i style="background:${c}"></i>${esc(g.label)}</span>`; }
 function panel() {
   const p = document.getElementById("panel");
-  if (state.card) { p.innerHTML = cardHTML(state.card); return; }
+  if (state.card) { p.innerHTML = state.card === OVERVIEW ? overviewHTML() : cardHTML(state.card); return; }
   const n = nodes.get(state.focus);
   if (!n) { p.innerHTML = overviewHTML(); return; }
   let h = `<h2>${esc(n.label)}</h2><div class="k mono">${esc(n.kind)}${n.path ? " · " + esc(n.path) : ""}</div>`;
@@ -495,12 +498,12 @@ function cardHTML(id) {
   <h3>Files</h3><div class="mono">${files.length} changed · +${n.added || 0} −${n.deleted || 0}</div>
   <h3>Clusters</h3><div>${[...cl].map(chip).join(" ") || "none"}</div>
   <h3>Folds</h3><div>${[...fo].map(chip).join(" ") || "none"}</div>
-  <h3>Files</h3><ul>${files.map(f => `<li>${esc(f.path.slice((n.path || "").length + 1))} <span class="k">+${f.added || 0} −${f.deleted || 0}</span></li>`).join("")}</ul>`;
+  <h3>Files</h3><ul>${files.map(f => `<li>${esc(n.path && n.path !== "." ? f.path.slice(n.path.length + 1) : f.path)} <span class="k">+${f.added || 0} −${f.deleted || 0}</span></li>`).join("")}</ul>`;
 }
 function overviewHTML() {
   if (!CHANGE) return `<h2>${esc(M.repository)}</h2><div class="k">explore lens · j/k to move, l to open, ? for keys</div>`;
   const asked = (M.unchangedCallers || []).filter(c => c.asked);
-  return `<h2>${esc(M.repository)}</h2><div class="k">change lens · j/k to move, l to open, ? for keys</div>
+  return `<h2>${esc(M.repository)}</h2><div class="k">change lens · j/k to move, l to open, ? for keys · Esc to close</div>
   <h3>Clusters</h3><ul>${(M.clusters || []).map(c => `<li>${chip(c.id)} <span class="k">${c.files.length} files +${c.added} −${c.deleted}</span></li>`).join("")}</ul>
   <h3>Folds</h3><ul>${(M.folds || []).map(c => `<li>${chip(c.id)} <span class="k">${c.hunks.length} hunks, ${c.files.length} files</span></li>`).join("")}</ul>
   ${asked.map(callersHTML).join("")}`;

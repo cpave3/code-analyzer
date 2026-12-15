@@ -42,7 +42,7 @@ var triggerNames = []string{"EventSubscription", "QueueTrigger", "HttpTrigger"}
 // wiredFile is whether a C# file can hold wiring (a trigger attribute, or a
 // use of one of the event names), by its name references.
 func wiredFile(f *index.File, events map[string]bool) bool {
-	if f.Language != "csharp" || f.Parsed == nil || f.Class == model.ClassTest {
+	if f.Language != "csharp" || f.Parsed == nil || !codeClass(f.Class) {
 		return false
 	}
 	for _, t := range triggerNames {
@@ -229,18 +229,22 @@ func (w *wiringReader) links(s *index.Snapshot) []link {
 	return append(out, httpLinks(s, byKind[factHTTP])...)
 }
 
-// eventTypes are the types some function subscribes to, and the types
-// declared under an EventContracts directory whose name ends in Event.
+// eventTypes are the C# types declared under an EventContracts directory
+// whose name ends in Event.
 func eventTypes(s *index.Snapshot) map[string]bool {
 	out := map[string]bool{}
 	for _, sym := range s.Symbols {
 		if sym.Kind == model.KindType && sym.Container == "" && strings.HasSuffix(sym.Name, "Event") &&
-			strings.Contains(sym.File, "/EventContracts/") && strings.HasSuffix(sym.File, ".cs") {
+			inContracts(sym.File) && strings.HasSuffix(sym.File, ".cs") {
 			out[sym.Name] = true
 		}
 	}
 	return out
 }
+
+// inContracts reports whether a file sits under an EventContracts
+// directory, at any depth including the repository root.
+func inContracts(file string) bool { return strings.Contains("/"+file, "/EventContracts/") }
 
 func eventLinks(byKind map[string]map[string][]Site, events map[string]bool) []link {
 	subs := map[string][]Site{}
@@ -280,7 +284,7 @@ func httpLinks(s *index.Snapshot, http map[string][]Site) []link {
 	var out []link
 	for _, p := range s.Paths {
 		f := s.Files[p]
-		if f.Language != "typescript" || f.Parsed == nil || f.Class == model.ClassTest {
+		if f.Language != "typescript" || f.Parsed == nil || !codeClass(f.Class) {
 			continue
 		}
 		for _, svc := range clientServices(f.Parsed) {

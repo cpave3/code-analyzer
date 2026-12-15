@@ -145,10 +145,11 @@ func (c *clusterer) linkNames(h *Hunk) {
 	for _, n := range sortedSet(h.idents) {
 		for _, id := range c.names[n] {
 			d := c.declFile[id]
-			if a := c.area(h.File); a != c.area(d) && c.hubs[d] {
-				c.uf.union(anchor(h), "hub:"+d+"@"+a) // this area's adoption of the hub
+			a := c.area(h.File)
+			if a != c.area(d) && !c.bound(h.File, d) {
 				continue
-			} else if a != c.area(d) && !c.bound(h.File, d) {
+			} else if a != c.area(d) && c.hubs[d] {
+				c.uf.union(anchor(h), "hub:"+d+"@"+a) // this area's adoption of the hub
 				continue
 			}
 			c.uf.union(anchor(h), id)

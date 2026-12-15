@@ -720,7 +720,7 @@ spike (CE-11): the schema and the heuristics may change.
 - **Keys:** `j`/`k` move, `l`/`Enter` expand or step in, `h` collapse or
   step out, `za` `zM` `zR`, `]e`/`[e` new or removed edges, `]b` symbols
   with ≈ callers, `]u` Uncharted, `]c`/`[c` clusters, `]f`/`[f` folds,
-  `gO` area card, `e` copies `nvimctl open 'path' --line N`, `c` shows
+  `gO` area card, `go` overview (clusters, folds, `--refs` callers), `e` copies `nvimctl open 'path' --line N`, `c` shows
   unchanged context, `?` help.
 
 ## Defect rules (`codeeval defects`, rules/v1)
