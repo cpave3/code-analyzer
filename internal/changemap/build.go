@@ -113,6 +113,12 @@ func (b *builder) groups(clusters []*Group, fo *folder) {
 		b.m.Folds = append(b.m.Folds, fo.folds[id])
 	}
 	sort.SliceStable(b.m.Folds, func(i, j int) bool { return len(b.m.Folds[i].Hunks) > len(b.m.Folds[j].Hunks) })
+	for i, g := range b.m.Folds {
+		g.ID = fmt.Sprintf("f%d", i+1)
+		for _, id := range g.Hunks {
+			b.hunks[id].Owner = g.ID
+		}
+	}
 	for _, g := range append(append([]*Group{}, b.m.Clusters...), b.m.Folds...) {
 		b.fillGroup(g)
 	}

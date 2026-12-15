@@ -204,8 +204,12 @@ func TestEveryHunkClaimedOnceAndFoldsArePure(t *testing.T) {
 			t.Errorf("hunk %s in %s claimed %d times (owner %q)", h.ID, h.File, owners[h.ID], h.Owner)
 		}
 	}
+	kind := map[string]string{}
+	for _, g := range append(append([]*changemap.Group{}, m.Clusters...), m.Folds...) {
+		kind[g.ID] = g.Kind
+	}
 	for _, f := range []string{"A.cs", "B.cs", "C.cs"} {
-		if hs := hunksOf(m, f); len(hs) != 1 || !strings.HasPrefix(hs[0].Owner, "fold:relabel") {
+		if hs := hunksOf(m, f); len(hs) != 1 || kind[hs[0].Owner] != "relabel" {
 			t.Errorf("%s: want its one hunk in the relabel fold, got %+v", f, hs)
 		}
 	}
@@ -213,7 +217,7 @@ func TestEveryHunkClaimedOnceAndFoldsArePure(t *testing.T) {
 		t.Fatal("D.cs has no hunks")
 	}
 	for _, h := range hunksOf(m, "D.cs") {
-		if strings.HasPrefix(h.Owner, "fold:") {
+		if kind[h.Owner] != "cluster" {
 			t.Errorf("D.cs hunk %v has an edit besides the relabel and must not be folded (owner %s)", h.New, h.Owner)
 		}
 	}
