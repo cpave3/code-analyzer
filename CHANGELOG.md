@@ -13,6 +13,8 @@ or releases.
   hierarchical and collapsed by default (README, "Change map"). New:
   paired hunks in `textdiff`, a wiring pass over C# trees and generated
   TypeScript clients, relabel folds, clusters, and ≈ unchanged callers.
+  Wiring conventions come from the new `map.wiring` config section and
+  are off without it.
 
 ## 0.11.0 (2026-12-04)
 

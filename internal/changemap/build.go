@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"github.com/cameron/code-evaluator/internal/change"
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
 )
 
@@ -17,12 +18,13 @@ type Input struct {
 	BaseSnap   *index.Snapshot
 	TargetSnap *index.Snapshot
 	Change     *change.Set
-	Refs       []string // extra names to list ≈ callers for (--refs)
+	Refs       []string      // extra names to list ≈ callers for (--refs)
+	Wiring     config.Wiring // runtime-wiring conventions (map.wiring); none when empty
 }
 
 var changeNotes = []string{
 	"Edges are name-based: a file uses a name a file in its own unit, or in a unit its unit graph edge reaches, declares. No type resolution.",
-	"Wiring: [EventSubscription(typeof(X))] and [QueueTrigger] subscribe to X, `new X` in non-test C# publishes it (X an EventContracts type); a TypeScript file importing @scope/x.<svc>.client that names use<Fn> calls the [HttpTrigger] function Fn in a directory named <svc>.",
+	"Wiring follows the project's map.wiring configuration (C# event publishers to subscribers, TypeScript client calls to C# HTTP functions); without it the map draws none.",
 	"≈ callers: files at the target outside the change that use the name (name-based, same language). Bounded: of those, files whose unit is the declaring unit or has a unit-graph edge to it.",
 	"Relabel folds hold hunks made only of token-pair replacements that at least 3 files make; any other edit keeps the hunk out.",
 }

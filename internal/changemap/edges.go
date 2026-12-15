@@ -3,6 +3,8 @@ package changemap
 import (
 	"sort"
 
+	"github.com/cameron/code-evaluator/internal/config"
+
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/model"
 
@@ -26,7 +28,7 @@ func (b *builder) addEdge(from, to, kind, status, label string) {
 // that touch the change or differ between them. It returns the target's
 // links that touch a changed file, for clustering.
 func (b *builder) wiring() []link {
-	wr := newWiringReader()
+	wr := newWiringReader(b.in.Wiring)
 	baseLinks, targetLinks := wr.links(b.in.BaseSnap), wr.links(b.in.TargetSnap)
 	before := map[string]link{}
 	for _, l := range baseLinks {
@@ -53,16 +55,19 @@ func (b *builder) wiring() []link {
 		b.m.Wiring = append(b.m.Wiring, wires[k])
 	}
 	b.m.Stats.Wiring = wiringStats(b.m.Wiring)
-	return append(touching, contractLinks(touching, b.in.TargetSnap)...)
+	return append(touching, contractLinks(touching, b.in.TargetSnap, b.in.Wiring.Events)...)
 }
 
 // contractLinks joins an event's contract file to the event's publishers
 // and subscribers, for clustering only: a contract that changed belongs
 // with the code that fills or reads it.
-func contractLinks(links []link, s *index.Snapshot) []link {
+func contractLinks(links []link, s *index.Snapshot, e *config.EventWiring) []link {
 	decl := map[string]string{}
+	if e == nil {
+		return nil
+	}
 	for _, sym := range s.Symbols {
-		if sym.Kind == model.KindType && sym.Container == "" && inContracts(sym.File) {
+		if sym.Kind == model.KindType && sym.Container == "" && inDir(sym.File, e.ContractDir) {
 			decl[sym.Name] = sym.File
 		}
 	}

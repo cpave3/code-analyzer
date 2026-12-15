@@ -155,9 +155,19 @@ func write(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-func build(t *testing.T) *changemap.Map { return buildRange(t, "HEAD") }
+func build(t *testing.T) *changemap.Map { return buildRange(t, "HEAD", wiring(t)) }
 
-func buildRange(t *testing.T, targetRef string) *changemap.Map {
+// wiring is the example map.wiring configuration the README documents.
+func wiring(t *testing.T) config.Wiring {
+	t.Helper()
+	c, err := config.Load("testdata/wiring.codeeval.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Map.Wiring
+}
+
+func buildRange(t *testing.T, targetRef string, w config.Wiring) *changemap.Map {
 	t.Helper()
 	dir := t.TempDir()
 	git(t, dir, "init", "-q")
@@ -187,7 +197,7 @@ func buildRange(t *testing.T, targetRef string) *changemap.Map {
 		t.Fatal(err)
 	}
 	m, err := changemap.BuildChange(changemap.Input{Repository: "fixture", Base: changemap.Rev{Ref: "base", Commit: bsha},
-		Target: changemap.Rev{Ref: targetRef, Commit: tsha}, BaseSnap: bs, TargetSnap: ts, Change: cs})
+		Target: changemap.Rev{Ref: targetRef, Commit: tsha}, BaseSnap: bs, TargetSnap: ts, Change: cs, Wiring: w})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,6 +275,14 @@ func TestWiringDelta(t *testing.T) {
 	}
 }
 
+// Without a map.wiring configuration CodeEval knows no project's
+// conventions and draws no wiring.
+func TestNoWiringWithoutConfig(t *testing.T) {
+	if m := buildRange(t, "HEAD", config.Wiring{}); len(m.Wiring) != 0 {
+		t.Fatalf("wiring without config: %+v", m.Wiring)
+	}
+}
+
 // The hierarchy opens at areas named from the manifests, and a changed
 // symbol is at most four expansions away.
 func TestHierarchy(t *testing.T) {
@@ -317,7 +335,7 @@ func TestCallersOfDeletedType(t *testing.T) {
 // An empty change writes empty arrays, not null: the page reads them
 // without guards.
 func TestEmptyChangeHasArrays(t *testing.T) {
-	b, err := json.Marshal(buildRange(t, "base"))
+	b, err := json.Marshal(buildRange(t, "base", config.Wiring{}))
 	if err != nil {
 		t.Fatal(err)
 	}

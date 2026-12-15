@@ -10,17 +10,19 @@ import (
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
 
+	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/lang/sitterutil"
 	"github.com/cameron/code-evaluator/internal/model"
 )
 
-// Wiring facts read from C# trees.
+// Wiring facts read from C# trees, by the attribute names the
+// configuration (config.Wiring) gives.
 const (
-	factSub   = "sub"   // [EventSubscription(typeof(X))]
-	factQueue = "queue" // [QueueTrigger("x")]
-	factHTTP  = "http"  // a function with an [HttpTrigger] parameter
+	factSub   = "sub"   // [Subscribe(typeof(X))]
+	factQueue = "queue" // [Queue("x")]
+	factHTTP  = "http"  // a method with a [Trigger] parameter
 	factNew   = "new"   // new X(...) / new X { ... }
 )
 
@@ -30,22 +32,40 @@ type fact struct {
 }
 
 // wiringReader reads wiring facts from files, memoised by blob so the base
-// and target snapshots share the work.
+// and target snapshots share the work. With no configuration it reads none.
 type wiringReader struct {
-	memo map[string][]fact
+	memo     map[string][]fact
+	cfg      config.Wiring
+	attrs    map[string]string // attribute name → fact kind
+	clientRe *regexp.Regexp
 }
 
-func newWiringReader() *wiringReader { return &wiringReader{memo: map[string][]fact{}} }
+func newWiringReader(cfg config.Wiring) *wiringReader {
+	w := &wiringReader{memo: map[string][]fact{}, cfg: cfg, attrs: map[string]string{}}
+	if e := cfg.Events; e != nil {
+		setAll(w.attrs, e.Subscribe, factSub)
+		setAll(w.attrs, e.Queue, factQueue)
+	}
+	if h := cfg.HTTP; h != nil {
+		setAll(w.attrs, h.Trigger, factHTTP)
+		w.clientRe = regexp.MustCompile(h.ClientImport) // validated by config
+	}
+	return w
+}
 
-var triggerNames = []string{"EventSubscription", "QueueTrigger", "HttpTrigger"}
+func setAll(m map[string]string, keys []string, v string) {
+	for _, k := range keys {
+		m[strings.TrimSuffix(k, "Attribute")] = v
+	}
+}
 
-// wiredFile is whether a C# file can hold wiring (a trigger attribute, or a
-// use of one of the event names), by its name references.
-func wiredFile(f *index.File, events map[string]bool) bool {
+// wiredFile is whether a C# source file can hold wiring (one of the
+// attributes, or a use of one of the event names), by its name references.
+func (w *wiringReader) wiredFile(f *index.File, events map[string]bool) bool {
 	if f.Language != "csharp" || f.Parsed == nil || !codeClass(f.Class) {
 		return false
 	}
-	for _, t := range triggerNames {
+	for t := range w.attrs {
 		if f.Parsed.Refs[t] > 0 {
 			return true
 		}
@@ -77,30 +97,29 @@ func (w *wiringReader) facts(s *index.Snapshot, f *index.File) []fact {
 	defer tree.Close()
 	var out []fact
 	sitterutil.Walk(tree.RootNode(), func(n *sitter.Node) bool {
-		out = append(out, nodeFacts(n, src)...)
+		out = append(out, w.nodeFacts(n, src)...)
 		return true
 	})
 	w.memo[f.Blob] = out
 	return out
 }
 
-func nodeFacts(n *sitter.Node, src []byte) []fact {
+func (w *wiringReader) nodeFacts(n *sitter.Node, src []byte) []fact {
 	switch n.Kind() {
 	case "object_creation_expression":
 		if t := n.ChildByFieldName("type"); t != nil {
 			return []fact{{factNew, lastIdent(text(t, src)), sitterutil.Line(n)}}
 		}
 	case "attribute":
-		return attributeFacts(n, src)
+		return w.attributeFacts(n, src)
 	}
 	return nil
 }
 
-func attributeFacts(n *sitter.Node, src []byte) []fact {
-	name := strings.TrimSuffix(lastIdent(text(n.ChildByFieldName("name"), src)), "Attribute")
+func (w *wiringReader) attributeFacts(n *sitter.Node, src []byte) []fact {
 	line := sitterutil.Line(n)
-	switch name {
-	case "EventSubscription":
+	switch w.attrs[attrName(n, src)] {
+	case factSub:
 		var out []fact
 		sitterutil.Walk(n, func(c *sitter.Node) bool {
 			if c.Kind() == "typeof_expression" {
@@ -111,21 +130,25 @@ func attributeFacts(n *sitter.Node, src []byte) []fact {
 			return true
 		})
 		return out
-	case "QueueTrigger":
+	case factQueue:
 		if s := firstString(n, src); s != "" {
 			return []fact{{factQueue, s, line}}
 		}
-	case "HttpTrigger":
-		if fn := functionName(n, src); fn != "" {
+	case factHTTP:
+		if fn := w.functionName(n, src); fn != "" {
 			return []fact{{factHTTP, fn, line}}
 		}
 	}
 	return nil
 }
 
-// functionName is the [Function(...)] name of the method an attribute sits
-// in, else the method's own name.
-func functionName(n *sitter.Node, src []byte) string {
+func attrName(a *sitter.Node, src []byte) string {
+	return strings.TrimSuffix(lastIdent(text(a.ChildByFieldName("name"), src)), "Attribute")
+}
+
+// functionName is the name attribute's argument on the method an
+// attribute sits in, else the method's own name.
+func (w *wiringReader) functionName(n *sitter.Node, src []byte) string {
 	m := n
 	for m != nil && m.Kind() != "method_declaration" {
 		m = m.Parent()
@@ -133,17 +156,28 @@ func functionName(n *sitter.Node, src []byte) string {
 	if m == nil {
 		return ""
 	}
+	if a := w.nameAttribute(m, src); a != nil {
+		return functionArg(a, src)
+	}
+	return text(m.ChildByFieldName("name"), src)
+}
+
+func (w *wiringReader) nameAttribute(m *sitter.Node, src []byte) *sitter.Node {
+	want := strings.TrimSuffix(w.cfg.HTTP.NameAttribute, "Attribute")
+	if want == "" {
+		return nil
+	}
 	for _, c := range sitterutil.Named(m) {
 		if c.Kind() != "attribute_list" {
 			continue
 		}
 		for _, a := range sitterutil.Named(c) {
-			if a.Kind() == "attribute" && strings.TrimSuffix(lastIdent(text(a.ChildByFieldName("name"), src)), "Attribute") == "Function" {
-				return functionArg(a, src)
+			if a.Kind() == "attribute" && attrName(a, src) == want {
+				return a
 			}
 		}
 	}
-	return text(m.ChildByFieldName("name"), src)
+	return nil
 }
 
 var nameofRe = regexp.MustCompile(`^nameof\(([^)]*)\)$`)
@@ -203,9 +237,12 @@ type link struct {
 func (l link) key() string { return l.kind + "|" + l.name + "|" + l.from + "|" + l.to }
 
 // links reads a snapshot's runtime links: event publishers to subscribers,
-// and client hooks to HTTP functions.
+// and client calls to HTTP functions, as configured.
 func (w *wiringReader) links(s *index.Snapshot) []link {
-	events := eventTypes(s)
+	if len(w.attrs) == 0 {
+		return nil
+	}
+	events := eventTypes(s, w.cfg.Events)
 	byKind := map[string]map[string][]Site{}
 	add := func(kind, name string, site Site) {
 		if byKind[kind] == nil {
@@ -215,7 +252,7 @@ func (w *wiringReader) links(s *index.Snapshot) []link {
 	}
 	for _, p := range s.Paths {
 		f := s.Files[p]
-		if !wiredFile(f, events) {
+		if !w.wiredFile(f, events) {
 			continue
 		}
 		for _, ft := range w.facts(s, f) {
@@ -226,25 +263,30 @@ func (w *wiringReader) links(s *index.Snapshot) []link {
 		}
 	}
 	out := eventLinks(byKind, events)
-	return append(out, httpLinks(s, byKind[factHTTP])...)
+	return append(out, w.httpLinks(s, byKind[factHTTP])...)
 }
 
-// eventTypes are the C# types declared under an EventContracts directory
-// whose name ends in Event.
-func eventTypes(s *index.Snapshot) map[string]bool {
+// eventTypes are the top-level C# types declared under the configured
+// contract directory whose name ends in the configured suffix.
+func eventTypes(s *index.Snapshot, e *config.EventWiring) map[string]bool {
 	out := map[string]bool{}
+	if e == nil {
+		return out
+	}
 	for _, sym := range s.Symbols {
-		if sym.Kind == model.KindType && sym.Container == "" && strings.HasSuffix(sym.Name, "Event") &&
-			inContracts(sym.File) && strings.HasSuffix(sym.File, ".cs") {
+		if sym.Kind == model.KindType && sym.Container == "" && strings.HasSuffix(sym.Name, e.TypeSuffix) &&
+			inDir(sym.File, e.ContractDir) && strings.HasSuffix(sym.File, ".cs") {
 			out[sym.Name] = true
 		}
 	}
 	return out
 }
 
-// inContracts reports whether a file sits under an EventContracts
-// directory, at any depth including the repository root.
-func inContracts(file string) bool { return strings.Contains("/"+file, "/EventContracts/") }
+// inDir reports whether a file sits under a directory named dir, at any
+// depth including the repository root.
+func inDir(file, dir string) bool {
+	return dir != "" && strings.Contains("/"+file, "/"+strings.Trim(dir, "/")+"/")
+}
 
 func eventLinks(byKind map[string]map[string][]Site, events map[string]bool) []link {
 	subs := map[string][]Site{}
@@ -271,14 +313,12 @@ func eventLinks(byKind map[string]map[string][]Site, events map[string]bool) []l
 	return out
 }
 
-var clientRe = regexp.MustCompile(`\.([A-Za-z0-9-]+)\.client$`)
-
-// httpLinks matches a TypeScript file that imports a generated client
-// (@scope/x.<service>.client) and names use<Fn>, useInvalidateUse<Fn> or
-// <fn> to the C# HTTP function Fn in a directory named after the service.
-// Both the service and the exact name must match; nothing is inferred.
-func httpLinks(s *index.Snapshot, http map[string][]Site) []link {
-	if len(http) == 0 {
+// httpLinks matches a TypeScript source file that imports a client path
+// (clientImport names the service) and names a configured call name of Fn
+// to the C# HTTP function Fn in a directory named after the service. Both
+// the service and the exact name must match; nothing is inferred.
+func (w *wiringReader) httpLinks(s *index.Snapshot, http map[string][]Site) []link {
+	if len(http) == 0 || w.clientRe == nil {
 		return nil
 	}
 	var out []link
@@ -287,27 +327,27 @@ func httpLinks(s *index.Snapshot, http map[string][]Site) []link {
 		if f.Language != "typescript" || f.Parsed == nil || !codeClass(f.Class) {
 			continue
 		}
-		for _, svc := range clientServices(f.Parsed) {
-			out = append(out, clientLinks(p, f.Parsed, svc, http)...)
+		for _, svc := range w.clientServices(f.Parsed) {
+			out = append(out, w.clientLinks(p, f.Parsed, svc, http)...)
 		}
 	}
 	return out
 }
 
-func clientServices(pf *model.ParsedFile) []string {
+func (w *wiringReader) clientServices(pf *model.ParsedFile) []string {
 	seen := map[string]bool{}
 	for _, im := range pf.Imports {
-		if m := clientRe.FindStringSubmatch(im.Path); m != nil {
+		if m := w.clientRe.FindStringSubmatch(im.Path); m != nil {
 			seen[serviceKey(m[1])] = true
 		}
 	}
 	return sortedSet(seen)
 }
 
-func clientLinks(p string, pf *model.ParsedFile, svc string, http map[string][]Site) []link {
+func (w *wiringReader) clientLinks(p string, pf *model.ParsedFile, svc string, http map[string][]Site) []link {
 	var out []link
 	for _, fn := range sortedKeys(http) {
-		if !namesFunction(pf, fn) {
+		if !w.namesFunction(pf, fn) {
 			continue
 		}
 		for _, site := range firstPerFile(http[fn]) {
@@ -319,8 +359,14 @@ func clientLinks(p string, pf *model.ParsedFile, svc string, http map[string][]S
 	return out
 }
 
-func namesFunction(pf *model.ParsedFile, fn string) bool {
-	return pf.Refs["use"+fn] > 0 || pf.Refs["useInvalidateUse"+fn] > 0 || pf.Refs[lowerFirst(fn)] > 0
+func (w *wiringReader) namesFunction(pf *model.ParsedFile, fn string) bool {
+	r := strings.NewReplacer("{Fn}", fn, "{fn}", lowerFirst(fn))
+	for _, n := range w.cfg.HTTP.CallNames {
+		if pf.Refs[r.Replace(n)] > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func serviceKey(s string) string { return strings.ToLower(strings.ReplaceAll(s, "-", "")) }

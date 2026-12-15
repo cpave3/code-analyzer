@@ -76,7 +76,7 @@ func changeMap(ev *engine.Evaluator, base, target string, worktree bool, refs []
 	return changemap.BuildChange(changemap.Input{
 		Repository: ev.RepoName(), Tool: "codeeval " + report.ToolVersion,
 		Base: changemap.Rev{Ref: base, Commit: b.rev.Commit}, Target: changemap.Rev{Ref: t.rev.Ref, Commit: t.rev.Commit},
-		BaseSnap: b.snap, TargetSnap: t.snap, Change: cs, Refs: refs,
+		BaseSnap: b.snap, TargetSnap: t.snap, Change: cs, Refs: refs, Wiring: ev.Config().Map.Wiring,
 	})
 }
 
@@ -85,7 +85,7 @@ func exploreMap(ev *engine.Evaluator, rev string) (*changemap.Map, error) {
 	if err != nil {
 		return nil, err
 	}
-	return changemap.BuildExplore(ev.RepoName(), "codeeval "+report.ToolVersion, changemap.Rev{Ref: rev, Commit: s.rev.Commit}, s.snap), nil
+	return changemap.BuildExplore(ev.RepoName(), "codeeval "+report.ToolVersion, changemap.Rev{Ref: rev, Commit: s.rev.Commit}, s.snap, ev.Config().Map.Wiring), nil
 }
 
 func writeMap(m *changemap.Map, htmlPath, jsonPath string) error {

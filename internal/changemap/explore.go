@@ -3,6 +3,8 @@ package changemap
 import (
 	"sort"
 
+	"github.com/cameron/code-evaluator/internal/config"
+
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/model"
 )
@@ -14,7 +16,7 @@ var exploreNotes = []string{
 
 // BuildExplore maps one revision with the same hierarchy as the change
 // lens: nothing is changed, sizes are line counts.
-func BuildExplore(repo, tool string, rev Rev, s *index.Snapshot) *Map {
+func BuildExplore(repo, tool string, rev Rev, s *index.Snapshot, wiring config.Wiring) *Map {
 	b := &builder{in: Input{TargetSnap: s, BaseSnap: s}, nodes: map[string]*Node{}, edges: map[string]*Edge{}, inDiff: map[string]bool{},
 		m: &Map{Schema: Schema, Tool: tool, Repository: repo, Lens: LensExplore, Target: rev, Notes: exploreNotes, Uncharted: []string{}, Nodes: []*Node{}, Edges: []*Edge{}}}
 	var files []string
@@ -32,7 +34,7 @@ func BuildExplore(repo, tool string, rev Rev, s *index.Snapshot) *Map {
 			b.addEdge("f:"+p, "f:"+t, EdgeRef, EdgeSame, "")
 		}
 	}
-	for _, l := range newWiringReader().links(s) {
+	for _, l := range newWiringReader(wiring).links(s) {
 		b.addEdge("f:"+l.from, "f:"+l.to, l.kind, EdgeSame, l.name)
 	}
 	b.h = newHierarchy(s.Paths)

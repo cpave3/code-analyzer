@@ -707,12 +707,28 @@ spike (CE-11): the schema and the heuristics may change.
   files use (a hub) joins only its own area; each area's hunks that use a
   hub join each other. Tests and other files attach to the cluster whose
   names they use; anything unclaimed is **Uncharted**.
-- **Wiring:** `[EventSubscription(typeof(X))]` and `[QueueTrigger]`
-  subscribe to X, and `new X` in non-test C# publishes it (X an
-  `EventContracts` type); a TypeScript file importing
-  `@scope/x.<service>.client` that names `use<Fn>` calls the `[HttpTrigger]`
-  function `Fn` in a directory named after the service. Links present at
-  only one revision are added or removed.
+- **Wiring** (off unless configured): a project names its conventions
+  in `map.wiring`, and CodeEval knows none by itself. `events`: a C# type
+  under `contractDir` whose name ends in `typeSuffix` is an event; `new X`
+  in source publishes it, an attribute in `subscribeAttributes` with
+  `typeof(X)` subscribes, and (where none does) one in `queueAttributes`
+  naming the queue `lower(X)`. `http`: a C# method with a parameter
+  attribute in `triggerAttributes` is the function its `nameAttribute`
+  names (string or `nameof`), else the method; a TypeScript file whose
+  import matches `clientImport` (group 1 the service) and that names a
+  `callNames` entry (`{Fn}`, or `{fn}` lower-cased) calls it when the
+  function's file has a directory named after the service. Links present
+  at only one revision are added or removed. For example (pass it with
+  `--config`, or keep it in the repository's `.codeeval.json`):
+
+  ```json
+  {"configVersion": 1, "map": {"wiring": {
+    "events": {"contractDir": "EventContracts", "typeSuffix": "Event",
+               "subscribeAttributes": ["EventSubscription"], "queueAttributes": ["QueueTrigger"]},
+    "http": {"triggerAttributes": ["HttpTrigger"], "nameAttribute": "Function",
+             "clientImport": "\\.([A-Za-z0-9-]+)\\.client$",
+             "callNames": ["use{Fn}", "useInvalidateUse{Fn}", "{fn}"]}}}}
+  ```
 - **≈ unchanged callers:** files at the target outside the change that use
   a changed name (no type resolution), with how many of those are within
   the unit graph and, for a member, how many also name its type.
@@ -1699,7 +1715,7 @@ ignored, so existing files keep loading; they stay in the defaults so that
 configuration hashes do not change.
 
 Each report records a hash of the effective config and the
-`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `rules` and
+`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `rules`, `map` and
 [`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged. Reports also name the configuration files
