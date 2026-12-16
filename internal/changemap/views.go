@@ -104,13 +104,25 @@ type Message struct {
 	Alts      int    `json:"alts,omitempty"`
 	Collapsed int    `json:"collapsed,omitempty"` // unchanged calls folded into this step
 	Repeat    int    `json:"repeat,omitempty"`    // the same call made this many times in a row
-	Changed   bool   `json:"changed,omitempty"`   // it reaches a changed function
-	Depth     int    `json:"depth"`
-	Site      Site   `json:"site"`
-	Target    *Site  `json:"target,omitempty"`
+	// Returns is what comes back to the caller when the call's result is
+	// used and the call is not a write: drawn as a dashed return arrow.
+	Returns string `json:"returns,omitempty"`
+	// Also are the further calls a participant makes on itself, folded into
+	// this message (a run of internal helpers).
+	Also    []Step `json:"also,omitempty"`
+	Changed bool   `json:"changed,omitempty"` // it reaches a changed function
+	Depth   int    `json:"depth"`
+	Site    Site   `json:"site"`
+	Target  *Site  `json:"target,omitempty"`
 }
 
 // ERD is the changed data shapes and their one-hop relations.
+// Step is one folded call: its callee and call site.
+type Step struct {
+	Label string `json:"label"`
+	Site  Site   `json:"site"`
+}
+
 type ERD struct {
 	Entities  []*Entity   `json:"entities"`
 	Relations []*Relation `json:"relations"`

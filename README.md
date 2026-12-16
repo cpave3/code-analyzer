@@ -705,7 +705,13 @@ them, each tagged with the views that show it:
    step closer to it), across HTTP clients and events, folds a run of
    unchanged pass-through calls into one `…` step, shows the stores the
    path calls, caps depth and messages (20), and past 8 participants merges
-   them into components.
+   them into components. A call whose result is used and that is not a write
+   (`Save…`, `Update…`, `Send…`) draws a dashed return with what comes back
+   (`Load<Agency>`: Agency; `GetTeamsForAgency`: TeamsForAgency; else the
+   name it is bound to). A call into a callee that goes on to call others is
+   a step (an activation bar, its return after everything it does); one
+   whose callee calls nothing more is a fetch (its return right under it).
+   A run of calls a participant makes on itself folds into one message.
 3. **Data:** the classes and records the change reshapes (mostly
    properties, or in the Models layer), each column added, removed,
    retyped or newly `[Obsolete]`, with one hop of relations: property

@@ -52,6 +52,10 @@ type edge struct {
 	approx bool // resolved by name only
 	alts   int  // candidates of a name-only call
 	line   int
+	// the call itself: the callee's name, its type argument, and whether
+	// and to what its result is bound
+	name, typeArg, bound string
+	used                 bool
 }
 
 // Edge kinds of the call graph.
@@ -237,7 +241,7 @@ func (p *program) resolve(f *fn, c callSite) []edge {
 // ---------- C# ----------
 
 func (p *program) resolveCS(f *fn, c callSite) []edge {
-	at := edge{from: f, kind: callKind, label: c.name, line: c.line}
+	at := edge{from: f, kind: callKind, label: c.name, line: c.line, name: c.name, typeArg: c.typeArg, bound: c.bound, used: c.used}
 	if c.chained {
 		return p.byName(f, c, at)
 	}
@@ -429,7 +433,7 @@ func langOf(s *index.Snapshot, p string) string {
 // ---------- TypeScript ----------
 
 func (p *program) resolveTS(f *fn, c callSite) []edge {
-	at := edge{from: f, kind: callKind, label: c.name, line: c.line}
+	at := edge{from: f, kind: callKind, label: c.name, line: c.line, name: c.name, typeArg: c.typeArg, bound: c.bound, used: c.used}
 	if c.recv != "" || c.chained {
 		return nil
 	}
@@ -515,7 +519,7 @@ func (p *program) httpCalls(f *fn, c callSite, imp tsImport, at edge) []edge {
 		for _, target := range p.httpFunctions()[name] {
 			if inService(target.file, svc) {
 				e := at
-				e.to, e.kind, e.label = target, httpKind, name
+				e.to, e.kind, e.label = target, httpKind, name // e.name stays the hook called: its verb says read or write
 				out = append(out, e)
 			}
 		}

@@ -79,6 +79,8 @@ func (f *fn) label() string {
 type callSite struct {
 	recv, name, typeArg string
 	chained, jsx        bool
+	used                bool   // the call's result is used
+	bound               string // the name the result is bound to, if any
 	line                int
 }
 
@@ -299,6 +301,7 @@ func (r *csReader) local(decl *sitter.Node, f *fn) {
 func (r *csReader) call(c *sitter.Node) (callSite, bool) {
 	fnNode := c.ChildByFieldName("function")
 	cs := callSite{line: sitterutil.Line(c)}
+	cs.used, cs.bound = resultUse(c, r.src)
 	switch fnNode.Kind() {
 	case "identifier":
 		cs.name = r.text(fnNode)
@@ -348,6 +351,52 @@ func (r *csReader) generic(n *sitter.Node) (string, string) {
 		}
 	}
 	return name, arg
+}
+
+// resultUse reports whether a call's result is used (not a statement of
+// its own) and the name it is bound to: a variable, the first name of a
+// destructuring, or an assignment's target.
+func resultUse(call *sitter.Node, src []byte) (bool, string) {
+	p := call.Parent()
+	for p != nil && passThroughKinds[p.Kind()] {
+		p = p.Parent()
+	}
+	if p == nil {
+		return true, ""
+	}
+	switch p.Kind() {
+	case "expression_statement":
+		return false, ""
+	case "variable_declarator":
+		if n := nameOf(p); n != nil {
+			return true, firstName(n, src)
+		}
+		return true, firstName(p, src) // var (a, b) = …: its first name
+	case "assignment_expression":
+		return true, lastIdent(text(p.ChildByFieldName("left"), src))
+	}
+	return true, ""
+}
+
+var passThroughKinds = map[string]bool{"await_expression": true, "parenthesized_expression": true, "non_null_expression": true,
+	"as_expression": true, "satisfies_expression": true}
+
+// firstName is a binding's name, or the first name a pattern binds.
+func firstName(n *sitter.Node, src []byte) string {
+	if n == nil {
+		return ""
+	}
+	if n.Kind() == "identifier" {
+		return text(n, src)
+	}
+	out := ""
+	sitterutil.Walk(n, func(c *sitter.Node) bool {
+		if out == "" && (c.Kind() == "identifier" || c.Kind() == "shorthand_property_identifier_pattern") {
+			out = text(c, src)
+		}
+		return out == ""
+	})
+	return out
 }
 
 func firstOfKind(n *sitter.Node, kind string) *sitter.Node {
@@ -490,6 +539,9 @@ func (r *tsReader) function(decl *sitter.Node, name string, body *sitter.Node, e
 
 func (r *tsReader) call(n *sitter.Node) (callSite, bool) {
 	cs := callSite{line: sitterutil.Line(n)}
+	if n.Kind() == "call_expression" {
+		cs.used, cs.bound = resultUse(n, r.src)
+	}
 	switch n.Kind() {
 	case "call_expression":
 		fnNode := n.ChildByFieldName("function")

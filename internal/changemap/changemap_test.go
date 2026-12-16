@@ -432,8 +432,11 @@ func TestSequenceFromEntrypoint(t *testing.T) {
 	if event == nil || event.Kind != "event" || !event.Changed {
 		t.Errorf("event: %+v", event)
 	}
-	if store == nil || store.Kind != "store" {
-		t.Errorf("store: %+v (all %v)", store, labels)
+	if store == nil || store.Kind != "store" || store.Returns != "" {
+		t.Errorf("store: want a write with no return, got %+v (all %v)", store, labels)
+	}
+	if place != nil && place.Returns != "Place" { // its result is used, so data comes back
+		t.Errorf("Place returns %q", place.Returns)
 	}
 	if len(s.Participants) > changemap.MaxParticipants || len(s.Messages) > changemap.MaxMessages {
 		t.Errorf("sequence too big: %d participants, %d messages", len(s.Participants), len(s.Messages))

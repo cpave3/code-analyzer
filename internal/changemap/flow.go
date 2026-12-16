@@ -2,7 +2,10 @@ package changemap
 
 import (
 	"path"
+	"regexp"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // Flow bounds: how far back from a change entrypoints are searched, how
@@ -202,7 +205,11 @@ func (sb *seqBuilder) walk(f *fn, depth int) {
 		if target != nil {
 			m.Target = &Site{File: target.file, Line: target.line}
 		}
-		if sb.repeat(m) {
+		if from != to {
+			m.Returns = returnLabel(e)
+		}
+		if sb.repeat(m) || sb.foldSelf(m) {
+			sb.descend(target, depth)
 			continue
 		}
 		sb.seq.Messages = append(sb.seq.Messages, m)
@@ -225,6 +232,55 @@ func (sb *seqBuilder) repeat(m *Message) bool {
 	}
 	last.Repeat = max(last.Repeat, 1) + 1
 	return true
+}
+
+// foldSelf folds a call a participant makes on itself into the self call
+// just before it: a run of internal helpers reads as one step.
+func (sb *seqBuilder) foldSelf(m *Message) bool {
+	n := len(sb.seq.Messages)
+	if n == 0 || m.From != m.To || m.Kind != callKind {
+		return false
+	}
+	last := sb.seq.Messages[n-1]
+	if last.From != m.From || last.To != m.To || last.Kind != callKind || last.Depth != m.Depth {
+		return false
+	}
+	if len(last.Also) == 0 {
+		last.Also = []Step{{Label: last.Label, Site: last.Site}}
+	}
+	last.Also = append(last.Also, Step{Label: m.Label, Site: m.Site})
+	last.Changed = last.Changed || m.Changed
+	last.Label = clipWords(last.Also[0].Label+", "+last.Also[1].Label, 4)
+	if extra := len(last.Also) - 2; extra > 0 {
+		last.Label += " +" + strconv.Itoa(extra)
+	}
+	return true
+}
+
+var (
+	// a verb is a whole word: Save or SaveTeam, not Saved
+	writeVerb = regexp.MustCompile(`^(?:use)?(?i:update|set|save|create|delete|remove|add|send|publish|patch|upsert|post|put|clear|assign|invalidate|insert|write|store|replace|mark|enqueue|schedule|notify|submit|cancel|reset|toggle|approve|reject|unassign|move|copy|upload|import|export|sync)(?:[A-Z]|$)`)
+	readVerb  = regexp.MustCompile(`^(?:use)?(?i:get|load|query|fetch|find|read|list|search|lookup|select|count|to|as|parse|map|build|compute|calculate|format)([A-Z]\w*)$`)
+)
+
+// returnLabel is what a call hands back, when its result is used and it
+// is not a write: its type argument (Load<Agency>), else its name without
+// the read verb (GetTeamsForAgency: TeamsForAgency), else the name it is
+// bound to, else its own name.
+func returnLabel(e edge) string {
+	name := strings.TrimSuffix(e.name, "Async")
+	if !e.used || e.kind == eventKind || writeVerb.MatchString(name) {
+		return ""
+	}
+	switch m := readVerb.FindStringSubmatch(name); {
+	case e.typeArg != "":
+		return e.typeArg
+	case m != nil:
+		return m[1]
+	case e.bound != "" && e.bound != "_":
+		return e.bound
+	}
+	return name
 }
 
 // MaxOutcomeDepth bounds the search for what a changed function ends in.
@@ -257,7 +313,7 @@ func (sb *seqBuilder) outcomes(f *fn, depth int) {
 				}
 				from := sb.participant(f)
 				sb.seq.Messages = append(sb.seq.Messages, &Message{From: from.ID, To: sb.store(e.store).ID, Label: clipWords("… "+e.label, 5), Kind: storeKind,
-					Collapsed: h.d, Depth: depth + 1, Site: Site{File: e.from.file, Line: e.line}, Approx: e.approx})
+					Collapsed: h.d, Depth: depth, Site: Site{File: e.from.file, Line: e.line}, Approx: e.approx})
 			}
 			if e.to != nil && !seen[e.to] && h.d+1 < MaxOutcomeDepth && e.kind == callKind {
 				seen[e.to] = true

@@ -114,6 +114,9 @@ code, .mono { font-family: var(--mono); font-size: 11.5px; }
 .m.sel rect.hit { fill: color-mix(in srgb, var(--focus) 8%, transparent); }
 .m.sel path.l, .m.sel line.l { stroke-width: 2.6; }
 .m .dotc { fill: var(--mod); }
+.m.ret line.l { stroke-dasharray: 5 4; stroke-width: 1.1; stroke: var(--muted); }
+.m.ret text.rt { font: italic 11px var(--mono); fill: var(--muted); }
+rect.act { fill: var(--soft); stroke: var(--muted); stroke-width: 1; }
 .ent rect.h { fill: var(--soft); stroke: none; }
 .ent.changed rect.h { fill: color-mix(in srgb, var(--mod) 22%, var(--box)); }
 .ent.added rect.h { fill: color-mix(in srgb, var(--add) 22%, var(--box)); }
@@ -813,7 +816,7 @@ window.addEventListener("resize", () => { if (filesActive()) fit(); });
     const n = V.architecture.nodes.filter(x => x.status === "changed").length;
     return `<h2>${esc(M.repository)}</h2><div class="k">${esc(VIEW === "arch" && S.comp ? "layers of " + compLabel(S.comp.slice(2)) : "change map")}</div>
     <p class="mono">${n} changed components · ${V.entrypoints.length} entrypoints reach the change · ${V.erd.entities.filter(e => e.status !== "context").length} changed data shapes · ${V.fanOut.length} fan-outs</p>
-    <h3>Legend</h3><div class="legend"><span><i class="sw" style="border-color:var(--mod)"></i>changed</span><span><i class="sw" style="border-color:var(--add)"></i>added</span><span><i class="sw" style="border-color:var(--del)"></i>removed</span><span><i class="sw" style="border-color:var(--ctx);border-top-style:dashed"></i>unchanged context</span><span><i class="sw" style="border-color:var(--wire)"></i>HTTP / event</span><span><i class="sw" style="border-color:var(--store)"></i>store</span><span><i class="sw" style="border-color:var(--ink);border-top-style:dotted"></i>≈ by name only</span></div>
+    <h3>Legend</h3><div class="legend"><span><i class="sw" style="border-color:var(--mod)"></i>changed</span><span><i class="sw" style="border-color:var(--add)"></i>added</span><span><i class="sw" style="border-color:var(--del)"></i>removed</span><span><i class="sw" style="border-color:var(--ctx);border-top-style:dashed"></i>unchanged context</span><span><i class="sw" style="border-color:var(--wire)"></i>HTTP / event</span><span><i class="sw" style="border-color:var(--store)"></i>store</span><span><i class="sw" style="border-color:var(--ink);border-top-style:dotted"></i>≈ by name only</span><span><i class="sw" style="border-color:var(--muted);border-top-style:dashed"></i>returns data (sequence)</span><span>▮ active: the flow steps in</span></div>
     <h3>How it is read</h3>${V.notes.concat(M.notes || []).map(s => `<p class="k">${esc(s)}</p>`).join("")}
     <h3>Mouse and keys</h3><p class="k">Click selects; click again, ▸ or double-click opens; drag pans; wheel zooms; hover for details. Press ? for keys.</p>`;
   }
@@ -984,16 +987,32 @@ window.addEventListener("resize", () => { if (filesActive()) fit(); });
     // spread columns so every message label fits between its ends
     for (let pass = 0; pass < 3; pass++) for (const m of s.messages) {
       const a = idx.get(m.from), b = idx.get(m.to); if (a === b) continue;
-      const lo = Math.min(a, b), hi = Math.max(a, b), need = WM(msgText(m)) + 30, have = x[hi] - x[lo];
+      const lo = Math.min(a, b), hi = Math.max(a, b), need = Math.max(WM(msgText(m)), WM(m.returns || "")) + 30, have = x[hi] - x[lo];
       if (have < need) { const add = need - have; for (let i = hi; i < x.length; i++) x[i] += add; }
     }
-    const top = 0, step = 36, y0 = 70, height = y0 + s.messages.length * step + 30;
-    const gl = mk("g", {}, vview), gm = mk("g", {}, vview), gp = mk("g", {}, vview);
+    // rows: each call, and the data it hands back. A call whose callee goes
+    // on to call others is a step into it (an activation bar on its lifeline,
+    // the return after everything it does); one whose callee calls nothing
+    // here is a fetch (the return right under it).
+    const rows = [], open = [];
+    const hasKids = i => i + 1 < s.messages.length && s.messages[i + 1].depth > s.messages[i].depth;
+    const close = upTo => { while (open.length && open[open.length - 1].depth >= upTo) { const o = open.pop(); o.end = rows.length; if (o.m.returns) rows.push({ ret: o }); } };
+    s.messages.forEach((m, i) => {
+      close(m.depth);
+      const o = { m, i, depth: m.depth, start: rows.length, step: hasKids(i) && m.from !== m.to };
+      rows.push({ call: o });
+      if (o.step) open.push(o);
+      else if (m.returns && m.from !== m.to) rows.push({ ret: o });
+    });
+    close(-1);
+    const top = 0, y0 = 70, CALL = 36, RET = 26;
+    let yy = y0; rows.forEach(r => { r.y = yy; yy += r.ret ? RET : CALL; });
+    const height = yy + 10;
+    const gl = mk("g", {}, vview), ga = mk("g", {}, vview), gm = mk("g", {}, vview), gp = mk("g", {}, vview);
     P.forEach((p, i) => {
       mk("line", { class: "life", x1: x[i], y1: top + 46, x2: x[i], y2: height }, gl);
-      for (const yy of [top, height]) {
-        const n = { id: "part:" + p.id + (yy ? ":b" : ""), label: p.label, kind: p.kind === "store" ? "database" : p.kind, status: p.status };
-        const g = mk("g", { class: `n ${p.status} ${p.kind === "store" ? "store" : ""}`, transform: `translate(${x[i] - widths[i] / 2},${yy})`, "data-sel": "part:" + p.id }, gp);
+      for (const yb of [top, height]) {
+        const g = mk("g", { class: `n ${p.status} ${p.kind === "store" ? "store" : ""}`, transform: `translate(${x[i] - widths[i] / 2},${yb})`, "data-sel": "part:" + p.id }, gp);
         if (p.kind === "store") { const w = widths[i], h = 40, ry = 6; mk("path", { class: "b", d: `M0,${ry} A${w / 2},${ry} 0 0 0 ${w},${ry} L${w},${h - ry} A${w / 2},${ry} 0 0 1 0,${h - ry} Z M0,${ry} A${w / 2},${ry} 0 0 1 ${w},${ry}` }, g); }
         else mk("rect", { class: "b", width: widths[i], height: 40, rx: 5 }, g);
         txt(g, 10, 17, clipTo(p.label, widths[i] - 20, W), "t");
@@ -1005,29 +1024,41 @@ window.addEventListener("resize", () => { if (filesActive()) fit(); });
         card: () => `<h2>${esc(p.label)}</h2><div class="k">${esc(p.kind)} · ${esc(STATUS_TXT[p.status] || p.status)} · ${esc(compLabel(p.component))}</div>${p.file ? "<p>" + site({ file: p.file, line: p.line }) + "</p>" : ""}${p.component && V.components["c:" + p.component] ? `<button class="act" data-drill="c:${esc(p.component)}">Its component's layers ▸</button>` : ""}`,
       });
     });
-    s.messages.forEach((m, i) => {
-      const a = idx.get(m.from), b = idx.get(m.to), y = y0 + i * step;
-      const id = "msg:" + i;
+    rows.forEach(r => {
+      if (r.ret) { drawReturn(r); return; }
+      const o = r.call, m = o.m, a = idx.get(m.from), b = idx.get(m.to), y = r.y, id = "msg:" + o.i;
+      if (o.step) { // the callee is active until its return (or its last call)
+        const endRow = o.end != null && rows[o.end] ? rows[o.end] : rows[rows.length - 1];
+        const y2 = endRow.ret === o ? endRow.y : endRow.y + 8;
+        mk("rect", { class: "act", x: x[b] - 5, y: y, width: 10, height: Math.max(12, y2 - y), rx: 2 }, ga);
+      }
       const g = mk("g", { class: `m ${m.kind} ${m.approx ? "approx" : ""} ${m.changed ? "changed" : ""}`, "data-sel": id }, gm);
-      const lo = Math.min(x[a], x[b]);
-      mk("rect", { class: "hit", x: Math.min(lo, x[a]) - 10, y: y - 20, width: Math.max(Math.abs(x[b] - x[a]), 60) + 50, height: step - 4, rx: 3 }, g);
+      mk("rect", { class: "hit", x: Math.min(x[a], x[b]) - 10, y: y - 20, width: Math.max(Math.abs(x[b] - x[a]), 60) + 50, height: CALL - 4, rx: 3 }, g);
       if (a === b) {
-        mk("path", { class: "l", d: `M${x[a]},${y} h34 v14 h-32`, "marker-end": "url(#ah)" }, g);
+        mk("path", { class: "l", d: `M${x[a] + 5},${y} h30 v14 h-28`, "marker-end": "url(#ah)" }, g);
         txt(g, x[a] + 40, y + 4, msgText(m), "t" + (m.collapsed ? " fold" : ""));
       } else {
-        mk("line", { class: "l", x1: x[a] + (b > a ? 2 : -2), y1: y, x2: x[b] + (b > a ? -3 : 3), y2: y, "marker-end": m.kind === "store" && m.collapsed ? "url(#ao)" : "url(#ah)" }, g);
-        const lx = (x[a] + x[b]) / 2 - WM(msgText(m)) / 2;
-        txt(g, lx, y - 6, msgText(m), "t" + (m.collapsed ? " fold" : ""));
+        const dir = b > a ? 1 : -1;
+        mk("line", { class: "l", x1: x[a] + 5 * dir, y1: y, x2: x[b] - 6 * dir, y2: y, "marker-end": "url(#ah)" }, g);
+        txt(g, (x[a] + x[b]) / 2 - WM(msgText(m)) / 2, y - 6, msgText(m), "t" + (m.collapsed ? " fold" : ""));
       }
-      if (m.changed) mk("circle", { class: "dotc", cx: x[b] + (a === b ? 0 : (b > a ? -9 : 9)), cy: y + (a === b ? 14 : 0), r: 3.2 }, g);
-      txt(g, 4 + Math.min(x[0], 0) - 64, y + 4, String(i + 1).padStart(2, " "), "k");
+      if (m.changed) mk("circle", { class: "dotc", cx: x[b] + (a === b ? 5 : (b > a ? -12 : 12)), cy: y + (a === b ? 14 : 0), r: 3.2 }, g);
+      txt(g, Math.min(x[0], 0) - 60, y + 4, String(o.i + 1).padStart(2, " "), "k");
+      const kindTxt = a === b ? "a call within " + pLabel(P, m.from) : o.step ? "steps into " + pLabel(P, m.to) : m.returns ? "fetches from " + pLabel(P, m.to) : "calls " + pLabel(P, m.to);
       S.items.push({
         id, kind: "msg",
-        tip: () => `<b>${esc(m.label)}</b>${m.repeat ? " ×" + m.repeat : ""}<div class="m">${esc(pLabel(P, m.from))} → ${esc(pLabel(P, m.to))}</div><div class="m">${esc(m.site.file)}:${m.site.line}</div>${m.approx ? `<div>≈ resolved by name only${m.alts > 1 ? " (" + m.alts + " candidates)" : ""}</div>` : ""}${m.collapsed ? `<div>${m.collapsed} unchanged call${m.collapsed === 1 ? "" : "s"} folded</div>` : ""}`,
-        card: () => `<h2>${esc(m.label)}</h2><div class="k">${esc(m.kind)}${m.changed ? " · reaches changed code" : ""}${m.repeat ? " · ×" + m.repeat : ""}</div><p>${esc(pLabel(P, m.from))} → ${esc(pLabel(P, m.to))}</p>${m.approx ? `<p class="k">≈ This call is resolved by name only${m.alts > 1 ? `: ${m.alts} functions share the name, and each is drawn` : ": its receiver's type is not declared in reach, and one function has the name"}. Check it in the source.</p>` : ""}${m.collapsed ? `<p class="k">${m.collapsed} unchanged pass-through call${m.collapsed === 1 ? "" : "s"} folded into this step.</p>` : ""}<h3>Call site</h3><p>${site(m.site)}</p>${m.target ? `<h3>Callee</h3><p>${site(m.target)}</p>` : ""}`,
+        tip: () => `<b>${esc(m.label)}</b>${m.repeat ? " ×" + m.repeat : ""}<div class="m">${esc(pLabel(P, m.from))} → ${esc(pLabel(P, m.to))}</div><div>${esc(kindTxt)}${m.returns ? " · returns " + esc(m.returns) : ""}</div><div class="m">${esc(m.site.file)}:${m.site.line}</div>${m.approx ? `<div>≈ resolved by name only${m.alts > 1 ? " (" + m.alts + " candidates)" : ""}</div>` : ""}${m.collapsed ? `<div>${m.collapsed} unchanged call${m.collapsed === 1 ? "" : "s"} folded</div>` : ""}`,
+        card: () => `<h2>${esc(m.label)}</h2><div class="k">${esc(m.kind)} · ${esc(kindTxt)}${m.changed ? " · reaches changed code" : ""}${m.repeat ? " · ×" + m.repeat : ""}</div><p>${esc(pLabel(P, m.from))} → ${esc(pLabel(P, m.to))}${m.returns ? ` ⇠ <b>${esc(m.returns)}</b>` : ""}</p>${m.approx ? `<p class="k">≈ This call is resolved by name only${m.alts > 1 ? `: ${m.alts} functions share the name, and each is drawn` : ": its receiver's type is not declared in reach, and one function has the name"}. Check it in the source.</p>` : ""}${m.collapsed ? `<p class="k">${m.collapsed} unchanged pass-through call${m.collapsed === 1 ? "" : "s"} folded into this step.</p>` : ""}${(m.also || []).length ? `<h3>Calls within (${m.also.length})</h3><ul>${m.also.map(a => `<li>${esc(a.label)} ${site(a.site)}</li>`).join("")}</ul>` : `<h3>Call site</h3><p>${site(m.site)}</p>`}${m.target ? `<h3>Callee</h3><p>${site(m.target)}</p>` : ""}`,
       });
     });
-    if (s.cut) txt(vview, 0, y0 + s.messages.length * step + 20, `… ${s.cut} more message${s.cut === 1 ? "" : "s"} past the cap of 20`, "k");
+    function drawReturn(r) {
+      const o = r.ret, m = o.m, a = idx.get(m.from), b = idx.get(m.to), y = r.y - 8, dir = a > b ? 1 : -1;
+      const g = mk("g", { class: `m ret ${m.kind}`, "data-sel": "msg:" + o.i }, gm);
+      mk("rect", { class: "hit", x: Math.min(x[a], x[b]), y: y - 14, width: Math.abs(x[b] - x[a]), height: RET - 4 }, g);
+      mk("line", { class: "l", x1: x[b] + (o.step ? 5 : 0) * dir, y1: y, x2: x[a] - 6 * dir, y2: y, "marker-end": "url(#ao)" }, g);
+      txt(g, (x[a] + x[b]) / 2 - WM(m.returns) / 2, y - 5, m.returns, "rt");
+    }
+    if (s.cut) txt(vview, 0, height + 20, `… ${s.cut} more message${s.cut === 1 ? "" : "s"} past the cap of 20`, "k");
     const msgs = S.items.filter(x => x.kind === "msg"); S.items = msgs.concat(S.items.filter(x => x.kind !== "msg"));
   }
   function pLabel(P, id) { const p = P.find(x => x.id === id); return p ? p.label : id; }
