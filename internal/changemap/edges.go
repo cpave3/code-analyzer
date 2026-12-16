@@ -28,7 +28,7 @@ func (b *builder) addEdge(from, to, kind, status, label string) {
 // that touch the change or differ between them. It returns the target's
 // links that touch a changed file, for clustering.
 func (b *builder) wiring() []link {
-	wr := newWiringReader(b.in.Wiring)
+	wr := newWiringReader(b.in.Map.Wiring)
 	baseLinks, targetLinks := wr.links(b.in.BaseSnap), wr.links(b.in.TargetSnap)
 	before := map[string]link{}
 	for _, l := range baseLinks {
@@ -55,7 +55,7 @@ func (b *builder) wiring() []link {
 		b.m.Wiring = append(b.m.Wiring, wires[k])
 	}
 	b.m.Stats.Wiring = wiringStats(b.m.Wiring)
-	return append(touching, contractLinks(touching, b.in.TargetSnap, b.in.Wiring.Events)...)
+	return append(touching, contractLinks(touching, b.in.TargetSnap, b.in.Map.Wiring.Events)...)
 }
 
 // contractLinks joins an event's contract file to the event's publishers

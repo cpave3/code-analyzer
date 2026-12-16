@@ -18,8 +18,8 @@ type Input struct {
 	BaseSnap   *index.Snapshot
 	TargetSnap *index.Snapshot
 	Change     *change.Set
-	Refs       []string      // extra names to list ≈ callers for (--refs)
-	Wiring     config.Wiring // runtime-wiring conventions (map.wiring); none when empty
+	Refs       []string         // extra names to list ≈ callers for (--refs)
+	Map        config.ChangeMap // the map configuration: wiring, stores, entrypoints, layers
 }
 
 var changeNotes = []string{
@@ -38,6 +38,7 @@ type builder struct {
 	inDiff map[string]bool
 	h      *hierarchy
 	edges  map[string]*Edge
+	kinds  map[string]string // component → service, app, package
 }
 
 // BuildChange maps a change.
@@ -66,6 +67,7 @@ func BuildChange(in Input) (*Map, error) {
 	b.place()
 	b.addEdges(cl, links)
 	b.addCallers(cl)
+	b.m.Views = b.views()
 	b.finish()
 	return b.m, nil
 }

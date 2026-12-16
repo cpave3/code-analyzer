@@ -41,6 +41,7 @@ type Map struct {
 	Uncharted  []string  `json:"uncharted"` // hunk ids no cluster or fold claimed
 	Wiring     []*Wire   `json:"wiring,omitempty"`
 	Callers    []*Caller `json:"unchangedCallers,omitempty"`
+	Views      *Views    `json:"views,omitempty"`
 	Stats      Stats     `json:"stats"`
 	Notes      []string  `json:"notes"` // fidelity statements, fixed text
 }

@@ -81,6 +81,33 @@ public class Uses
     public Legacy Old { get; set; }
 }
 `,
+	"services/orders/Orders.Domain/IDb.cs": `namespace Orders.Domain;
+
+public interface IDb
+{
+    void Save(string what);
+}
+`,
+	"services/orders/Orders.Domain/PlaceOrderFunction.cs": `namespace Orders.Domain;
+
+public class PlaceOrderFunction(OrderService service, IDb db)
+{
+    [Function(nameof(PlaceOrder))]
+    public string PlaceOrder([HttpTrigger(AuthorizationLevel.Anonymous, "post")] HttpRequest req)
+    {
+        db.Save("order");
+        return service.Place("x").ToString();
+    }
+}
+`,
+	"services/orders/Orders.Domain/Models/Order.cs": `namespace Orders.Domain.Models;
+
+public record Order
+{
+    public string Id { get; set; } = "";
+    public string? Old { get; set; }
+}
+`,
 	"apps/package.json":        "{}",
 	"apps/portal/package.json": `{"name":"portal"}`,
 	"apps/portal/src/page.ts": `export function page(): string {
@@ -104,9 +131,13 @@ using Core.EventContracts;
 
 namespace Orders.Domain;
 
-public class OrderService
+public class OrderService(IDb db)
 {
-    public object Place(string id) => new ThingCreatedEvent { Id = new Labeler().Label(id, true) };
+    public object Place(string id)
+    {
+        db.Save(id);
+        return new ThingCreatedEvent { Id = new Labeler().Label(id, true) };
+    }
 }
 `,
 	"services/things/Things.Service/Functions/ThingCreatedFunction.cs": `namespace Things.Service.Functions;
@@ -123,6 +154,17 @@ public class ThingCreatedFunction
 public class Labeler
 {
     public string Label(string id, bool upper) => upper ? id.ToUpper() : id;
+}
+`,
+	"services/orders/Orders.Domain/Models/Order.cs": `namespace Orders.Domain.Models;
+
+public record Order
+{
+    public string Id { get; set; } = "";
+    public string? ThingId { get; set; }
+
+    [Obsolete("gone")]
+    public string? Old { get; set; }
 }
 `,
 	"apps/portal/src/page.ts": `import { useGetThing } from '@x/agx.things.client';
@@ -155,7 +197,12 @@ func write(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-func build(t *testing.T) *changemap.Map { return buildRange(t, "HEAD", wiring(t)) }
+func build(t *testing.T) *changemap.Map { return buildRange(t, "HEAD", mapConfig(t)) }
+
+// mapConfig is the README's wiring example and one store, IDb.
+func mapConfig(t *testing.T) config.ChangeMap {
+	return config.ChangeMap{Wiring: wiring(t), Stores: []config.Store{{Name: "Db", Kind: "database", Types: []string{"IDb"}}}}
+}
 
 // wiring is the example map.wiring configuration the README documents.
 func wiring(t *testing.T) config.Wiring {
@@ -167,7 +214,7 @@ func wiring(t *testing.T) config.Wiring {
 	return c.Map.Wiring
 }
 
-func buildRange(t *testing.T, targetRef string, w config.Wiring) *changemap.Map {
+func buildRange(t *testing.T, targetRef string, cm config.ChangeMap) *changemap.Map {
 	t.Helper()
 	dir := t.TempDir()
 	git(t, dir, "init", "-q")
@@ -197,7 +244,7 @@ func buildRange(t *testing.T, targetRef string, w config.Wiring) *changemap.Map 
 		t.Fatal(err)
 	}
 	m, err := changemap.BuildChange(changemap.Input{Repository: "fixture", Base: changemap.Rev{Ref: "base", Commit: bsha},
-		Target: changemap.Rev{Ref: targetRef, Commit: tsha}, BaseSnap: bs, TargetSnap: ts, Change: cs, Wiring: w})
+		Target: changemap.Rev{Ref: targetRef, Commit: tsha}, BaseSnap: bs, TargetSnap: ts, Change: cs, Map: cm})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +325,7 @@ func TestWiringDelta(t *testing.T) {
 // Without a map.wiring configuration CodeEval knows no project's
 // conventions and draws no wiring.
 func TestNoWiringWithoutConfig(t *testing.T) {
-	if m := buildRange(t, "HEAD", config.Wiring{}); len(m.Wiring) != 0 {
+	if m := buildRange(t, "HEAD", config.ChangeMap{}); len(m.Wiring) != 0 {
 		t.Fatalf("wiring without config: %+v", m.Wiring)
 	}
 }
@@ -335,7 +382,7 @@ func TestCallersOfDeletedType(t *testing.T) {
 // An empty change writes empty arrays, not null: the page reads them
 // without guards.
 func TestEmptyChangeHasArrays(t *testing.T) {
-	b, err := json.Marshal(buildRange(t, "base", config.Wiring{}))
+	b, err := json.Marshal(buildRange(t, "base", config.ChangeMap{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,4 +403,82 @@ func sorted(s []string) []string {
 		}
 	}
 	return out
+}
+
+// The HTTP function PlaceOrder reaches the changed OrderService.Place
+// through its typed constructor parameter, and Place publishes an event
+// the new ThingCreatedFunction handles: one sequence shows both, with the
+// store call the function makes.
+func TestSequenceFromEntrypoint(t *testing.T) {
+	v := build(t).Views
+	var entry *changemap.Entrypoint
+	for _, e := range v.Entrypoints {
+		if e.Kind == "http" && e.Name == "PlaceOrder" {
+			entry = e
+		}
+	}
+	if entry == nil || entry.Reaches < 2 {
+		t.Fatalf("no PlaceOrder entrypoint reaching the change: %+v", v.Entrypoints)
+	}
+	s := v.Sequences[entry.ID]
+	labels := map[string]*changemap.Message{}
+	for _, m := range s.Messages {
+		labels[m.Label] = m
+	}
+	place, event, store := labels["Place"], labels["event ThingCreatedEvent"], labels["Save"]
+	if place == nil || place.Approx || !place.Changed || !strings.HasSuffix(place.Site.File, "PlaceOrderFunction.cs") || place.Site.Line != 9 {
+		t.Errorf("Place: want an exact call to changed code from PlaceOrderFunction.cs:9, got %+v", place)
+	}
+	if event == nil || event.Kind != "event" || !event.Changed {
+		t.Errorf("event: %+v", event)
+	}
+	if store == nil || store.Kind != "store" {
+		t.Errorf("store: %+v (all %v)", store, labels)
+	}
+	if len(s.Participants) > changemap.MaxParticipants || len(s.Messages) > changemap.MaxMessages {
+		t.Errorf("sequence too big: %d participants, %d messages", len(s.Participants), len(s.Messages))
+	}
+}
+
+// The architecture draws the changed components, the store and the event
+// between orders and things.
+func TestArchitecture(t *testing.T) {
+	a := build(t).Views.Architecture
+	nodes := map[string]*changemap.DNode{}
+	for _, n := range a.Nodes {
+		nodes[n.ID] = n
+	}
+	if n := nodes["c:services/orders"]; n == nil || n.Status != "changed" || n.Kind != "service" {
+		t.Errorf("orders: %+v", n)
+	}
+	if n := nodes["s:Db"]; n == nil || n.Kind != "database" {
+		t.Errorf("store: %+v", n)
+	}
+	found := false
+	for _, e := range a.Edges {
+		if e.From == "c:services/orders" && e.To == "c:services/things" && e.Kind == "event" {
+			found = len(e.Sites) > 0
+		}
+	}
+	if !found || len(a.Nodes) > changemap.MaxArchNodes {
+		t.Errorf("want an event orders → things with sources, at most %d nodes: %+v", changemap.MaxArchNodes, a.Edges)
+	}
+}
+
+// The ERD shows Order's added and newly obsolete columns.
+func TestERD(t *testing.T) {
+	for _, e := range build(t).Views.ERD.Entities {
+		if e.ID != "Order" {
+			continue
+		}
+		cols := map[string]string{}
+		for _, c := range e.Columns {
+			cols[c.Name] = c.Status
+		}
+		if e.Status != "changed" || cols["ThingId"] != "added" || cols["Old"] != "obsolete" || cols["Id"] != "same" {
+			t.Fatalf("Order: %s %v", e.Status, cols)
+		}
+		return
+	}
+	t.Fatal("no Order entity")
 }

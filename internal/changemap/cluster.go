@@ -395,6 +395,7 @@ func (c *clusterer) inArea(g *Group, a string) bool {
 // label names each cluster after the changed name its hunks use most, and
 // its file count (at most five words).
 func (c *clusterer) label(hunks map[string]*Hunk) {
+	names := map[*Group]string{}
 	for _, g := range c.clusters {
 		count := map[string]int{}
 		for _, id := range g.Hunks {
@@ -410,6 +411,17 @@ func (c *clusterer) label(hunks map[string]*Hunk) {
 			if count[n] > best {
 				name, best = n, count[n]
 			}
+		}
+		names[g] = name
+	}
+	uses := map[string]int{}
+	for _, n := range names {
+		uses[n]++
+	}
+	for _, g := range c.clusters {
+		name := names[g]
+		if uses[name] > 1 { // two clusters, one name: say where each is
+			name += " · " + componentLabel(c.area(g.Files[0]))
 		}
 		g.Label = fmt.Sprintf("%s · %d files", name, len(g.Files))
 	}

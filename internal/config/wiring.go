@@ -10,6 +10,58 @@ import (
 // ChangeMap configures `codeeval map`. Omitted when empty.
 type ChangeMap struct {
 	Wiring Wiring `json:"wiring,omitzero"`
+	// Stores are the databases, storage and external services the code
+	// reaches through a client type: a call on a value of one of Types is
+	// a call to the store.
+	Stores []Store `json:"stores,omitempty"`
+	// Entrypoints adds entrypoint kinds beyond the wired HTTP functions
+	// and event handlers.
+	Entrypoints Entrypoints `json:"entrypoints,omitzero"`
+	// Layers replaces the default layers a component's classes and files
+	// are sorted into (first match wins; the rest are "Other").
+	Layers []MapLayer `json:"layers,omitempty"`
+}
+
+// Store is one store or external service.
+type Store struct {
+	Name  string   `json:"name"`
+	Kind  string   `json:"kind,omitempty"` // database, storage, queue or external
+	Types []string `json:"types"`
+}
+
+// Entrypoints are further ways code is entered.
+type Entrypoints struct {
+	// Attributes maps a C# method or parameter attribute to its entrypoint
+	// kind, e.g. "TimerTrigger": "timer".
+	Attributes map[string]string `json:"attributes,omitempty"`
+	// Pages are globs of TypeScript files whose default export is a page.
+	Pages []string `json:"pages,omitempty"`
+	// Bases maps a C# base type to an entrypoint kind for the public
+	// methods of the classes deriving from it, e.g. "Migration": "migration".
+	Bases map[string]string `json:"bases,omitempty"`
+}
+
+// MapLayer is one layer of a component: a class or file is in it when its
+// path holds one of Paths or its name ends in one of Suffixes.
+type MapLayer struct {
+	Name     string   `json:"name"`
+	Paths    []string `json:"paths,omitempty"`
+	Suffixes []string `json:"suffixes,omitempty"`
+}
+
+func (m ChangeMap) validate() error {
+	errs := []error{m.Wiring.validate()}
+	for _, s := range m.Stores {
+		if s.Name == "" || len(s.Types) == 0 {
+			errs = append(errs, fmt.Errorf("map.stores entry %q needs name and types", s.Name))
+		}
+	}
+	for _, l := range m.Layers {
+		if l.Name == "" || len(l.Paths)+len(l.Suffixes) == 0 {
+			errs = append(errs, fmt.Errorf("map.layers entry %q needs name and paths or suffixes", l.Name))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Wiring names a project's runtime-wiring conventions, which the map draws

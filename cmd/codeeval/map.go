@@ -76,7 +76,7 @@ func changeMap(ev *engine.Evaluator, base, target string, worktree bool, refs []
 	return changemap.BuildChange(changemap.Input{
 		Repository: ev.RepoName(), Tool: "codeeval " + report.ToolVersion,
 		Base: changemap.Rev{Ref: base, Commit: b.rev.Commit}, Target: changemap.Rev{Ref: t.rev.Ref, Commit: t.rev.Commit},
-		BaseSnap: b.snap, TargetSnap: t.snap, Change: cs, Refs: refs, Wiring: ev.Config().Map.Wiring,
+		BaseSnap: b.snap, TargetSnap: t.snap, Change: cs, Refs: refs, Map: ev.Config().Map,
 	})
 }
 

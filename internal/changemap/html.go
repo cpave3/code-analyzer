@@ -12,6 +12,12 @@ import (
 //go:embed page.html
 var page string
 
+// dagre lays out the architecture and data diagrams (MIT; see
+// vendor/LICENSE-dagre).
+//
+//go:embed vendor/dagre-1.1.4.min.js
+var dagre string
+
 // WriteHTML writes the map as one offline page: the data is embedded, and
 // the page loads nothing.
 func WriteHTML(w io.Writer, m *Map) error {
@@ -27,6 +33,7 @@ func WriteHTML(w io.Writer, m *Map) error {
 	}
 	out := strings.Replace(page, "[[.Title]]", html.EscapeString(title), 1)
 	out = strings.Replace(out, "[[.Data]]", data, 1)
+	out = strings.Replace(out, "[[.Dagre]]", dagre, 1)
 	_, err = io.WriteString(w, out)
 	return err
 }

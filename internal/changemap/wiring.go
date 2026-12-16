@@ -34,14 +34,15 @@ type fact struct {
 // wiringReader reads wiring facts from files, memoised by blob so the base
 // and target snapshots share the work. With no configuration it reads none.
 type wiringReader struct {
-	memo     map[string][]fact
-	cfg      config.Wiring
-	attrs    map[string]string // attribute name → fact kind
-	clientRe *regexp.Regexp
+	memo      map[string][]fact
+	cfg       config.Wiring
+	attrs     map[string]string // attribute name → fact kind
+	clientRe  *regexp.Regexp
+	callNames map[string][]string // HTTP function → the client names that call it
 }
 
 func newWiringReader(cfg config.Wiring) *wiringReader {
-	w := &wiringReader{memo: map[string][]fact{}, cfg: cfg, attrs: map[string]string{}}
+	w := &wiringReader{memo: map[string][]fact{}, cfg: cfg, attrs: map[string]string{}, callNames: map[string][]string{}}
 	if e := cfg.Events; e != nil {
 		setAll(w.attrs, e.Subscribe, factSub)
 		setAll(w.attrs, e.Queue, factQueue)
@@ -360,9 +361,16 @@ func (w *wiringReader) clientLinks(p string, pf *model.ParsedFile, svc string, h
 }
 
 func (w *wiringReader) namesFunction(pf *model.ParsedFile, fn string) bool {
-	r := strings.NewReplacer("{Fn}", fn, "{fn}", lowerFirst(fn))
-	for _, n := range w.cfg.HTTP.CallNames {
-		if pf.Refs[r.Replace(n)] > 0 {
+	names, ok := w.callNames[fn]
+	if !ok {
+		r := strings.NewReplacer("{Fn}", fn, "{fn}", lowerFirst(fn))
+		for _, n := range w.cfg.HTTP.CallNames {
+			names = append(names, r.Replace(n))
+		}
+		w.callNames[fn] = names
+	}
+	for _, n := range names {
+		if pf.Refs[n] > 0 {
 			return true
 		}
 	}

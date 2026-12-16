@@ -684,7 +684,46 @@ codeeval map --repo PATH --rev R --output map.html [--json map.json]
 
 A deterministic, read-only map of a change (or, with `--rev`, of one
 revision), written as `codeeval.map/v1` JSON and one offline page. It is a
-spike (CE-11): the schema and the heuristics may change.
+spike (CE-11): the schema and the heuristics may change. Map one pull
+request (`--base` its base, `--target` its head), not a whole stack.
+
+The page opens on hand-shaped diagrams of the change (`views` in the
+JSON), one per shape of change, with the clusters and folds listed beside
+them, each tagged with the views that show it:
+
+1. **Architecture:** the components the change touches (a manifest area: a
+   Functions service, an app, a shared package), the stores and external
+   services its changed code calls, and the runtime links and calls between
+   them, coloured by change, at most 12 boxes (unchanged neighbours, then
+   the smallest changed components, fold into "others" boxes). Opening a
+   component shows its classes and files by layer (Functions → Services →
+   Repositories/clients → Models), with the calls between them.
+2. **Sequences:** the entrypoints whose calls reach changed code (HTTP
+   functions, event and queue handlers, configured attributes such as
+   timers, pages, migrations), ranked by how many changed functions they
+   reach. One entrypoint's sequence follows calls toward the change (each
+   step closer to it), across HTTP clients and events, folds a run of
+   unchanged pass-through calls into one `…` step, shows the stores the
+   path calls, caps depth and messages (20), and past 8 participants merges
+   them into components.
+3. **Data:** the classes and records the change reshapes (mostly
+   properties, or in the Models layer), each column added, removed,
+   retyped or newly `[Obsolete]`, with one hop of relations: property
+   types, the types that hold them, and `*Id` names (≈).
+4. **Fan-out:** a changed function called from 4 or more changed files,
+   each call site's line before and after.
+5. **Files:** the folder graph below.
+
+Calls come from the syntax tree, not a type checker: a call resolves
+through its receiver's declared type (a local, a parameter, a field or a
+constructor parameter) to that type or the classes implementing it; a
+static call through the type's name; a TypeScript call through its import
+and re-exports. Otherwise it resolves by name among the functions within
+the caller's unit-graph reach, and is drawn dashed and marked ≈ (more than
+4 candidates: left out). Every box, arrow, message and column cites its
+source as file:line. The mouse does everything the keys do: click selects,
+a second click, ▸ or a double-click opens, a drag pans (past 5 pixels;
+less is a click), the wheel zooms, hovering shows details.
 
 - **Hierarchy:** group → area → project → file → symbol. A project is the
   nearest directory with a manifest (`*.csproj`, `package.json`, `go.mod`,
@@ -729,11 +768,28 @@ spike (CE-11): the schema and the heuristics may change.
              "clientImport": "\\.([A-Za-z0-9-]+)\\.client$",
              "callNames": ["use{Fn}", "useInvalidateUse{Fn}", "{fn}"]}}}}
   ```
+- **Stores, entrypoints and layers** (also from `map`): `stores` lists the
+  databases, storage and external services the code reaches through a
+  client type (`{"name": "Cosmos", "kind": "database", "types":
+  ["ICosmosService"]}`; a call on a value of one of `types` is a call to
+  the store, and an `external` one is followed past the change, to show
+  what it ends in). `entrypoints.attributes` maps further C# attributes to
+  entrypoint kinds (`{"TimerTrigger": "timer"}`), `entrypoints.pages` are
+  globs of TypeScript files whose default export is a page, and
+  `entrypoints.bases` maps a base class to a kind for the public overrides
+  of the classes deriving from it (`{"BaseMigration": "migration"}`).
+  `layers` replaces the default layers (`{"name": "Services", "paths":
+  ["/Services/"], "suffixes": ["Service"]}`; first match by suffix, then by
+  path).
 - **≈ unchanged callers:** files at the target outside the change that use
   a changed name (no type resolution), with how many of those are within
   the unit graph and, for a member, how many also name its type.
   `--refs NAME` lists them for any name.
-- **Keys:** `j`/`k` move, `l`/`Enter` expand or step in, `h` collapse or
+- **Keys (diagrams):** `1`–`5` switch views, `j`/`k` move, `l`/`Enter`
+  open (a component's layers, an entrypoint's sequence), `h`/Backspace back,
+  `]e`/`[e` arrows, `n`/`p` entrypoints, `]c`/`[c` clusters, `e` copies
+  `nvimctl open 'path' --line N`, `go` overview, `0` fit, `?` help.
+- **Keys (files graph):** `j`/`k` move, `l`/`Enter` expand or step in, `h` collapse or
   step out, `za` `zM` `zR`, `]e`/`[e` new or removed edges, `]b` symbols
   with ≈ callers, `]u` Uncharted, `]c`/`[c` clusters, `]f`/`[f` folds,
   `gO` area card, `go` overview (clusters, folds, `--refs` callers), `e` copies `nvimctl open 'path' --line N`, `c` shows
