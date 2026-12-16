@@ -59,6 +59,9 @@ type Config struct {
 	// categories, judgement/<detector> and debt/<component> (see Level).
 	// Omitted when empty, so existing configuration hashes are unchanged.
 	Rules map[string]string `json:"rules,omitempty"`
+	// Map configures `codeeval map` (its runtime wiring). Omitted when
+	// empty, so existing configuration hashes are unchanged.
+	Map ChangeMap `json:"map,omitzero"`
 
 	files   []Origin // the files laid over the defaults, bottom first
 	entries []entry  // the levels they set
@@ -355,7 +358,7 @@ func decode(data []byte, c *Config) error {
 			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
 	}
-	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Defects.MixedCondition.validate(), c.Defects.NestedTernary.validate()); err != nil {
+	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Map.validate(), c.Defects.MixedCondition.validate(), c.Defects.NestedTernary.validate()); err != nil {
 		return err
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {

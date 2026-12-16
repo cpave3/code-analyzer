@@ -1,0 +1,19 @@
+{
+  "configVersion": 1,
+  "map": {
+    "wiring": {
+      "events": {
+        "contractDir": "EventContracts",
+        "typeSuffix": "Event",
+        "subscribeAttributes": ["EventSubscription"],
+        "queueAttributes": ["QueueTrigger"]
+      },
+      "http": {
+        "triggerAttributes": ["HttpTrigger"],
+        "nameAttribute": "Function",
+        "clientImport": "\\.([A-Za-z0-9-]+)\\.client$",
+        "callNames": ["use{Fn}", "useInvalidateUse{Fn}", "{fn}"]
+      }
+    }
+  }
+}

@@ -19,6 +19,7 @@ about correctness or design quality.
 | `codeeval explain --rev R --path P` | Which items make up a scope's debt, where they are, how much each contributes, and how to fix them | v2 |
 | `codeeval check --base A --target B\|--working-tree` | PR check: items a change introduced or worsened, questions about its shape (`judgement/*`), and as information its exported API and dependency changes, test churn and what it could not measure. Exit 3 on failure | v2 |
 | `codeeval graph --rev R --output g.html` | Interactive offline debt graph | v2 |
+| `codeeval map --base A --target B` or `--rev R`, `--output map.html --json map.json` | Change map (spike): areas → projects → files → symbols, collapsed by default, with bundled edges, runtime wiring, clusters, folds and ≈ unchanged callers, and Vim keys ([Change map](#change-map-spike)) | `codeeval.map/v1` (no score) |
 | `codeeval defects --rev R` or `--base A --target B\|--working-tree` | Concrete defects (dead code, lost errors, dependency integrity, architecture policy, test-oracle defects, undeclared configuration keys) and analysis bypasses (guardrails), or those a change introduced. Exit 3 on introduced gate findings | `rules/v1` (no score) |
 | `codeeval analyze --rev R` or `--base A --target B\|--working-tree [--checks quick\|broad]` | Combined view in one report: v2 debt factors, defect findings, and near-miss and fragment duplication. A per-file table ranks files by gate defects, then debt, then advisory defects, then near-duplicate pairs. No combined score. In change mode `--checks quick` runs only v2 debt and the single-file defect rules on the changed files (seconds, for hooks); `--checks broad` runs the cross-file rules and near-duplication, never failing on debt. Together they report exactly what the default `all` does | v2 + `rules/v1` + `clones/v1` |
 | `codeeval serve [PATH] [--base A] [--target B] [--max N]` | Local web dashboard of the checkout's history (HEAD back to the root by default) on 127.0.0.1: per-commit debt by component, hotspots, defects and near-duplication charts; a commit stepper that shows the module graph change; provenance grouping (agent, harness, workflow); the check tally (`codeeval votes`) | v2 + `rules/v1` + `clones/v1` |
@@ -673,6 +674,132 @@ style of Obsidian's graph view, showing v2 debt.
 
 Sizes and colours are uncalibrated structural proxies, not quality verdicts.
 See `examples/legato/viz/`.
+
+## Change map (spike)
+
+```bash
+codeeval map --repo PATH --base A (--target B | --working-tree) [--refs NAME ...] --output map.html [--json map.json]
+codeeval map --repo PATH --rev R --output map.html [--json map.json]
+```
+
+A deterministic, read-only map of a change (or, with `--rev`, of one
+revision), written as `codeeval.map/v1` JSON and one offline page. It is a
+spike (CE-11): the schema and the heuristics may change. Map one pull
+request (`--base` its base, `--target` its head), not a whole stack.
+
+The page opens on hand-shaped diagrams of the change (`views` in the
+JSON), one per shape of change, with the clusters and folds listed beside
+them, each tagged with the views that show it:
+
+1. **Architecture:** the components the change touches (a manifest area: a
+   Functions service, an app, a shared package), the stores and external
+   services its changed code calls, and the runtime links and calls between
+   them, coloured by change, at most 12 boxes (unchanged neighbours, then
+   the smallest changed components, fold into "others" boxes). Opening a
+   component shows its classes and files by layer (Functions → Services →
+   Repositories/clients → Models), with the calls between them.
+2. **Sequences:** the entrypoints whose calls reach changed code (HTTP
+   functions, event and queue handlers, configured attributes such as
+   timers, pages, migrations), ranked by how many changed functions they
+   reach. One entrypoint's sequence follows calls toward the change (each
+   step closer to it), across HTTP clients and events, folds a run of
+   unchanged pass-through calls into one `…` step, shows the stores the
+   path calls, caps depth and messages (20), and past 8 participants merges
+   them into components. A call whose result is used and that is not a write
+   (`Save…`, `Update…`, `Send…`) draws a dashed return with what comes back
+   (`Load<Agency>`: Agency; `GetTeamsForAgency`: TeamsForAgency; else the
+   name it is bound to). A call into a callee that goes on to call others is
+   a step (an activation bar, its return after everything it does); one
+   whose callee calls nothing more is a fetch (its return right under it).
+   A run of calls a participant makes on itself folds into one message.
+3. **Data:** the classes and records the change reshapes (mostly
+   properties, or in the Models layer), each column added, removed,
+   retyped or newly `[Obsolete]`, with one hop of relations: property
+   types, the types that hold them, and `*Id` names (≈).
+4. **Fan-out:** a changed function called from 4 or more changed files,
+   each call site's line before and after.
+5. **Files:** the folder graph below.
+
+Calls come from the syntax tree, not a type checker: a call resolves
+through its receiver's declared type (a local, a parameter, a field or a
+constructor parameter) to that type or the classes implementing it; a
+static call through the type's name; a TypeScript call through its import
+and re-exports. Otherwise it resolves by name among the functions within
+the caller's unit-graph reach, and is drawn dashed and marked ≈ (more than
+4 candidates: left out). Every box, arrow, message and column cites its
+source as file:line. The mouse does everything the keys do: click selects,
+a second click, ▸ or a double-click opens, a drag pans (past 5 pixels;
+less is a click), the wheel zooms, hovering shows details.
+
+- **Hierarchy:** group → area → project → file → symbol. A project is the
+  nearest directory with a manifest (`*.csproj`, `package.json`, `go.mod`,
+  `Cargo.toml`); its area is the directory above it unless that is a package
+  root or holds other areas. Areas come from every manifest of the
+  snapshot, so a unit's place does not depend on what changed. When more
+  than 10 areas changed, areas with a common parent are grouped. The page
+  opens collapsed, at the top level, and draws one edge per pair of visible
+  boxes with its count; new and removed edges are coloured.
+- **Folds** (skim): hunks that only move, rename or reformat symbols (the
+  change set's statuses), documentation, and **relabels**: hunks whose
+  token diff is only replacements (`Admin Manager → Listings Admin`) that
+  at least 3 files make. A hunk with any other edit stays out, and every
+  relabel hunk is re-diffed to check it (`impureFoldHunks`).
+- **Clusters** (read): connected components over the changed symbols,
+  joined by the same file, by changed names their changed lines use, by a
+  file of the same area using a changed name another declares, and by
+  runtime wiring. Across areas a name link must be same-language and
+  bounded by the unit graph, and a file whose names more than 3 changed
+  files use (a hub) joins only its own area; each area's hunks that use a
+  hub join each other. Tests and other files attach to the cluster whose
+  names they use; anything unclaimed is **Uncharted**.
+- **Wiring** (off unless configured): a project names its conventions
+  in `map.wiring`, and CodeEval knows none by itself. `events`: a C# type
+  under `contractDir` whose name ends in `typeSuffix` is an event; `new X`
+  in source publishes it, an attribute in `subscribeAttributes` with
+  `typeof(X)` subscribes, and (where none does) one in `queueAttributes`
+  naming the queue `lower(X)`. `http`: a C# method with a parameter
+  attribute in `triggerAttributes` is the function its `nameAttribute`
+  names (string or `nameof`), else the method; a TypeScript file whose
+  import matches `clientImport` (group 1 the service) and that names a
+  `callNames` entry (`{Fn}`, or `{fn}` lower-cased) calls it when the
+  function's file has a directory named after the service. Links present
+  at only one revision are added or removed. For example (pass it with
+  `--config`, or keep it in the repository's `.codeeval.json`):
+
+  ```json
+  {"configVersion": 1, "map": {"wiring": {
+    "events": {"contractDir": "EventContracts", "typeSuffix": "Event",
+               "subscribeAttributes": ["EventSubscription"], "queueAttributes": ["QueueTrigger"]},
+    "http": {"triggerAttributes": ["HttpTrigger"], "nameAttribute": "Function",
+             "clientImport": "\\.([A-Za-z0-9-]+)\\.client$",
+             "callNames": ["use{Fn}", "useInvalidateUse{Fn}", "{fn}"]}}}}
+  ```
+- **Stores, entrypoints and layers** (also from `map`): `stores` lists the
+  databases, storage and external services the code reaches through a
+  client type (`{"name": "Cosmos", "kind": "database", "types":
+  ["ICosmosService"]}`; a call on a value of one of `types` is a call to
+  the store, and an `external` one is followed past the change, to show
+  what it ends in). `entrypoints.attributes` maps further C# attributes to
+  entrypoint kinds (`{"TimerTrigger": "timer"}`), `entrypoints.pages` are
+  globs of TypeScript files whose default export is a page, and
+  `entrypoints.bases` maps a base class to a kind for the public overrides
+  of the classes deriving from it (`{"BaseMigration": "migration"}`).
+  `layers` replaces the default layers (`{"name": "Services", "paths":
+  ["/Services/"], "suffixes": ["Service"]}`; first match by suffix, then by
+  path).
+- **≈ unchanged callers:** files at the target outside the change that use
+  a changed name (no type resolution), with how many of those are within
+  the unit graph and, for a member, how many also name its type.
+  `--refs NAME` lists them for any name.
+- **Keys (diagrams):** `1`–`5` switch views, `j`/`k` move, `l`/`Enter`
+  open (a component's layers, an entrypoint's sequence), `h`/Backspace back,
+  `]e`/`[e` arrows, `n`/`p` entrypoints, `]c`/`[c` clusters, `e` copies
+  `nvimctl open 'path' --line N`, `go` overview, `0` fit, `?` help.
+- **Keys (files graph):** `j`/`k` move, `l`/`Enter` expand or step in, `h` collapse or
+  step out, `za` `zM` `zR`, `]e`/`[e` new or removed edges, `]b` symbols
+  with ≈ callers, `]u` Uncharted, `]c`/`[c` clusters, `]f`/`[f` folds,
+  `gO` area card, `go` overview (clusters, folds, `--refs` callers), `e` copies `nvimctl open 'path' --line N`, `c` shows
+  unchanged context, `?` help.
 
 ## Defect rules (`codeeval defects`, rules/v1)
 
@@ -1650,7 +1777,7 @@ ignored, so existing files keep loading; they stay in the defaults so that
 configuration hashes do not change.
 
 Each report records a hash of the effective config and the
-`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `rules` and
+`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `rules`, `map` and
 [`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged. Reports also name the configuration files

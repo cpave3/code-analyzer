@@ -1,0 +1,1252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[[.Title]]</title>
+<style>
+:root {
+  --bg: #fbfbfa; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #d9d8d3; --box: #ffffff; --soft: #f1f0ec;
+  --add: #2f8f4e; --del: #c4413a; --mod: #c98a10; --ren: #3a6fc4; --ctx: #a3a29c; --wire: #7a4fc2; --store: #1f8a8a; --focus: #111111;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; --sans: system-ui, -apple-system, "Segoe UI", "DejaVu Sans", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9b9a93; --line: #3a3936; --box: #232321; --soft: #2a2a27;
+    --add: #5cc27d; --del: #ec6b63; --mod: #e2a93a; --ren: #6f9bea; --ctx: #6a6964; --wire: #a983ef; --store: #4cc0c0; --focus: #ffffff;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9b9a93; --line: #3a3936; --box: #232321; --soft: #2a2a27;
+  --add: #5cc27d; --del: #ec6b63; --mod: #e2a93a; --ren: #6f9bea; --ctx: #6a6964; --wire: #a983ef; --store: #4cc0c0; --focus: #ffffff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); }
+body { display: grid; grid-template-rows: auto 1fr; grid-template-columns: 270px 1fr 340px; height: 100vh; }
+header { grid-column: 1 / 4; padding: 6px 12px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+header h1 { font-size: 14px; margin: 0; font-weight: 600; }
+.stat { color: var(--muted); font-variant-numeric: tabular-nums; }
+.stat b { color: var(--ink); font-weight: 600; }
+button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 2px 9px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button kbd, .kbd { font: 10.5px var(--mono); color: var(--muted); margin-left: 4px; }
+button.on kbd { color: var(--bg); opacity: .7; }
+#tabs, #tools { display: flex; gap: 4px; flex-wrap: wrap; }
+#tools { margin-left: auto; }
+#side { border-right: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 8px 10px; }
+#side h3, aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
+#side ul { list-style: none; margin: 0; padding: 0; }
+#side li { padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+#side li:hover { background: var(--soft); }
+#side li.sel { outline: 2px solid var(--focus); }
+#side li .lbl { display: block; }
+#side li .k { color: var(--muted); font-size: 11px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+.tag { display: inline-block; font-size: 10.5px; border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; margin: 2px 3px 0 0; cursor: pointer; background: var(--bg); }
+.tag:hover { border-color: var(--ink); }
+.tag.sequence { color: var(--wire); } .tag.data { color: var(--store); } .tag.fan-out { color: var(--mod); }
+#stage { position: relative; overflow: hidden; outline: none; }
+#crumbs { position: absolute; left: 10px; top: 8px; z-index: 2; display: flex; gap: 6px; align-items: center; font-size: 12px; }
+#crumbs a { color: var(--ink); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+#crumbs .k { color: var(--muted); }
+#vsvg, #svg { width: 100%; height: 100%; display: block; cursor: grab; }
+#vsvg.panning, #svg.panning { cursor: grabbing; }
+#html-view { position: absolute; inset: 0; overflow: auto; padding: 40px 16px 16px; display: none; }
+aside#panel { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px; }
+aside h2 { font-size: 13px; margin: 0 0 2px; word-break: break-word; }
+aside#panel ul { list-style: none; margin: 0; padding: 0; }
+aside#panel li { padding: 2px 0; font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+aside .k { color: var(--muted); }
+aside p { margin: 4px 0; }
+code, .mono { font-family: var(--mono); font-size: 11.5px; }
+.site { font: 11.5px var(--mono); border: 0; padding: 0; background: none; color: var(--ren); cursor: pointer; text-align: left; word-break: break-all; }
+.site:hover { text-decoration: underline; }
+.act { margin: 6px 6px 0 0; }
+#tip { position: fixed; z-index: 9; pointer-events: none; background: var(--ink); color: var(--bg); padding: 5px 8px; border-radius: 5px; font-size: 11.5px; max-width: 360px; display: none; line-height: 1.35; }
+#tip .m { font-family: var(--mono); opacity: .8; word-break: break-all; }
+#toast { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 4px 10px; border-radius: 4px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 5; }
+#toast.show { opacity: .92; }
+.help { position: absolute; right: 12px; top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: 12px; display: none; max-width: 340px; z-index: 6; }
+.help.show { display: block; }
+.help td:first-child { font-family: var(--mono); padding-right: 10px; white-space: nowrap; vertical-align: top; }
+/* new views */
+.n rect.b, .n path.b { fill: var(--box); stroke: var(--ctx); stroke-width: 1.4; }
+.n.changed rect.b, .n.changed path.b { stroke: var(--mod); fill: color-mix(in srgb, var(--mod) 10%, var(--box)); }
+.n.added rect.b, .n.added path.b { stroke: var(--add); fill: color-mix(in srgb, var(--add) 10%, var(--box)); }
+.n.deleted rect.b { stroke: var(--del); fill: color-mix(in srgb, var(--del) 8%, var(--box)); }
+.n.context rect.b, .n.context path.b { stroke-dasharray: 4 3; }
+.n.store path.b, .n.store rect.b { stroke: var(--store); }
+.n.sel rect.b, .n.sel path.b { stroke: var(--focus); stroke-width: 2.6; }
+.n.hl rect.b, .n.hl path.b { stroke-width: 3; }
+.n.dim { opacity: .3; }
+.n text { fill: var(--ink); font-size: 14px; pointer-events: none; }
+.n text.t { font-weight: 600; }
+.n text.s { fill: var(--muted); font: 11.5px var(--mono); }
+.n .drill { cursor: pointer; }
+.n .drill circle { fill: var(--soft); stroke: var(--line); }
+.n .drill:hover circle { stroke: var(--ink); }
+.n .drill text { font-size: 11px; fill: var(--ink); pointer-events: none; }
+.n { cursor: pointer; }
+.e path.l { fill: none; stroke: var(--ctx); stroke-width: 1.6; }
+.e.added path.l { stroke: var(--add); } .e.removed path.l { stroke: var(--del); stroke-dasharray: 6 4; } .e.changed path.l { stroke: var(--mod); }
+.e.approx path.l { stroke-dasharray: 3 4; }
+.e path.hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+.e.sel path.l { stroke-width: 3.4; stroke: var(--focus); }
+.e.hot path.l { stroke-width: 2.6; }
+.e.dim { opacity: .18; }
+.busy .e path.l { opacity: .28; }
+.busy .e.hot path.l, .busy .e.sel path.l, .busy .e.lit path.l { opacity: 1; }
+.e text { font: 11.5px var(--mono); fill: var(--ink); pointer-events: none; }
+.e rect.lb { fill: var(--bg); stroke: var(--line); }
+.e.http text.k, .e.event text.k { fill: var(--wire); } .e.store text.k { fill: var(--store); }
+.band rect { fill: var(--soft); opacity: .55; }
+.band text { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.life { stroke: var(--line); stroke-dasharray: 4 4; }
+.m path.l, .m line.l { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+.m.http path.l, .m.http line.l, .m.event path.l, .m.event line.l { stroke: var(--wire); }
+.m.store path.l, .m.store line.l { stroke: var(--store); }
+.m.approx path.l, .m.approx line.l { stroke-dasharray: 4 3; }
+.m.changed text.t { font-weight: 600; }
+.m text { font: 11px var(--mono); fill: var(--ink); }
+.m text.fold { font-style: italic; fill: var(--muted); }
+.m rect.hit { fill: transparent; cursor: pointer; }
+.m.sel rect.hit { fill: color-mix(in srgb, var(--focus) 8%, transparent); }
+.m.sel path.l, .m.sel line.l { stroke-width: 2.6; }
+.m .dotc { fill: var(--mod); }
+.m.ret line.l { stroke-dasharray: 5 4; stroke-width: 1.1; stroke: var(--muted); }
+.m.ret text.rt { font: italic 11px var(--mono); fill: var(--muted); }
+rect.act { fill: var(--soft); stroke: var(--muted); stroke-width: 1; }
+.ent rect.h { fill: var(--soft); stroke: none; }
+.ent.changed rect.h { fill: color-mix(in srgb, var(--mod) 22%, var(--box)); }
+.ent.added rect.h { fill: color-mix(in srgb, var(--add) 22%, var(--box)); }
+.ent.deleted rect.h { fill: color-mix(in srgb, var(--del) 22%, var(--box)); }
+.ent text { font: 11px var(--mono); fill: var(--ink); pointer-events: none; }
+.ent text.ty { fill: var(--muted); }
+.ent text.added { fill: var(--add); font-weight: 600; } .ent text.removed { fill: var(--del); text-decoration: line-through; }
+.ent text.changed { fill: var(--mod); font-weight: 600; } .ent text.obsolete { fill: var(--muted); text-decoration: line-through; }
+table.fan { border-collapse: collapse; width: 100%; margin: 6px 0 20px; font-size: 12px; }
+table.fan th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; border-bottom: 1px solid var(--line); padding: 4px 6px; }
+table.fan td { border-bottom: 1px solid var(--line); padding: 4px 6px; font-family: var(--mono); font-size: 11.5px; vertical-align: top; word-break: break-word; }
+table.fan tr { cursor: pointer; }
+table.fan tr:hover td { background: var(--soft); }
+table.fan tr.sel td { background: color-mix(in srgb, var(--focus) 8%, transparent); }
+del.x { color: var(--del); background: color-mix(in srgb, var(--del) 12%, transparent); text-decoration: none; }
+ins.x { color: var(--add); background: color-mix(in srgb, var(--add) 12%, transparent); text-decoration: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+.sw { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+/* files graph (the folder view) */
+.box rect.body { fill: var(--box); stroke: var(--line); }
+.box text { fill: var(--ink); font-size: 12px; pointer-events: none; }
+.box text.sub { fill: var(--muted); font-size: 10.5px; font-family: var(--mono); }
+.box.ctx { opacity: .55; }
+.box.ctx rect.body { stroke-dasharray: 3 3; }
+.box.focus rect.body { stroke: var(--focus); stroke-width: 2.5; }
+.box.hl rect.body { stroke-width: 2.5; }
+.cont > rect.body { fill: none; stroke: var(--line); }
+.cont > rect.head { fill: var(--line); opacity: .35; }
+.cont.focus > rect.body { stroke: var(--focus); stroke-width: 2; }
+.edge { fill: none; stroke-linecap: round; }
+.edge.same { stroke: var(--ctx); }
+.edge.added { stroke: var(--add); }
+.edge.removed { stroke: var(--del); stroke-dasharray: 5 4; }
+.edge.mixed { stroke: var(--mod); }
+.edge.wire { stroke-dasharray: 2 3; }
+.edge.cur { stroke-width: 4 !important; }
+.elabel { font: 10.5px var(--mono); fill: var(--muted); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 7px; font-size: 11px; cursor: pointer; background: var(--panel); white-space: nowrap; }
+.chip.on { outline: 2px solid var(--focus); }
+.chip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
+#cmd { display: block; background: var(--bg); border: 1px solid var(--line); padding: 6px; border-radius: 4px; user-select: all; word-break: break-all; }
+@media (max-width: 900px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 30vh 1fr 34vh; }
+  header, #side, #stage, aside#panel { grid-column: 1; }
+  #side { border-right: 0; border-bottom: 1px solid var(--line); }
+  aside#panel { border-left: 0; border-top: 1px solid var(--line); }
+  #tools { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="stat" id="stats"></span>
+  <nav id="tabs"></nav>
+  <div id="tools">
+    <button data-act="back" title="Back (h)">← Back<kbd>h</kbd></button>
+    <button data-act="fit" title="Fit (0)">Fit<kbd>0</kbd></button>
+    <button data-act="zoomout" title="Zoom out (-)">−</button>
+    <button data-act="zoomin" title="Zoom in (+)">+</button>
+    <button data-act="overview" title="Overview (go)">Overview<kbd>go</kbd></button>
+    <button data-act="help" title="Keys (?)">Keys<kbd>?</kbd></button>
+  </div>
+</header>
+<aside id="side"></aside>
+<div id="stage" tabindex="0">
+  <div id="crumbs"></div>
+  <svg id="vsvg"><defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker>
+  </defs><g id="vview"></g></svg>
+  <div id="html-view"></div>
+  <svg id="svg" style="display:none"><defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
+  </defs><g id="view"><g id="edges"></g><g id="boxes"></g></g></svg>
+  <div id="toast"></div>
+  <div id="vhelp" class="help"><table>
+    <tr><td>1 2 3 4 5</td><td>architecture, sequences, data, fan-out, files</td></tr>
+    <tr><td>j k</td><td>next / previous box, message, entity or row</td></tr>
+    <tr><td>l Enter</td><td>open: a component's layers, an entrypoint's sequence</td></tr>
+    <tr><td>h Backspace</td><td>back</td></tr>
+    <tr><td>]e [e</td><td>next / previous arrow (architecture)</td></tr>
+    <tr><td>n p</td><td>next / previous entrypoint (sequences)</td></tr>
+    <tr><td>]c [c</td><td>next / previous cluster</td></tr>
+    <tr><td>e</td><td>copy nvimctl open for the selection</td></tr>
+    <tr><td>go</td><td>overview card</td></tr>
+    <tr><td>+ - 0</td><td>zoom, fit</td></tr>
+    <tr><td>Esc</td><td>clear the selection</td></tr>
+    <tr><td>mouse</td><td>click selects, click again / ▸ / double-click opens, drag pans, wheel zooms, hover for details</td></tr>
+  </table></div>
+  <div id="help" class="help"><table>
+    <tr><td>j k</td><td>next / previous box</td></tr>
+    <tr><td>l Enter</td><td>expand, or step in</td></tr>
+    <tr><td>h</td><td>collapse, or step out</td></tr>
+    <tr><td>za zM zR</td><td>toggle, collapse all, open changed path</td></tr>
+    <tr><td>]e [e</td><td>next / previous new or removed edge</td></tr>
+    <tr><td>]b</td><td>next symbol with unchanged callers (≈)</td></tr>
+    <tr><td>]u</td><td>next Uncharted hunk</td></tr>
+    <tr><td>]c [c</td><td>next / previous cluster</td></tr>
+    <tr><td>]f [f</td><td>next / previous fold</td></tr>
+    <tr><td>gO</td><td>area card</td></tr>
+    <tr><td>go</td><td>overview: clusters, folds, --refs</td></tr>
+    <tr><td>e</td><td>copy nvimctl open for the box</td></tr>
+    <tr><td>c</td><td>show unchanged context</td></tr>
+    <tr><td>+ - 0</td><td>zoom, fit</td></tr>
+    <tr><td>1 2 3 4</td><td>back to the diagrams</td></tr>
+  </table></div>
+</div>
+<aside id="panel"></aside>
+<div id="tip"></div>
+<script id="data" type="application/json">[[.Data]]</script>
+<script>[[.Dagre]]</script>
+<script>
+"use strict";
+const M = JSON.parse(document.getElementById("data").textContent);
+M.nodes = M.nodes || []; M.edges = M.edges || [];
+const CHANGE = M.lens === "change";
+const PAL = ["#d9731a","#2f7fc1","#3c9a5f","#b8457e","#7a5bc2","#1f9a9a","#b39a1d","#c2513f","#5a7a2a","#4a5bbf","#a0522d","#2a8f6f","#8f3a9f","#5f6f7f","#c27a2a","#3a6a9a"];
+const KIND_ORDER = { group: 0, area: 1, project: 2, file: 3, symbol: 4 };
+const V = M.views || null;
+let VIEW = V ? "arch" : "files";
+const filesActive = () => VIEW === "files";
+
+const nodes = new Map(M.nodes.map(n => [n.id, n]));
+const kids = new Map();
+for (const n of M.nodes) { const p = n.parent || ""; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(n.id); }
+for (const list of kids.values()) list.sort((a, b) => {
+  const x = nodes.get(a), y = nodes.get(b);
+  return (KIND_ORDER[x.kind] - KIND_ORDER[y.kind]) || (x.kind === "symbol" ? (x.line || 0) - (y.line || 0) : 0) || x.label.localeCompare(y.label);
+});
+const hunksById = new Map((M.hunks || []).map(h => [h.id, h]));
+const hunksByFile = new Map();
+for (const h of M.hunks || []) { if (!hunksByFile.has(h.file)) hunksByFile.set(h.file, []); hunksByFile.get(h.file).push(h); }
+const callersBySym = new Map((M.unchangedCallers || []).filter(c => c.symbol).map(c => [c.symbol, c]));
+const groups = new Map([...(M.clusters || []), ...(M.folds || [])].map(g => [g.id, g]));
+const clusterColor = new Map((M.clusters || []).map((c, i) => [c.id, PAL[i % PAL.length]]));
+
+const OVERVIEW = "*";
+const state = { expanded: new Set(), focus: null, showCtx: !CHANGE, hl: null, curEdge: null, pending: "", card: null };
+const canvas = document.createElement("canvas").getContext("2d");
+const SANS = getComputedStyle(document.body).fontFamily, MONO = getComputedStyle(document.documentElement).getPropertyValue("--mono");
+const tw = s => { canvas.font = "12px " + SANS; return canvas.measureText(s).width; };
+const twm = s => { canvas.font = "10.5px " + MONO; return canvas.measureText(s).width; };
+
+// ---------- visibility and edges ----------
+function shown(id) { const n = nodes.get(id); return n && (state.showCtx || !n.context); }
+function children(id) { return (kids.get(id) || []).filter(shown); }
+function isOpen(id) { return state.expanded.has(id) && children(id).length > 0; }
+function ancestors(id) { const out = []; for (let n = nodes.get(id); n && n.parent; n = nodes.get(n.parent)) out.unshift(n.parent); return out; }
+// rep is the box an underlying node is drawn in: its outermost collapsed visible ancestor.
+function rep(id) {
+  if (!shown(id)) return null;
+  for (const a of ancestors(id)) if (!shown(a)) return null; else if (!isOpen(a)) return a;
+  return id;
+}
+function visibleList() {
+  const out = [];
+  const walk = id => { for (const c of children(id)) { out.push(c); if (isOpen(c)) walk(c); } };
+  walk("");
+  return out;
+}
+function leaves() { return visibleList().filter(id => !isOpen(id)); }
+
+function bundles() {
+  const map = new Map();
+  for (const e of M.edges) {
+    const a = rep(e.from), b = rep(e.to);
+    if (!a || !b || a === b) continue;
+    const k = a + "\u0000" + b;
+    let x = map.get(k);
+    if (!x) { x = { from: a, to: b, count: 0, added: 0, removed: 0, wire: 0, test: 0, labels: new Set(), raw: [] }; map.set(k, x); }
+    x.count += e.count; x.raw.push(e);
+    if (e.status === "added") x.added += e.count;
+    if (e.status === "removed") x.removed += e.count;
+    if (e.kind === "event" || e.kind === "http") { x.wire += e.count; if (e.label) x.labels.add(e.label); }
+    if (e.kind === "test") x.test += e.count;
+  }
+  return [...map.values()];
+}
+
+// ---------- layout: each open box lays out its children in layers ----------
+const PAD = 10, HEAD = 24, GAPX = 26, GAPY = 34, LEAFH = 42, MAXW = 1100;
+function leafSize(id) {
+  const n = nodes.get(id);
+  return { w: Math.max(110, Math.min(380, Math.max(tw(n.label) + 18, twm(subline(n)) + (n.clusters || []).length * 9) + 24)), h: LEAFH };
+}
+function siblingEdges(bs) {
+  const per = new Map();
+  for (const b of bs) {
+    const ca = ancestors(b.from).concat([b.from]), cb = ancestors(b.to).concat([b.to]);
+    let k = 0; while (k < ca.length && k < cb.length && ca[k] === cb[k]) k++;
+    const parent = k === 0 ? "" : ca[k - 1];
+    if (!per.has(parent)) per.set(parent, []);
+    per.get(parent).push([ca[k], cb[k]]);
+  }
+  return per;
+}
+function ranks(ids, edges) {
+  const out = new Map(ids.map(i => [i, []]));
+  for (const [a, b] of edges) if (out.has(a) && out.has(b) && a !== b && !out.get(a).includes(b)) out.get(a).push(b);
+  const state2 = new Map(), back = new Set();
+  const dfs = v => { state2.set(v, 1); for (const w of out.get(v)) { if (state2.get(w) === 1) back.add(v + ">" + w); else if (!state2.get(w)) dfs(w); } state2.set(v, 2); };
+  ids.forEach(v => { if (!state2.get(v)) dfs(v); });
+  const rank = new Map(ids.map(i => [i, 0]));
+  let changed = true, guard = 0;
+  while (changed && guard++ < ids.length + 2) {
+    changed = false;
+    for (const v of ids) for (const w of out.get(v)) if (!back.has(v + ">" + w) && rank.get(w) < rank.get(v) + 1) { rank.set(w, rank.get(v) + 1); changed = true; }
+  }
+  return { rank, out };
+}
+function layoutBox(id, per, pos) {
+  if (id !== "" && !isOpen(id)) { const s = leafSize(id); pos.set(id, { w: s.w, h: s.h, kids: null }); return s; }
+  const cs = children(id);
+  const sizes = new Map(cs.map(c => [c, layoutBox(c, per, pos)]));
+  const { rank } = ranks(cs, per.get(id) || []);
+  const layers = [];
+  for (const c of cs) { const r = rank.get(c); (layers[r] = layers[r] || []).push(c); }
+  const place = new Map();
+  let y = id === "" ? 0 : HEAD + PAD, width = 0, prevX = new Map();
+  for (const layer of layers.filter(Boolean)) {
+    layer.sort((a, b) => bary(a, per.get(id), prevX) - bary(b, per.get(id), prevX) || cs.indexOf(a) - cs.indexOf(b));
+    let x = id === "" ? 0 : PAD, rowH = 0;
+    for (const c of layer) {
+      const s = sizes.get(c);
+      if (x > PAD && x + s.w > MAXW) { y += rowH + GAPY * 0.6; x = id === "" ? 0 : PAD; rowH = 0; }
+      place.set(c, { x, y }); prevX.set(c, x + s.w / 2);
+      x += s.w + GAPX; rowH = Math.max(rowH, s.h); width = Math.max(width, x - GAPX);
+    }
+    y += rowH + GAPY;
+  }
+  const n = nodes.get(id);
+  const w = Math.max(width + (id === "" ? 0 : PAD), id === "" ? 0 : tw(n.label) + twm(subline(n)) + 26 + 2 * PAD);
+  const h = y - GAPY + (id === "" ? 0 : PAD);
+  pos.set(id, { w, h, kids: place });
+  return { w, h };
+}
+function bary(id, edges, prevX) {
+  let s = 0, k = 0;
+  for (const [a, b] of edges || []) if (b === id && prevX.has(a)) { s += prevX.get(a); k++; }
+  return k ? s / k : 1e9;
+}
+function absolute(id, x, y, pos, out) {
+  const p = pos.get(id);
+  out.set(id, { x, y, w: p.w, h: p.h, open: !!p.kids && id !== "" });
+  if (p.kids) for (const [c, q] of p.kids) absolute(c, x + q.x, y + q.y, pos, out);
+}
+
+// ---------- drawing ----------
+const svgNS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs, parent) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+let boxes = new Map(), lastBundles = [];
+function subline(n) {
+  if (!CHANGE) return n.kind === "symbol" ? "L" + (n.line || "") : (n.kind === "file" ? n.size + " lines" : n.size + " lines");
+  const bits = [];
+  if (n.added || n.deleted) bits.push("+" + (n.added || 0) + " −" + (n.deleted || 0));
+  if (n.kind !== "file" && n.kind !== "symbol" && n.size) bits.push(n.size + " files");
+  if (n.kind === "symbol") bits.push(n.status);
+  if (n.kind === "file" && n.status && n.status !== "modified") bits.push(n.status);
+  const c = callersBySym.get(n.id); if (c) bits.push("≈" + c.count);
+  if (n.context) bits.push("unchanged");
+  return bits.join(" · ");
+}
+function statusColor(n) {
+  if (!CHANGE || n.context) return "var(--ctx)";
+  const s = n.status || "";
+  if (s === "added") return "var(--add)";
+  if (s === "deleted") return "var(--del)";
+  if (s === "renamed" || s === "moved") return "var(--ren)";
+  if (s === "formatting_only") return "var(--ctx)";
+  return "var(--mod)";
+}
+function heat(n) {
+  if (!CHANGE) return Math.min(0.35, Math.log10(1 + (n.size || 0)) / 14);
+  const lines = (n.added || 0) + (n.deleted || 0);
+  return n.context ? 0 : Math.min(0.42, 0.06 + Math.log10(1 + lines) / 9);
+}
+function folded(n) { return CHANGE && n.kind === "file" && !(n.clusters || []).length && (n.folds || []).length; }
+function draw() {
+  const bs = bundles(); lastBundles = bs;
+  const pos = new Map();
+  layoutBox("", siblingEdges(bs), pos);
+  boxes = new Map(); absolute("", 0, 0, pos, boxes); boxes.delete("");
+  const gB = document.getElementById("boxes"), gE = document.getElementById("edges");
+  gB.textContent = ""; gE.textContent = "";
+  for (const id of visibleList()) drawBox(id, gB);
+  for (const b of bs) drawEdge(b, gE);
+  document.querySelectorAll(".chip[data-g]").forEach(c => c.classList.toggle("on", c.dataset.g === state.hl));
+}
+function drawBox(id, g) {
+  const n = nodes.get(id), b = boxes.get(id);
+  const cls = ["box", b.open ? "cont" : "leaf", n.context ? "ctx" : "", id === state.focus ? "focus" : "", inHighlight(n) ? "hl" : ""].join(" ");
+  const grp = el("g", { class: cls, transform: `translate(${b.x},${b.y})`, "data-id": id }, g);
+  const body = el("rect", { class: "body", width: b.w, height: b.h, rx: b.open ? 6 : 5 }, grp);
+  if (b.open) {
+    el("rect", { class: "head", width: b.w, height: HEAD, rx: 6 }, grp);
+    const t = el("text", { x: 8, y: 16 }, grp); t.textContent = n.label;
+    const s = el("text", { class: "sub", x: 16 + tw(n.label), y: 16 }, grp); s.textContent = subline(n);
+  } else {
+    const col = statusColor(n);
+    body.setAttribute("style", `fill: color-mix(in srgb, ${col} ${Math.round(heat(n) * 100)}%, var(--box)); stroke: ${n.context ? "var(--line)" : col}`);
+    if (folded(n)) body.setAttribute("stroke-dasharray", "6 3");
+    const t = el("text", { x: 10, y: 17 }, grp); t.textContent = clip(n.label, b.w - 20, 12);
+    const s = el("text", { class: "sub", x: 10, y: 33 }, grp); s.textContent = clip(subline(n), b.w - 20, 10.5);
+    if (!b.open && children(id).length) { const m = el("text", { class: "sub", x: b.w - 14, y: 17 }, grp); m.textContent = "▸"; }
+  }
+  const dots = (n.clusters || []).slice(0, 8);
+  dots.forEach((c, i) => el("circle", { cx: b.w - 8 - i * 9, cy: b.open ? 12 : b.h - 7, r: 3.2, fill: clusterColor.get(c) || "var(--ctx)" }, grp));
+  if (state.hl && inHighlight(n)) body.style.stroke = groups.get(state.hl) && clusterColor.get(state.hl) || "var(--focus)";
+}
+function clip(s, w, size) { const m = size === 12 ? tw : twm; if (m(s) <= w) return s; let t = s; while (t.length > 3 && m("…" + t) > w) t = t.slice(1); return "…" + t; }
+function inHighlight(n) { return state.hl && ((n.clusters || []).includes(state.hl) || (n.folds || []).includes(state.hl)); }
+function anchorPt(b, tx, ty) {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, dx = tx - cx, dy = ty - cy;
+  const sx = dx ? (b.w / 2) / Math.abs(dx) : Infinity, sy = dy ? (b.h / 2) / Math.abs(dy) : Infinity, s = Math.min(sx, sy);
+  return [cx + dx * s, cy + dy * s];
+}
+function drawEdge(e, g) {
+  const A = boxes.get(e.from), B = boxes.get(e.to);
+  if (!A || !B) return;
+  const [x1, y1] = anchorPt(A, B.x + B.w / 2, B.y + B.h / 2), [x2, y2] = anchorPt(B, A.x + A.w / 2, A.y + A.h / 2);
+  const mx = (x1 + x2) / 2 + (y2 - y1) * 0.08, my = (y1 + y2) / 2 - (x2 - x1) * 0.08;
+  const st = e.added && e.removed ? "mixed" : e.added ? "added" : e.removed ? "removed" : "same";
+  const cls = ["edge", st, e.wire ? "wire" : "", state.curEdge === e.from + ">" + e.to ? "cur" : ""].join(" ");
+  const w = 1 + Math.log2(1 + e.count) * 0.7;
+  el("path", { class: cls, d: `M${x1},${y1} Q${mx},${my} ${x2},${y2}`, "stroke-width": w, "marker-end": "url(#arr)", opacity: e.test === e.count ? 0.35 : 0.85 }, g);
+  const parts = [];
+  if (e.count > 1) parts.push(e.count);
+  if (e.added) parts.push("+" + e.added);
+  if (e.removed) parts.push("−" + e.removed);
+  if (e.wire && e.labels.size === 1) parts.push([...e.labels][0]);
+  else if (e.wire) parts.push(e.labels.size + " wires");
+  if (parts.length) { const t = el("text", { class: "elabel", x: mx, y: my }, g); t.textContent = parts.join(" "); }
+}
+
+// ---------- view: pan, zoom, follow focus ----------
+const svg = document.getElementById("svg"), view = document.getElementById("view");
+let T = { x: 20, y: 20, k: 1 };
+function apply() { view.setAttribute("transform", `translate(${T.x},${T.y}) scale(${T.k})`); }
+function fit() {
+  let w = 0, h = 0; for (const b of boxes.values()) { w = Math.max(w, b.x + b.w); h = Math.max(h, b.y + b.h); }
+  const r = svg.getBoundingClientRect();
+  T.k = Math.min(1.15, Math.max(0.15, Math.min((r.width - 40) / (w || 1), (r.height - 40) / (h || 1))));
+  T.x = 20; T.y = 20; apply();
+}
+function follow() {
+  const b = boxes.get(state.focus); if (!b) return;
+  const r = svg.getBoundingClientRect();
+  const x = T.x + b.x * T.k, y = T.y + b.y * T.k, w = b.w * T.k, h = b.h * T.k;
+  if (w > r.width - 40) T.x = 20 - b.x * T.k;
+  else if (x < 10 || x + w > r.width - 10) T.x += r.width / 2 - (x + w / 2);
+  if (h > r.height - 40) T.y = 20 - b.y * T.k;
+  else if (y < 10 || y + h > r.height - 10) T.y += r.height / 2 - (y + h / 2);
+  apply();
+}
+// reframe after the structure changes: fit the whole map when it fits at a
+// readable zoom, else keep the zoom and follow the focus.
+function reframe() {
+  let w = 0, h = 0; for (const b of boxes.values()) { w = Math.max(w, b.x + b.w); h = Math.max(h, b.y + b.h); }
+  const r = svg.getBoundingClientRect();
+  const k = Math.min(1.15, (r.width - 40) / (w || 1), (r.height - 40) / (h || 1));
+  if (k >= 0.6) { T.k = k; T.x = 20; T.y = 20; apply(); } else { T.k = Math.max(T.k, 0.6); follow(); }
+}
+let drag = null;
+svg.addEventListener("mousedown", e => { drag = { x: e.clientX - T.x, y: e.clientY - T.y, moved: false }; });
+window.addEventListener("mousemove", e => { if (drag) { T.x = e.clientX - drag.x; T.y = e.clientY - drag.y; drag.moved = true; apply(); } });
+window.addEventListener("mouseup", e => {
+  if (drag && !drag.moved) { const g = e.target.closest && e.target.closest("g.box"); if (g) setFocus(g.dataset.id); }
+  drag = null;
+});
+svg.addEventListener("dblclick", e => { const g = e.target.closest("g.box"); if (g) { toggle(g.dataset.id); } });
+svg.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = svg.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top, f = Math.exp(-e.deltaY * 0.0015);
+  T.x = px - (px - T.x) * f; T.y = py - (py - T.y) * f; T.k *= f; apply();
+}, { passive: false });
+
+// ---------- navigation ----------
+function render(keepView) { draw(); panel(); if (!keepView) follow(); }
+function setFocus(id) { state.focus = id; state.card = null; render(); }
+function reveal(id) { for (const a of ancestors(id)) state.expanded.add(a); if (nodes.get(id).context) state.showCtx = true; }
+function toggle(id) { if (state.expanded.has(id)) collapse(id); else state.expanded.add(id); state.focus = id; restructure(); }
+function restructure() { draw(); panel(); reframe(); }
+function collapse(id) {
+  state.expanded.delete(id);
+  for (const x of [...state.expanded]) if (ancestors(x).includes(id)) state.expanded.delete(x);
+}
+function move(d) {
+  const list = visibleList(); if (!list.length) return;
+  const i = list.indexOf(state.focus);
+  setFocus(list[(i + d + list.length) % list.length] || list[0]);
+}
+function right() {
+  const id = state.focus; if (!id) return;
+  if (!isOpen(id) && children(id).length) { state.expanded.add(id); restructure(); return; }
+  const cs = children(id); if (cs.length) setFocus(cs[0]);
+}
+function left() {
+  const id = state.focus; if (!id) return;
+  if (isOpen(id)) { collapse(id); restructure(); return; }
+  const p = nodes.get(id).parent; if (p) setFocus(p);
+}
+function collapseAll() { state.expanded.clear(); const a = state.focus && ancestors(state.focus)[0]; state.focus = a || state.focus || leaves()[0]; restructure(); }
+function openChanged() {
+  for (const n of M.nodes) if (!n.context && n.kind !== "file" && n.kind !== "symbol" && (n.changed || !CHANGE) && (CHANGE || n.kind !== "project")) state.expanded.add(n.id);
+  restructure();
+}
+function cycle(list, d, what) {
+  if (!list.length) { toast("No " + what); return null; }
+  const i = list.indexOf(state.cursor && state.cursor[what]);
+  const next = list[(i + d + list.length) % list.length];
+  state.cursor = Object.assign({}, state.cursor, { [what]: next });
+  toast(what + " " + (list.indexOf(next) + 1) + "/" + list.length);
+  return next;
+}
+const changedEdges = M.edges.filter(e => e.status !== "same");
+function nextEdge(d) {
+  const e = cycle(changedEdges, d, "edge"); if (!e) return;
+  reveal(e.from); reveal(e.to); state.focus = e.from; state.card = null;
+  draw(); state.curEdge = rep(e.from) + ">" + rep(e.to); state.edgeInfo = e; render();
+}
+const withCallers = (M.unchangedCallers || []).filter(c => c.symbol && nodes.get(c.symbol)).map(c => c.symbol);
+function nextCaller() { const id = cycle(withCallers, 1, "callers"); if (id) { reveal(id); setFocus(id); } }
+function nextUncharted() {
+  const hs = M.uncharted || [];
+  if (!hs.length) { toast("Uncharted: 0"); return; }
+  const h = cycle(hs, 1, "uncharted"); const id = "f:" + hunksById.get(h).file; reveal(id); setFocus(id);
+}
+function nextGroup(list, d, what) {
+  const g = cycle(list.map(x => x.id), d, what); if (!g) return;
+  state.hl = g; state.card = null;
+  const first = M.nodes.find(n => n.kind === "file" && ((n.clusters || []).includes(g) || (n.folds || []).includes(g)));
+  if (first) { reveal(first.id); state.focus = first.id; }
+  render();
+}
+function areaCard() {
+  const id = state.focus; if (!id) return;
+  const chain = ancestors(id).concat([id]);
+  state.card = chain.find(x => nodes.get(x).kind === "area") || chain[0];
+  panel();
+}
+function copyCmd() {
+  const n = nodes.get(state.focus); if (!n || !n.path || n.kind === "area" || n.kind === "group" || n.kind === "project") { toast("Focus a file or symbol"); return; }
+  const cmd = nvimCmd(n);
+  (navigator.clipboard ? navigator.clipboard.writeText(cmd) : Promise.reject()).then(() => toast("Copied: " + cmd), () => toast(cmd));
+}
+function nvimCmd(n) { return `nvimctl open '${n.path.replace(/'/g, "'\\''")}' --line ${n.line || 1}`; }
+function toast(s) { const t = document.getElementById("toast"); t.textContent = s; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 1800); }
+
+const stage = document.getElementById("stage");
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !filesActive()) return;
+  const k = e.key, seq = state.pending + k;
+  const act = {
+    j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1),
+    l: right, Enter: right, ArrowRight: right, h: left, ArrowLeft: left,
+    za: () => toggle(state.focus), zM: collapseAll, zR: openChanged,
+    "]e": () => nextEdge(1), "[e": () => nextEdge(-1), "]b": nextCaller, "]u": nextUncharted,
+    "]c": () => nextGroup(M.clusters || [], 1, "cluster"), "[c": () => nextGroup(M.clusters || [], -1, "cluster"),
+    "]f": () => nextGroup(M.folds || [], 1, "fold"), "[f": () => nextGroup(M.folds || [], -1, "fold"),
+    gO: areaCard, go: () => { state.card = OVERVIEW; panel(); },
+    "1": () => {}, "2": () => {}, "3": () => {}, "4": () => {}, e: copyCmd, c: () => { state.showCtx = !state.showCtx; toast(state.showCtx ? "Context shown" : "Context hidden"); render(); },
+    "+": () => { T.k *= 1.2; apply(); }, "=": () => { T.k *= 1.2; apply(); }, "-": () => { T.k /= 1.2; apply(); }, "0": fit,
+    "?": () => document.getElementById("help").classList.toggle("show"),
+    Escape: () => { state.card = null; state.hl = null; state.curEdge = null; state.edgeInfo = null; state.pending = ""; document.getElementById("help").classList.remove("show"); render(true); },
+  };
+  if (act[seq]) { e.preventDefault(); state.pending = ""; act[seq](); return; }
+  if (["z", "]", "[", "g"].includes(k)) { state.pending = k; e.preventDefault(); return; }
+  state.pending = "";
+});
+
+// ---------- side panel ----------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function chip(id) { const g = groups.get(id); if (!g) return ""; const c = clusterColor.get(id) || "var(--ctx)"; return `<span class="chip" data-g="${id}"><i style="background:${c}"></i>${esc(g.label)}</span>`; }
+function panel() {
+  const p = document.getElementById("panel");
+  if (state.card) { p.innerHTML = state.card === OVERVIEW ? overviewHTML() : cardHTML(state.card); return; }
+  const n = nodes.get(state.focus);
+  if (!n) { p.innerHTML = overviewHTML(); return; }
+  let h = `<h2>${esc(n.label)}</h2><div class="k mono">${esc(n.kind)}${n.path ? " · " + esc(n.path) : ""}</div>`;
+  if (CHANGE) h += `<div class="mono" style="margin-top:4px">+${n.added || 0} −${n.deleted || 0}${n.status ? " · " + esc(n.status) : ""}${n.context ? " · unchanged" : ""}</div>`;
+  if ((n.clusters || []).length || (n.folds || []).length) h += `<h3>Clusters and folds</h3><div>${(n.clusters || []).concat(n.folds || []).map(chip).join(" ")}</div>`;
+  if (state.edgeInfo && state.focus === state.edgeInfo.from) { const e = state.edgeInfo; h += `<h3>Edge</h3><ul><li>${esc(e.status)} ${esc(e.kind)}${e.label ? " " + esc(e.label) : ""}</li><li class="k">→ ${esc(e.to.slice(2))}</li></ul>`; }
+  if (n.kind === "file") h += hunksHTML(n);
+  const c = callersBySym.get(n.id); if (c) h += callersHTML(c);
+  if (n.path && (n.kind === "file" || n.kind === "symbol")) h += `<h3>Open (e)</h3><code id="cmd">${esc(nvimCmd(n))}</code>`;
+  h += edgesHTML(n.id);
+  p.innerHTML = h;
+}
+function hunksHTML(n) {
+  const hs = hunksByFile.get(n.path) || []; if (!hs.length) return "";
+  return `<h3>Hunks (${hs.length})</h3><ul>` + hs.slice(0, 60).map(h => `<li>L${h.new[0]}${h.new[1] > h.new[0] ? "–" + h.new[1] : ""} <span class="k">+${h.added} −${h.deleted}</span> ${h.owner ? chip(h.owner) : "<b>Uncharted</b>"}${h.pairs ? ` <span class="k">${esc(h.pairs[0])}</span>` : ""}</li>`).join("") + "</ul>";
+}
+function callersHTML(c) {
+  return `<h3>≈ unchanged callers of ${esc(c.name)}</h3><div class="mono">${c.count} files${c.bounded != null ? ", " + c.bounded + " within the unit graph" : ""}${c.qualified != null ? ", " + c.qualified + " also naming its type" : ""}</div><ul>` +
+    c.sample.map(s => `<li>${esc(s.file)}:${s.line}</li>`).join("") + "</ul>";
+}
+function edgesHTML(id) {
+  const ins = lastBundles.filter(b => b.to === id), outs = lastBundles.filter(b => b.from === id);
+  if (!ins.length && !outs.length) return "";
+  const li = (b, other) => `<li>${b.added ? "+" : b.removed ? "−" : "·"} ${esc(nodes.get(other).label)} <span class="k">${b.count}${b.wire ? " · " + esc([...b.labels].join(", ")) : ""}</span></li>`;
+  return `<h3>Edges</h3><ul>${outs.map(b => li(b, b.to)).join("")}${ins.map(b => li(b, b.from).replace("<li>", "<li>← ")).join("")}</ul>`;
+}
+function cardHTML(id) {
+  const n = nodes.get(id);
+  const files = M.nodes.filter(x => x.kind === "file" && !x.context && (ancestors(x.id).includes(id)));
+  const cl = new Set(), fo = new Set(); files.forEach(f => { (f.clusters || []).forEach(c => cl.add(c)); (f.folds || []).forEach(c => fo.add(c)); });
+  return `<h2>${esc(n.label)}</h2><div class="k">area card (gO) · Esc to close</div>
+  <h3>Files</h3><div class="mono">${files.length} changed · +${n.added || 0} −${n.deleted || 0}</div>
+  <h3>Clusters</h3><div>${[...cl].map(chip).join(" ") || "none"}</div>
+  <h3>Folds</h3><div>${[...fo].map(chip).join(" ") || "none"}</div>
+  <h3>Files</h3><ul>${files.map(f => `<li>${esc(n.path && n.path !== "." ? f.path.slice(n.path.length + 1) : f.path)} <span class="k">+${f.added || 0} −${f.deleted || 0}</span></li>`).join("")}</ul>`;
+}
+function overviewHTML() {
+  if (!CHANGE) return `<h2>${esc(M.repository)}</h2><div class="k">explore lens · j/k to move, l to open, ? for keys</div>`;
+  const asked = (M.unchangedCallers || []).filter(c => c.asked);
+  return `<h2>${esc(M.repository)}</h2><div class="k">change lens · j/k to move, l to open, ? for keys · Esc to close</div>
+  <h3>Clusters</h3><ul>${(M.clusters || []).map(c => `<li>${chip(c.id)} <span class="k">${c.files.length} files +${c.added} −${c.deleted}</span></li>`).join("")}</ul>
+  <h3>Folds</h3><ul>${(M.folds || []).map(c => `<li>${chip(c.id)} <span class="k">${c.hunks.length} hunks, ${c.files.length} files</span></li>`).join("")}</ul>
+  ${asked.map(callersHTML).join("")}`;
+}
+document.addEventListener("click", e => {
+  if (!filesActive()) return;
+  const c = e.target.closest && e.target.closest(".chip[data-g]"); if (!c) return;
+  const g = c.dataset.g; state.hl = state.hl === g ? null : g; render(true);
+});
+
+
+// ---------- start (the files graph is the fifth view) ----------
+let filesStarted = false;
+function startFiles() {
+  document.getElementById("svg").style.display = "";
+  if (!filesStarted) {
+    filesStarted = true;
+    state.focus = children("")[0] || null;
+    if (!V) {
+      document.getElementById("title").textContent = M.repository + " " + (M.base ? M.base.commit.slice(0, 8) + ".." : "") + M.target.commit.slice(0, 8);
+      const s = M.stats;
+      document.getElementById("stats").innerHTML = CHANGE
+        ? `<b>${s.files}</b> files · <b>${s.hunks}</b> hunks · +${s.linesAdded} −${s.linesDeleted} → <b>${s.clusters}</b> clusters + <b>${s.folds}</b> folds · Uncharted <b>${s.uncharted}</b>`
+        : `<b>${s.nodes}</b> nodes · <b>${s.edges}</b> edges`;
+      document.getElementById("side").innerHTML = '<div id="chips" style="display:flex;flex-wrap:wrap;gap:4px">' + (M.clusters || []).concat(M.folds || []).map(g => chip(g.id)).join("") + "</div>";
+    }
+  }
+  draw(); panel(); fit(); stage.focus();
+}
+const fitFiles = () => fit();
+const zoomFiles = f => { T.k *= f; apply(); };
+window.addEventListener("resize", () => { if (filesActive()) fit(); });
+
+
+// ======================= the diagram views =======================
+(function App() {
+  if (!V) { startFiles(); return; }
+  const vsvg = document.getElementById("vsvg"), vview = document.getElementById("vview"), htmlView = document.getElementById("html-view");
+  const tip = document.getElementById("tip"), side = document.getElementById("side"), crumbs = document.getElementById("crumbs"), pnl = document.getElementById("panel");
+  const NS = "http://www.w3.org/2000/svg";
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const txt = (parent, x, y, s, cls) => { const t = mk("text", { x, y, class: cls }, parent); t.textContent = s; return t; };
+  const W = s => tw(String(s)) * 14 / 12, WM = s => twm(String(s)) * 11.5 / 10.5; // the sizes the views draw text at
+  const short = p => (p || "").split("/").slice(-2).join("/");
+  const site = s => s && s.file ? `<button class="site" data-path="${esc(s.file)}" data-line="${s.line || 1}">${esc(short(s.file))}:${s.line || 1}</button>` : "";
+  const sites = list => (list || []).length ? "<ul>" + list.map(s => "<li>" + site(s) + "</li>").join("") + "</ul>" : "";
+  const nvim = (p, l) => `nvimctl open '${String(p).replace(/'/g, "'\\''")}' --line ${l || 1}`;
+  const copy = (p, l) => { const c = nvim(p, l); (navigator.clipboard ? navigator.clipboard.writeText(c) : Promise.reject()).then(() => toast("Copied: " + c), () => toast(c)); };
+  const groupsById = new Map([...(M.clusters || []), ...(M.folds || [])].map(g => [g.id, g]));
+  const gColor = id => clusterColor.get(id) || "var(--ctx)";
+  const STATUS_TXT = { changed: "changed", added: "added", deleted: "deleted", context: "unchanged", removed: "removed", same: "unchanged" };
+  const S = { comp: null, entry: null, sel: null, items: [], T: { x: 20, y: 40, k: 1 }, cluster: null, pending: "", fitted: {} };
+
+  // ---------- shell: tabs, sidebar, crumbs ----------
+  const TABS = [["arch", "Architecture", "1"], ["seq", "Sequences", "2"], ["erd", "Data", "3"], ["fan", "Fan-out", "4"], ["files", "Files", "5"]];
+  document.getElementById("tabs").innerHTML = TABS.map(([v, l, k]) => `<button data-view="${v}">${l}<kbd>${k}</kbd></button>`).join("");
+  document.getElementById("title").textContent = M.repository + " " + (M.base ? M.base.commit.slice(0, 8) + ".." : "") + M.target.commit.slice(0, 8);
+  const st = M.stats;
+  document.getElementById("stats").innerHTML = `<b>${st.files}</b> files · +${st.linesAdded} −${st.linesDeleted} · <b>${V.architecture.nodes.length}</b> components · <b>${V.entrypoints.length}</b> entrypoints · <b>${V.erd.entities.length}</b> entities`;
+
+  function sidebar() {
+    let h = "";
+    if (VIEW === "seq") {
+      h += `<h3>Entrypoints reaching the change</h3><ul>` + V.entrypoints.map((e, i) => `<li data-entry="${esc(e.id)}" class="${S.entry === e.id ? "sel" : ""}"><span class="lbl">${esc(e.name)}${e.changed ? " <span class='k'>(changed)</span>" : ""}</span><span class="k">${esc(e.kind)} · ${esc(compLabel(e.component))} · reaches ${e.reaches}${e.approx ? " ≈" : ""}</span></li>`).join("") + "</ul>";
+    }
+    const li = g => `<li data-cluster="${g.id}" class="${S.cluster === g.id ? "sel" : ""}"><span class="lbl"><i class="dot" style="background:${gColor(g.id)}"></i>${esc(g.label.replace(/ · \d+ files?$/, ""))}</span><span class="k">${g.files.length} files · +${g.added} −${g.deleted}</span><div>${(V.shapes[g.id] || []).map(s => `<span class="tag ${s}" data-shape="${s}" data-g="${g.id}">${s}</span>`).join("")}</div></li>`;
+    h += `<h3>Clusters</h3><ul>` + (M.clusters || []).map(li).join("") + "</ul>";
+    h += `<h3>Folds</h3><ul>` + (M.folds || []).map(li).join("") + "</ul>";
+    side.innerHTML = h;
+  }
+  function compLabel(c) { const a = (c || "").replace(/\/$/, ""); return a === "." || !a ? "(root)" : a.split("/").pop(); }
+  function setCrumbs() {
+    const parts = [];
+    if (VIEW === "arch") { parts.push(S.comp ? `<a data-crumb="arch">Architecture</a> <span class="k">›</span> <b>${esc(compLabel(S.comp.slice(2)))}</b> <span class="k">layers</span>` : "<b>Architecture</b> <span class='k'>of the change</span>"); }
+    if (VIEW === "seq") { const e = V.entrypoints.find(x => x.id === S.entry); parts.push(e ? `<a data-crumb="seq">Sequences</a> <span class="k">›</span> <b>${esc(e.kind)} ${esc(e.name)}</b>` : "<b>Sequences</b> <span class='k'>pick an entrypoint</span>"); }
+    if (VIEW === "erd") parts.push("<b>Data</b> <span class='k'>changed shapes and one hop of relations</span>");
+    if (VIEW === "fan") parts.push("<b>Fan-out</b> <span class='k'>call sites of a changed function</span>");
+    crumbs.innerHTML = parts.join("");
+    crumbs.style.display = VIEW === "files" ? "none" : "flex";
+  }
+
+  // ---------- view switching ----------
+  function show(view, opts) {
+    VIEW = view; opts = opts || {};
+    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.view === view));
+    const files = view === "files";
+    document.getElementById("svg").style.display = files ? "" : "none";
+    vsvg.style.display = files || view === "fan" ? "none" : "";
+    htmlView.style.display = view === "fan" ? "block" : "none";
+    document.getElementById("vhelp").classList.remove("show"); document.getElementById("help").classList.remove("show");
+    sidebar(); setCrumbs();
+    if (files) { startFiles(); return; }
+    S.sel = opts.sel || null;
+    render(opts.keepView);
+  }
+  function render(keepView) {
+    S.items = []; hideTip(); vview.classList.remove("busy");
+    vview.textContent = ""; htmlView.textContent = "";
+    if (VIEW === "arch") S.comp ? drawLayers(V.components[S.comp]) : drawArch(V.architecture);
+    if (VIEW === "seq") drawSequence();
+    if (VIEW === "erd") drawERD();
+    if (VIEW === "fan") drawFanOut();
+    setCrumbs();
+    if (!keepView) fit();
+    paintSel(); card();
+  }
+  const key = () => VIEW + "|" + (S.comp || "") + "|" + (S.entry || "");
+
+  // ---------- pan, zoom, click with a drag threshold ----------
+  function apply() { vview.setAttribute("transform", `translate(${S.T.x},${S.T.y}) scale(${S.T.k})`); }
+  function fit() {
+    const bb = vview.getBBox(), r = vsvg.getBoundingClientRect();
+    if (!bb.width || !r.width) { S.T = { x: 20, y: 40, k: 1 }; apply(); return; }
+    const k = Math.min(1.25, Math.max(0.2, Math.min((r.width - 40) / bb.width, (r.height - 70) / bb.height)));
+    S.T = { k, x: (r.width - bb.width * k) / 2 - bb.x * k, y: 44 - bb.y * k }; apply();
+  }
+  function zoom(f, cx, cy) { const r = vsvg.getBoundingClientRect(); cx = cx == null ? r.width / 2 : cx; cy = cy == null ? r.height / 2 : cy; S.T.x = cx - (cx - S.T.x) * f; S.T.y = cy - (cy - S.T.y) * f; S.T.k *= f; apply(); }
+  let drag = null;
+  vsvg.addEventListener("pointerdown", e => { if (e.button !== 0) return; drag = { x0: e.clientX, y0: e.clientY, tx: S.T.x, ty: S.T.y, moved: false }; });
+  window.addEventListener("pointermove", e => {
+    if (drag) {
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (!drag.moved && Math.hypot(dx, dy) > 5) { drag.moved = true; vsvg.classList.add("panning"); hideTip(); }
+      if (drag.moved) { S.T.x = drag.tx + dx; S.T.y = drag.ty + dy; apply(); }
+    }
+  });
+  window.addEventListener("pointerup", e => {
+    if (!drag) return;
+    const moved = drag.moved; drag = null; vsvg.classList.remove("panning");
+    if (moved || filesActive()) return;
+    const t = e.target.closest && e.target.closest("[data-sel]");
+    if (e.target.closest && e.target.closest("[data-drill]")) { drill(e.target.closest("[data-drill]").dataset.drill); return; }
+    if (!t) { S.sel = null; paintSel(); card(); return; }
+    const id = t.dataset.sel;
+    if (S.sel === id && e.detail < 2) { open(id); return; }
+    select(id);
+  });
+  vsvg.addEventListener("dblclick", e => { const t = e.target.closest("[data-sel]"); if (t) open(t.dataset.sel); });
+  vsvg.addEventListener("wheel", e => { e.preventDefault(); const r = vsvg.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+  window.addEventListener("resize", () => { if (!filesActive()) fit(); });
+
+  // ---------- hover tooltip ----------
+  function hideTip() { tip.style.display = "none"; }
+  vsvg.addEventListener("pointerover", e => {
+    const t = e.target.closest && e.target.closest("[data-sel]"); if (!t || drag) return;
+    const it = S.items.find(x => x.id === t.dataset.sel); if (!it) return;
+    tip.innerHTML = it.tip(); tip.style.display = "block"; hot(it.id, true);
+  });
+  vsvg.addEventListener("pointerout", e => { const t = e.target.closest && e.target.closest("[data-sel]"); if (t) { hideTip(); hot(t.dataset.sel, false); } });
+  vsvg.addEventListener("pointermove", e => { if (tip.style.display === "block") { tip.style.left = Math.min(window.innerWidth - 370, e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; } });
+  function hot(id, on) {
+    const it = S.items.find(x => x.id === id); if (!it || it.kind !== "node") return;
+    vview.querySelectorAll(".e").forEach(g => { const touches = g.dataset.from === id || g.dataset.to === id; g.classList.toggle("hot", on && touches); });
+    if (it.onHot) it.onHot(on);
+  }
+
+  // ---------- selection and cards ----------
+  function select(id) { S.sel = id; paintSel(); card(); reveal(id); }
+  function paintSel() {
+    vview.querySelectorAll("[data-sel]").forEach(g => g.classList.toggle("sel", g.dataset.sel === S.sel));
+    htmlView.querySelectorAll("[data-sel]").forEach(g => g.classList.toggle("sel", g.dataset.sel === S.sel));
+    const it = S.items.find(x => x.id === S.sel);
+    vview.querySelectorAll(".e").forEach(g => g.classList.toggle("dim", !!(it && it.kind === "node" && g.dataset.from !== S.sel && g.dataset.to !== S.sel && it.dimOthers)));
+    if (S.cluster) highlightCluster();
+    paintLayerLabels();
+  }
+  function reveal(id) {
+    const g = vview.querySelector(`[data-sel="${CSS.escape(id)}"]`); if (!g || !g.getBBox) return;
+    const b = g.getBBox(), m = g.getCTM && g.getCTM(); if (!m) return;
+    const r = vsvg.getBoundingClientRect(), x = m.e + b.x * m.a, y = m.f + b.y * m.d, w = b.width * m.a, h = b.height * m.d;
+    if (x < 10 || x + w > r.width - 10) S.T.x += r.width / 2 - (x + w / 2);
+    if (y < 40 || y + h > r.height - 10) S.T.y += r.height / 2 - (y + h / 2);
+    apply();
+  }
+  function card() {
+    const it = S.items.find(x => x.id === S.sel);
+    pnl.innerHTML = it ? it.card() : overviewCard();
+  }
+  function overviewCard() {
+    const n = V.architecture.nodes.filter(x => x.status === "changed").length;
+    return `<h2>${esc(M.repository)}</h2><div class="k">${esc(VIEW === "arch" && S.comp ? "layers of " + compLabel(S.comp.slice(2)) : "change map")}</div>
+    <p class="mono">${n} changed components · ${V.entrypoints.length} entrypoints reach the change · ${V.erd.entities.filter(e => e.status !== "context").length} changed data shapes · ${V.fanOut.length} fan-outs</p>
+    <h3>Legend</h3><div class="legend"><span><i class="sw" style="border-color:var(--mod)"></i>changed</span><span><i class="sw" style="border-color:var(--add)"></i>added</span><span><i class="sw" style="border-color:var(--del)"></i>removed</span><span><i class="sw" style="border-color:var(--ctx);border-top-style:dashed"></i>unchanged context</span><span><i class="sw" style="border-color:var(--wire)"></i>HTTP / event</span><span><i class="sw" style="border-color:var(--store)"></i>store</span><span><i class="sw" style="border-color:var(--ink);border-top-style:dotted"></i>≈ by name only</span><span><i class="sw" style="border-color:var(--muted);border-top-style:dashed"></i>returns data (sequence)</span><span>▮ active: the flow steps in</span></div>
+    <h3>How it is read</h3>${V.notes.concat(M.notes || []).map(s => `<p class="k">${esc(s)}</p>`).join("")}
+    <h3>Mouse and keys</h3><p class="k">Click selects; click again, ▸ or double-click opens; drag pans; wheel zooms; hover for details. Press ? for keys.</p>`;
+  }
+  function move(d) {
+    const list = S.items.filter(x => x.nav !== false); if (!list.length) return;
+    const i = list.findIndex(x => x.id === S.sel);
+    select(list[(i + d + list.length) % list.length].id);
+  }
+  function cycleKind(kind, d) {
+    const list = S.items.filter(x => x.kind === kind); if (!list.length) { toast("No " + kind + "s"); return; }
+    const i = list.findIndex(x => x.id === S.sel); select(list[(i + d + list.length) % list.length].id);
+  }
+  function open(id) { const it = S.items.find(x => x.id === id); if (it && it.open) it.open(); else if (it) select(id); }
+  function back() {
+    if (VIEW === "arch" && S.comp) { const c = S.comp; S.comp = null; render(); select(c); return; }
+    if (VIEW === "seq" && S.entry) { S.entry = null; sidebar(); render(); return; }
+    if (VIEW !== "arch") { show("arch"); }
+  }
+  function drill(compId) {
+    if (!V.components[compId]) { toast("No layer view for this box"); return; }
+    VIEW = "arch"; S.comp = compId; S.sel = null; show("arch");
+  }
+
+  // ---------- geometry ----------
+  function spline(pts) {
+    if (pts.length < 3) return `M${pts[0].x},${pts[0].y} L${pts[pts.length - 1].x},${pts[pts.length - 1].y}`;
+    let d = `M${pts[0].x},${pts[0].y}`;
+    for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2; d += ` Q${pts[i].x},${pts[i].y} ${i === pts.length - 2 ? pts[i + 1].x : mx},${i === pts.length - 2 ? pts[i + 1].y : my}`; }
+    return d;
+  }
+  function edgeLabel(g, x, y, kind, label, count) {
+    const s = label, w = WM(s) + 10;
+    mk("rect", { class: "lb", x: x - w / 2, y: y - 8, width: w, height: 16, rx: 3 }, g);
+    txt(g, x - w / 2 + 5, y + 4, s, "k");
+  }
+  const kindGlyph = { service: "service", app: "app", package: "package", database: "database", storage: "storage", external: "external", store: "store", others: "merged", class: "", file: "" };
+
+  // ---------- the architecture ----------
+  function nodeSize(n) {
+    const sub = nodeSub(n);
+    return { w: Math.max(140, Math.min(320, Math.max(W(n.label) + 22, WM(sub) + 22) + (n.drill ? 24 : 0))), h: 54 };
+  }
+  function nodeSub(n) {
+    const bits = [kindGlyph[n.kind] || n.kind];
+    if (n.added || n.deleted) bits.push("+" + n.added + " −" + n.deleted);
+    if (n.layer && n.layer !== "Outside" && n.kind !== "store") bits.length = 0, bits.push(n.added || n.deleted ? "+" + n.added + " −" + n.deleted : STATUS_TXT[n.status]);
+    return bits.join(" · ");
+  }
+  function drawNode(n, x, y, w, h, parent) {
+    const storeLike = ["database", "storage", "store", "external"].includes(n.kind);
+    const g = mk("g", { class: `n ${n.status} ${storeLike ? "store" : ""}`, transform: `translate(${x},${y})`, "data-sel": n.id }, parent);
+    if (n.kind === "database") {
+      const ry = 6; mk("path", { class: "b", d: `M0,${ry} A${w / 2},${ry} 0 0 0 ${w},${ry} L${w},${h - ry} A${w / 2},${ry} 0 0 1 0,${h - ry} Z M0,${ry} A${w / 2},${ry} 0 0 1 ${w},${ry}` }, g);
+    } else mk("rect", { class: "b", width: w, height: h, rx: n.kind === "external" ? 18 : n.kind === "app" ? 10 : 5 }, g);
+    txt(g, 10, 22, clipTo(n.label, w - 20 - (n.drill ? 24 : 0), W), "t");
+    txt(g, 10, 41, clipTo(nodeSub(n), w - 20 - (n.drill ? 24 : 0), WM), "s");
+    (n.groups || []).filter(id => clusterColor.has(id)).slice(0, 6).forEach((id, i) => mk("circle", { cx: w - 8 - i * 8, cy: h - 7, r: 2.8, fill: gColor(id) }, g));
+    if (n.drill && V.components[n.drill]) {
+      const d = mk("g", { class: "drill", "data-drill": n.drill, transform: `translate(${w - 18},${h / 2 - 9})` }, g);
+      mk("circle", { cx: 9, cy: 9, r: 9 }, d); txt(d, 5, 13, "▸");
+      mk("title", {}, d).textContent = "Open its layers";
+    }
+    return g;
+  }
+  function clipTo(s, w, m) { s = String(s); if (m(s) <= w) return s; let t = s; while (t.length > 2 && m(t + "…") > w) t = t.slice(0, -1); return t + "…"; }
+  function nodeItem(n, d) {
+    return {
+      id: n.id, kind: "node", data: n, dimOthers: true,
+      tip: () => `<b>${esc(n.label)}</b> <span class="m">${esc(n.kind)} · ${esc(STATUS_TXT[n.status] || n.status)}</span>${n.path ? `<div class="m">${esc(n.path)}${n.line ? ":" + n.line : ""}</div>` : ""}${n.added || n.deleted ? `<div class="m">+${n.added} −${n.deleted}</div>` : ""}${(n.groups || []).length ? `<div>${n.groups.map(g => esc((groupsById.get(g) || {}).label || g)).join(", ")}</div>` : ""}${(n.members || []).length ? `<div class="m">${n.members.map(esc).join(", ")}</div>` : ""}`,
+      card: () => nodeCard(n, d),
+      open: n.drill && V.components[n.drill] && !S.comp ? () => drill(n.drill) : (n.drill && V.components[n.drill] && S.comp && n.drill !== S.comp ? () => drill(n.drill) : null),
+    };
+  }
+  function nodeCard(n, d) {
+    let h = `<h2>${esc(n.label)}</h2><div class="k">${esc(n.kind)} · ${esc(STATUS_TXT[n.status] || n.status)}${n.layer ? " · " + esc(n.layer) : ""}</div>`;
+    if (n.path) h += `<p>${site({ file: n.path, line: n.line || 1 }).replace(esc(short(n.path)), esc(n.path))}</p>`;
+    if (n.added || n.deleted) h += `<p class="mono">+${n.added} −${n.deleted}</p>`;
+    if (n.drill && V.components[n.drill] && n.drill !== S.comp) h += `<button class="act" data-drill="${esc(n.drill)}">Open its layers ▸<kbd>Enter</kbd></button>`;
+    if ((n.members || []).length) h += `<h3>Folded components</h3><ul>${n.members.map(m => { const c = Object.keys(V.components).find(k => compLabel(k.slice(2)) === m); return `<li>${c ? `<button class="site" data-drill="${esc(c)}">${esc(m)} ▸</button>` : esc(m)}</li>`; }).join("")}</ul>`;
+    if ((n.symbols || []).length) h += `<h3>Changed symbols (${n.symbols.length})</h3><ul>${n.symbols.map(s => `<li>${s.status === "added" ? "+" : s.status === "deleted" ? "−" : "~"} ${esc(s.name)} <span class="k">+${s.added} −${s.deleted}</span><br>${site({ file: s.file, line: s.line })}</li>`).join("")}</ul>`;
+    const ins = d.edges.filter(e => e.to === n.id), outs = d.edges.filter(e => e.from === n.id);
+    if (ins.length + outs.length) h += `<h3>Links</h3><ul>${outs.map(e => `<li>→ ${esc(nodeLabel(d, e.to))} <span class="k">${esc(e.label)}${e.approx ? " ≈" : ""}</span></li>`).join("")}${ins.map(e => `<li>← ${esc(nodeLabel(d, e.from))} <span class="k">${esc(e.label)}${e.approx ? " ≈" : ""}</span></li>`).join("")}</ul>`;
+    if ((n.groups || []).length) h += `<h3>Clusters and folds</h3><div>${n.groups.map(g => `<span class="tag" data-cluster="${g}"><i class="dot" style="background:${gColor(g)}"></i>${esc((groupsById.get(g) || {}).label || g)}</span>`).join("")}</div>`;
+    return h;
+  }
+  function nodeLabel(d, id) { const n = d.nodes.find(x => x.id === id); return n ? n.label : id; }
+  function edgeItem(e, d) {
+    const id = "edge:" + e.from + ">" + e.to + ">" + e.kind;
+    return {
+      id, kind: "edge", data: e, nav: false,
+      tip: () => `<b>${esc(e.label)}</b>${e.approx ? " ≈" : ""}<div class="m">${esc(nodeLabel(d, e.from))} → ${esc(nodeLabel(d, e.to))}</div><div class="m">${esc(e.kind)} · ${esc(STATUS_TXT[e.status] || e.status)} · ${e.count} site${e.count === 1 ? "" : "s"}</div>`,
+      card: () => `<h2>${esc(e.label)}</h2><div class="k">${esc(e.kind)} · ${esc(STATUS_TXT[e.status] || e.status)}${e.approx ? " · ≈ resolved by name only" : ""}</div><p>${esc(nodeLabel(d, e.from))} → ${esc(nodeLabel(d, e.to))}</p><h3>Sources (${e.count})</h3>${sites(e.sites)}`,
+    };
+  }
+  function drawArch(d) {
+    const g = new dagre.graphlib.Graph({ multigraph: true });
+    g.setGraph({ rankdir: "TB", nodesep: 26, ranksep: 34, edgesep: 16, marginx: 10, marginy: 10, ranker: "network-simplex" });
+    g.setDefaultEdgeLabel(() => ({}));
+    for (const n of d.nodes) { const s = nodeSize(n); g.setNode(n.id, { width: s.w, height: s.h }); }
+    for (const e of d.edges) g.setEdge(e.from, e.to, { width: WM((e.approx ? "≈ " : "") + e.label) + 14, height: 20, labelpos: "c" }, e.kind);
+    dagre.layout(g);
+    const ge = mk("g", {}, vview), gn = mk("g", {}, vview);
+    for (const e of d.edges) {
+      const p = g.edge({ v: e.from, w: e.to, name: e.kind }); if (!p) continue;
+      const it = edgeItem(e, d);
+      const grp = mk("g", { class: `e ${e.status} ${e.kind} ${e.approx ? "approx" : ""}`, "data-sel": it.id, "data-from": e.from, "data-to": e.to }, ge);
+      const dd = spline(p.points);
+      mk("path", { class: "l", d: dd, "marker-end": "url(#ah)" }, grp); mk("path", { class: "hit", d: dd }, grp);
+      edgeLabel(grp, p.x, p.y, e.kind, (e.approx ? "≈ " : "") + e.label, e.count);
+      S.items.push(it);
+    }
+    const order = d.nodes.slice().sort((a, b) => (g.node(a.id).x - g.node(b.id).x) || (g.node(a.id).y - g.node(b.id).y));
+    for (const n of order) { const p = g.node(n.id); drawNode(n, p.x - p.width / 2, p.y - p.height / 2, p.width, p.height, gn); S.items.push(nodeItem(n, d)); }
+    const its = S.items.filter(x => x.kind === "node"); S.items = its.concat(S.items.filter(x => x.kind !== "node"));
+  }
+
+  // ---------- a component's layers ----------
+  const LAYER_ORDER = ["Functions", "Services", "Repositories/clients", "Models", "Other", "Outside"];
+  function drawLayers(d) {
+    if (!d) return;
+    vview.classList.toggle("busy", d.edges.length > 25); // a busy view lights a box's arrows on hover or selection
+    const layers = [...new Set(d.nodes.map(n => n.layer || "Other"))].sort((a, b) => LAYER_ORDER.indexOf(a) - LAYER_ORDER.indexOf(b));
+    const PER = 5, BW = 170, BH = 46, GX = 26, GY = 22, LW = 150;
+    const pos = new Map(); let y = 0;
+    const gb = mk("g", {}, vview), ge = mk("g", {}, vview), gn = mk("g", {}, vview);
+    let maxW = 0;
+    const prevX = new Map();
+    for (const l of layers) {
+      const ns = d.nodes.filter(n => (n.layer || "Other") === l);
+      const bary = n => { const xs = d.edges.filter(e => e.to === n.id && prevX.has(e.from)).map(e => prevX.get(e.from)).concat(d.edges.filter(e => e.from === n.id && prevX.has(e.to)).map(e => prevX.get(e.to))); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 1e6; };
+      ns.sort((a, b) => (a.status === "changed" ? 0 : 1) - (b.status === "changed" ? 0 : 1) || bary(a) - bary(b) || a.label.localeCompare(b.label));
+      const rows = Math.ceil(ns.length / PER), bandH = rows * (BH + GY) + GY;
+      const band = mk("g", { class: "band" }, gb);
+      mk("rect", { x: 0, y, width: LW + PER * (BW + GX) + GX, height: bandH, rx: 6 }, band); txt(band, 10, y + 18, l);
+      ns.forEach((n, i) => { const r = Math.floor(i / PER), c = i % PER; const x = LW + GX + c * (BW + GX), yy = y + GY + r * (BH + GY); pos.set(n.id, { x, y: yy }); prevX.set(n.id, x + BW / 2); maxW = Math.max(maxW, x + BW); });
+      y += bandH + 10;
+    }
+    for (const e of d.edges) {
+      const a = pos.get(e.from), b = pos.get(e.to); if (!a || !b) continue;
+      const it = edgeItem(e, d);
+      const grp = mk("g", { class: `e ${e.status} ${e.kind} ${e.approx ? "approx" : ""}`, "data-sel": it.id, "data-from": e.from, "data-to": e.to }, ge);
+      const down = b.y > a.y + 5, up = b.y < a.y - 5;
+      const x1 = a.x + BW / 2, y1 = down ? a.y + BH : up ? a.y : a.y + BH / 2, x2 = b.x + BW / 2, y2 = down ? b.y : up ? b.y + BH : b.y + BH / 2;
+      const dd = down || up ? `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}` : `M${x1},${y1} C${x1},${y1 - 40} ${x2},${y2 - 40} ${x2},${y2}`;
+      mk("path", { class: "l", d: dd, "marker-end": "url(#ah)" }, grp); mk("path", { class: "hit", d: dd }, grp);
+      const lab = mk("g", { class: "elab", style: "display:none" }, grp);
+      edgeLabel(lab, (x1 + x2) / 2, (y1 + y2) / 2, e.kind, (e.approx ? "≈ " : "") + e.label, e.count);
+      S.items.push(it);
+    }
+    for (const n of d.nodes) {
+      const p = pos.get(n.id); drawNode(n, p.x, p.y, BW, BH, gn);
+      const it = nodeItem(n, d);
+      it.onHot = on => vview.querySelectorAll(".e").forEach(g => { if (g.dataset.from === n.id || g.dataset.to === n.id) g.querySelector(".elab").style.display = on || S.sel === n.id ? "" : "none"; });
+      S.items.push(it);
+    }
+    const its = S.items.filter(x => x.kind === "node"); S.items = its.concat(S.items.filter(x => x.kind !== "node"));
+  }
+  // labels in the layer view show for the selected box's arrows only
+  function paintLayerLabels() { if (VIEW !== "arch" || !S.comp) return; vview.querySelectorAll(".e").forEach(g => { const on = g.dataset.from === S.sel || g.dataset.to === S.sel || g.dataset.sel === S.sel; g.classList.toggle("lit", on); const l = g.querySelector(".elab"); if (l) l.style.display = on ? "" : "none"; }); }
+
+  // ---------- sequences ----------
+  function drawSequence() {
+    if (!S.entry) { drawEntryList(); return; }
+    const s = V.sequences[S.entry]; if (!s) { txt(vview, 10, 20, "No sequence for this entrypoint (past the cap)."); return; }
+    const P = s.participants, idx = new Map(P.map((p, i) => [p.id, i]));
+    const widths = P.map(p => Math.max(120, W(p.label) + 24));
+    const x = []; let acc = 0; widths.forEach((w, i) => { x.push(acc + w / 2); acc += w + 36; });
+    // spread columns so every message label fits between its ends
+    for (let pass = 0; pass < 3; pass++) for (const m of s.messages) {
+      const a = idx.get(m.from), b = idx.get(m.to); if (a === b) continue;
+      const lo = Math.min(a, b), hi = Math.max(a, b), need = Math.max(WM(msgText(m)), WM(m.returns || "")) + 30, have = x[hi] - x[lo];
+      if (have < need) { const add = need - have; for (let i = hi; i < x.length; i++) x[i] += add; }
+    }
+    // rows: each call, and the data it hands back. A call whose callee goes
+    // on to call others is a step into it (an activation bar on its lifeline,
+    // the return after everything it does); one whose callee calls nothing
+    // here is a fetch (the return right under it).
+    const rows = [], open = [];
+    const hasKids = i => i + 1 < s.messages.length && s.messages[i + 1].depth > s.messages[i].depth;
+    const close = upTo => { while (open.length && open[open.length - 1].depth >= upTo) { const o = open.pop(); o.end = rows.length; if (o.m.returns) rows.push({ ret: o }); } };
+    s.messages.forEach((m, i) => {
+      close(m.depth);
+      const o = { m, i, depth: m.depth, start: rows.length, step: hasKids(i) && m.from !== m.to };
+      rows.push({ call: o });
+      if (o.step) open.push(o);
+      else if (m.returns && m.from !== m.to) rows.push({ ret: o });
+    });
+    close(-1);
+    const top = 0, y0 = 70, CALL = 36, RET = 26;
+    let yy = y0; rows.forEach(r => { r.y = yy; yy += r.ret ? RET : CALL; });
+    const height = yy + 10;
+    const gl = mk("g", {}, vview), ga = mk("g", {}, vview), gm = mk("g", {}, vview), gp = mk("g", {}, vview);
+    P.forEach((p, i) => {
+      mk("line", { class: "life", x1: x[i], y1: top + 46, x2: x[i], y2: height }, gl);
+      for (const yb of [top, height]) {
+        const g = mk("g", { class: `n ${p.status} ${p.kind === "store" ? "store" : ""}`, transform: `translate(${x[i] - widths[i] / 2},${yb})`, "data-sel": "part:" + p.id }, gp);
+        if (p.kind === "store") { const w = widths[i], h = 40, ry = 6; mk("path", { class: "b", d: `M0,${ry} A${w / 2},${ry} 0 0 0 ${w},${ry} L${w},${h - ry} A${w / 2},${ry} 0 0 1 0,${h - ry} Z M0,${ry} A${w / 2},${ry} 0 0 1 ${w},${ry}` }, g); }
+        else mk("rect", { class: "b", width: widths[i], height: 40, rx: 5 }, g);
+        txt(g, 10, 17, clipTo(p.label, widths[i] - 20, W), "t");
+        txt(g, 10, 32, clipTo((p.kind === "component" ? "component" : p.kind === "store" ? "store" : compLabel(p.component)) + (p.status === "changed" ? " · changed" : ""), widths[i] - 20, WM), "s");
+      }
+      S.items.push({
+        id: "part:" + p.id, kind: "part", nav: false,
+        tip: () => `<b>${esc(p.label)}</b> <span class="m">${esc(p.kind)} · ${esc(STATUS_TXT[p.status] || p.status)}</span>${p.file ? `<div class="m">${esc(p.file)}:${p.line}</div>` : ""}<div class="m">${esc(compLabel(p.component))}</div>`,
+        card: () => `<h2>${esc(p.label)}</h2><div class="k">${esc(p.kind)} · ${esc(STATUS_TXT[p.status] || p.status)} · ${esc(compLabel(p.component))}</div>${p.file ? "<p>" + site({ file: p.file, line: p.line }) + "</p>" : ""}${p.component && V.components["c:" + p.component] ? `<button class="act" data-drill="c:${esc(p.component)}">Its component's layers ▸</button>` : ""}`,
+      });
+    });
+    rows.forEach(r => {
+      if (r.ret) { drawReturn(r); return; }
+      const o = r.call, m = o.m, a = idx.get(m.from), b = idx.get(m.to), y = r.y, id = "msg:" + o.i;
+      if (o.step) { // the callee is active until its return (or its last call)
+        const endRow = o.end != null && rows[o.end] ? rows[o.end] : rows[rows.length - 1];
+        const y2 = endRow.ret === o ? endRow.y : endRow.y + 8;
+        mk("rect", { class: "act", x: x[b] - 5, y: y, width: 10, height: Math.max(12, y2 - y), rx: 2 }, ga);
+      }
+      const g = mk("g", { class: `m ${m.kind} ${m.approx ? "approx" : ""} ${m.changed ? "changed" : ""}`, "data-sel": id }, gm);
+      mk("rect", { class: "hit", x: Math.min(x[a], x[b]) - 10, y: y - 20, width: Math.max(Math.abs(x[b] - x[a]), 60) + 50, height: CALL - 4, rx: 3 }, g);
+      if (a === b) {
+        mk("path", { class: "l", d: `M${x[a] + 5},${y} h30 v14 h-28`, "marker-end": "url(#ah)" }, g);
+        txt(g, x[a] + 40, y + 4, msgText(m), "t" + (m.collapsed ? " fold" : ""));
+      } else {
+        const dir = b > a ? 1 : -1;
+        mk("line", { class: "l", x1: x[a] + 5 * dir, y1: y, x2: x[b] - 6 * dir, y2: y, "marker-end": "url(#ah)" }, g);
+        txt(g, (x[a] + x[b]) / 2 - WM(msgText(m)) / 2, y - 6, msgText(m), "t" + (m.collapsed ? " fold" : ""));
+      }
+      if (m.changed) mk("circle", { class: "dotc", cx: x[b] + (a === b ? 5 : (b > a ? -12 : 12)), cy: y + (a === b ? 14 : 0), r: 3.2 }, g);
+      txt(g, Math.min(x[0], 0) - 60, y + 4, String(o.i + 1).padStart(2, " "), "k");
+      const kindTxt = a === b ? "a call within " + pLabel(P, m.from) : o.step ? "steps into " + pLabel(P, m.to) : m.returns ? "fetches from " + pLabel(P, m.to) : "calls " + pLabel(P, m.to);
+      S.items.push({
+        id, kind: "msg",
+        tip: () => `<b>${esc(m.label)}</b>${m.repeat ? " ×" + m.repeat : ""}<div class="m">${esc(pLabel(P, m.from))} → ${esc(pLabel(P, m.to))}</div><div>${esc(kindTxt)}${m.returns ? " · returns " + esc(m.returns) : ""}</div><div class="m">${esc(m.site.file)}:${m.site.line}</div>${m.approx ? `<div>≈ resolved by name only${m.alts > 1 ? " (" + m.alts + " candidates)" : ""}</div>` : ""}${m.collapsed ? `<div>${m.collapsed} unchanged call${m.collapsed === 1 ? "" : "s"} folded</div>` : ""}`,
+        card: () => `<h2>${esc(m.label)}</h2><div class="k">${esc(m.kind)} · ${esc(kindTxt)}${m.changed ? " · reaches changed code" : ""}${m.repeat ? " · ×" + m.repeat : ""}</div><p>${esc(pLabel(P, m.from))} → ${esc(pLabel(P, m.to))}${m.returns ? ` ⇠ <b>${esc(m.returns)}</b>` : ""}</p>${m.approx ? `<p class="k">≈ This call is resolved by name only${m.alts > 1 ? `: ${m.alts} functions share the name, and each is drawn` : ": its receiver's type is not declared in reach, and one function has the name"}. Check it in the source.</p>` : ""}${m.collapsed ? `<p class="k">${m.collapsed} unchanged pass-through call${m.collapsed === 1 ? "" : "s"} folded into this step.</p>` : ""}${(m.also || []).length ? `<h3>Calls within (${m.also.length})</h3><ul>${m.also.map(a => `<li>${esc(a.label)} ${site(a.site)}</li>`).join("")}</ul>` : `<h3>Call site</h3><p>${site(m.site)}</p>`}${m.target ? `<h3>Callee</h3><p>${site(m.target)}</p>` : ""}`,
+      });
+    });
+    function drawReturn(r) {
+      const o = r.ret, m = o.m, a = idx.get(m.from), b = idx.get(m.to), y = r.y - 8, dir = a > b ? 1 : -1;
+      const g = mk("g", { class: `m ret ${m.kind}`, "data-sel": "msg:" + o.i }, gm);
+      mk("rect", { class: "hit", x: Math.min(x[a], x[b]), y: y - 14, width: Math.abs(x[b] - x[a]), height: RET - 4 }, g);
+      mk("line", { class: "l", x1: x[b] + (o.step ? 5 : 0) * dir, y1: y, x2: x[a] - 6 * dir, y2: y, "marker-end": "url(#ao)" }, g);
+      txt(g, (x[a] + x[b]) / 2 - WM(m.returns) / 2, y - 5, m.returns, "rt");
+    }
+    if (s.cut) txt(vview, 0, height + 20, `… ${s.cut} more message${s.cut === 1 ? "" : "s"} past the cap of 20`, "k");
+    const msgs = S.items.filter(x => x.kind === "msg"); S.items = msgs.concat(S.items.filter(x => x.kind !== "msg"));
+  }
+  function pLabel(P, id) { const p = P.find(x => x.id === id); return p ? p.label : id; }
+  function msgText(m) { return m.label + (m.repeat ? " ×" + m.repeat : ""); }
+  function drawEntryList() {
+    const g = mk("g", {}, vview);
+    txt(g, 0, 0, "Pick an entrypoint in the list on the left (or press n), to see its calls to the changes it reaches.", "k");
+    V.entrypoints.slice(0, 14).forEach((e, i) => {
+      const id = "entry:" + e.id, y = 30 + i * 46;
+      const n = { id, label: `${e.kind} · ${e.name}`, kind: "entry", status: e.changed ? "changed" : "context" };
+      const gg = mk("g", { class: `n ${n.status}`, transform: `translate(0,${y})`, "data-sel": id }, g);
+      const w = Math.max(420, W(n.label) + 40);
+      mk("rect", { class: "b", width: w, height: 38, rx: 5 }, gg);
+      txt(gg, 10, 16, n.label, "t"); txt(gg, 10, 31, `${compLabel(e.component)} · reaches ${e.reaches} changed function${e.reaches === 1 ? "" : "s"}${e.approx ? " · ≈ some links by name" : ""}`, "s");
+      S.items.push({ id, kind: "entry", tip: () => `<b>${esc(e.name)}</b><div class="m">${esc(e.file)}:${e.line}</div>`, card: () => entryCard(e), open: () => openEntry(e.id) });
+    });
+  }
+  function entryCard(e) {
+    const s = V.sequences[e.id];
+    return `<h2>${esc(e.kind)} ${esc(e.name)}</h2><div class="k">${esc(compLabel(e.component))}${e.changed ? " · changed" : ""}</div><p>${site({ file: e.file, line: e.line })}</p><p class="mono">reaches ${e.reaches} changed function${e.reaches === 1 ? "" : "s"}${s ? ` · ${s.participants.length} participants · ${s.messages.length} messages` : ""}</p><button class="act" data-entry="${esc(e.id)}">Show the sequence ▸<kbd>Enter</kbd></button>`;
+  }
+  function openEntry(id) { S.entry = id; S.sel = null; sidebar(); render(); const s = V.sequences[id]; if (s && s.messages.length) select("msg:0"); else card(); pnlEntry(); }
+  function pnlEntry() { if (!S.sel) { const e = V.entrypoints.find(x => x.id === S.entry); if (e) pnl.innerHTML = entryCard(e); } }
+  function stepEntry(d) {
+    const list = V.entrypoints; if (!list.length) return;
+    if (VIEW !== "seq") show("seq");
+    const i = list.findIndex(e => e.id === S.entry); openEntry(list[(i + d + list.length) % list.length].id);
+  }
+
+  // ---------- the ERD ----------
+  const COL_GLYPH = { added: "+", removed: "−", changed: "~", obsolete: "⊘", same: " " };
+  function drawERD() {
+    const E = V.erd.entities; if (!E.length) { txt(vview, 0, 0, "No data shape changed.", "k"); return; }
+    const RH = 17, HH = 26;
+    const sizes = new Map(E.map(e => {
+      const rows = e.columns.length + (e.hidden ? 1 : 0);
+      const w = Math.max(W(e.label) + 30, ...e.columns.map(c => WM(COL_GLYPH[c.status] + " " + c.name) + WM(shortType(c.type)) + 34), 160);
+      return [e.id, { w: Math.min(w, 420), h: HH + rows * RH + 6 }];
+    }));
+    const g = new dagre.graphlib.Graph({ multigraph: true });
+    g.setGraph({ rankdir: "LR", nodesep: 26, ranksep: 40, edgesep: 14, marginx: 10, marginy: 10 }); g.setDefaultEdgeLabel(() => ({}));
+    E.forEach(e => g.setNode(e.id, { width: sizes.get(e.id).w, height: sizes.get(e.id).h }));
+    V.erd.relations.forEach((r, i) => g.setEdge(r.from, r.to, { width: WM(relText(r)) + 12, height: 18, labelpos: "c" }, "r" + i));
+    dagre.layout(g);
+    const ge = mk("g", {}, vview), gn = mk("g", {}, vview);
+    V.erd.relations.forEach((r, i) => {
+      const p = g.edge({ v: r.from, w: r.to, name: "r" + i }); if (!p) return;
+      const id = "rel:" + i;
+      const grp = mk("g", { class: `e same ${r.approx ? "approx" : ""}`, "data-sel": id, "data-from": "ent:" + r.from, "data-to": "ent:" + r.to }, ge);
+      const dd = spline(p.points);
+      mk("path", { class: "l", d: dd, "marker-end": r.card === "many" ? "url(#ao)" : "url(#ah)" }, grp); mk("path", { class: "hit", d: dd }, grp);
+      edgeLabel(grp, p.x, p.y, "rel", relText(r), 1);
+      S.items.push({ id, kind: "rel", nav: false, tip: () => `<b>${esc(r.from)}.${esc(r.via)}</b> → ${esc(r.to)}<div class="m">${r.card === "many" ? "one to many" : "one to one"}${r.approx ? " · ≈ by the *Id name only" : ""}</div>`, card: () => `<h2>${esc(r.from)} → ${esc(r.to)}</h2><div class="k">via ${esc(r.via)} · ${r.card === "many" ? "one to many" : "one to one"}${r.approx ? " · ≈ by the *Id name only" : ""}</div><p>${site(r.site)}</p>` });
+    });
+    for (const e of E) {
+      const p = g.node(e.id), s = sizes.get(e.id), x = p.x - s.w / 2, y = p.y - s.h / 2, id = "ent:" + e.id;
+      const grp = mk("g", { class: `n ent ${e.status}`, transform: `translate(${x},${y})`, "data-sel": id }, gn);
+      mk("rect", { class: "b", width: s.w, height: s.h, rx: 5 }, grp);
+      mk("rect", { class: "h", x: 1, y: 1, width: s.w - 2, height: HH - 2, rx: 4 }, grp);
+      const t = txt(grp, 8, 17, e.label + (e.status !== "changed" ? "  (" + STATUS_TXT[e.status] + ")" : ""), "t"); t.style.fontWeight = 600; t.style.fontFamily = "var(--sans)"; t.style.fontSize = "12px";
+      e.columns.forEach((c, i) => {
+        const yy = HH + 13 + i * RH;
+        txt(grp, 8, yy, COL_GLYPH[c.status] + " " + c.name + (c.key === "ref" ? " →" : ""), c.status === "same" ? "" : c.status);
+        const ty = txt(grp, s.w - 8, yy, shortType(c.type), "ty"); ty.setAttribute("text-anchor", "end");
+      });
+      if (e.hidden) txt(grp, 8, HH + 13 + e.columns.length * RH, `… ${e.hidden} more`, "ty");
+      S.items.push({
+        id, kind: "entity", data: e,
+        tip: () => `<b>${esc(e.label)}</b> <span class="m">${esc(STATUS_TXT[e.status])}</span><div class="m">${esc(e.file)}:${e.line}</div><div class="m">${e.columns.filter(c => c.status !== "same").map(c => COL_GLYPH[c.status] + c.name + (c.was ? " (was " + c.was + ")" : "")).join(", ")}</div>`,
+        card: () => entityCard(e),
+      });
+    }
+    const its = S.items.filter(x => x.kind === "entity"); S.items = its.concat(S.items.filter(x => x.kind !== "entity"));
+  }
+  const shortType = t => String(t).replace(/System\.|Collections\.Generic\./g, "");
+  const relText = r => `${r.approx ? "≈ " : ""}${r.via} · ${r.card === "many" ? "1..*" : "1"}`;
+  function entityCard(e) {
+    const rels = V.erd.relations.filter(r => r.from === e.id || r.to === e.id);
+    return `<h2>${esc(e.label)}</h2><div class="k">${esc(STATUS_TXT[e.status])} data shape</div><p>${site({ file: e.file, line: e.line })}</p>
+    <h3>Columns</h3><ul>${e.columns.map(c => `<li>${COL_GLYPH[c.status]} ${esc(c.name)} <span class="k">${esc(c.type)}${c.was ? " (was " + esc(c.was) + ")" : ""}${c.status === "obsolete" ? " · now [Obsolete]" : ""}${c.key === "ref" ? " · reference by id" : ""}</span>${c.line ? " " + site({ file: e.file, line: c.line }) : ""}</li>`).join("")}${e.hidden ? `<li class="k">… ${e.hidden} unchanged columns not shown</li>` : ""}</ul>
+    ${rels.length ? `<h3>Relations</h3><ul>${rels.map(r => `<li>${esc(r.from)}.${esc(r.via)} → ${esc(r.to)} <span class="k">${r.card === "many" ? "1..*" : "1"}${r.approx ? " ≈" : ""}</span></li>`).join("")}</ul>` : ""}`;
+  }
+
+  // ---------- fan-out ----------
+  function drawFanOut() {
+    if (!V.fanOut.length) { htmlView.innerHTML = `<p class="k">No changed function is called from ${4} or more changed files.</p>`; return; }
+    let h = "";
+    V.fanOut.forEach((f, fi) => {
+      h += `<h3 style="margin:8px 0 2px">${esc(f.symbol)} <span class="k">called from ${new Set(f.rows.map(r => r.site.file)).size} changed files</span></h3><p style="margin:0">${site({ file: f.file, line: f.line })}</p>`;
+      h += `<table class="fan"><tr><th>Caller</th><th>Site</th><th>Before</th><th>After</th></tr>`;
+      f.rows.forEach((r, i) => {
+        const id = `row:${fi}:${i}`, [b, a] = diffWords(r.before || "", r.after || "");
+        h += `<tr data-sel="${id}"><td>${esc(r.caller)}${r.approx ? " ≈" : ""}</td><td>${site(r.site)}</td><td>${r.status === "added" ? '<span class="k">(new)</span>' : b}</td><td>${a}</td></tr>`;
+        S.items.push({ id, kind: "row", tip: () => "", card: () => `<h2>${esc(r.caller)}</h2><div class="k">calls ${esc(f.symbol)}${r.approx ? " · ≈ by name" : ""}</div><p>${site(r.site)}</p><h3>Before</h3><p class="mono">${esc(r.before || "(new line)")}</p><h3>After</h3><p class="mono">${esc(r.after)}</p>` });
+      });
+      h += "</table>";
+    });
+    htmlView.innerHTML = h;
+  }
+  function diffWords(a, b) {
+    const ta = a.split(/(\W)/), tb = b.split(/(\W)/); let i = 0; while (i < ta.length && i < tb.length && ta[i] === tb[i]) i++;
+    let j = 0; while (j < ta.length - i && j < tb.length - i && ta[ta.length - 1 - j] === tb[tb.length - 1 - j]) j++;
+    const pre = ta.slice(0, i).join(""), sa = ta.slice(i, ta.length - j).join(""), sb = tb.slice(i, tb.length - j).join(""), suf = ta.slice(ta.length - j).join("");
+    return [esc(pre) + (sa ? `<del class="x">${esc(sa)}</del>` : "") + esc(suf), esc(pre) + (sb ? `<ins class="x">${esc(sb)}</ins>` : "") + esc(suf)];
+  }
+  htmlView.addEventListener("click", e => { const r = e.target.closest("[data-sel]"); if (r && !e.target.closest(".site")) select(r.dataset.sel); });
+
+  // ---------- clusters: highlight where a cluster shows ----------
+  function highlightCluster() {
+    const g = groupsById.get(S.cluster); if (!g) return;
+    const files = new Set(g.files);
+    vview.querySelectorAll(".n").forEach(el => {
+      const it = S.items.find(x => x.id === el.dataset.sel); if (!it) return;
+      const d = it.data || {};
+      const on = (d.groups || []).includes(S.cluster) || (d.path && files.has(d.path)) || (d.file && files.has(d.file));
+      el.classList.toggle("hl", !!on);
+    });
+  }
+  function openCluster(id, shape) {
+    S.cluster = id; const g = groupsById.get(id); if (!g) return;
+    const files = new Set(g.files);
+    shape = shape || (V.shapes[id] || [])[0];
+    if (shape === "sequence") {
+      const e = V.entrypoints.find(e => (V.sequences[e.id] || { messages: [] }).messages.some(m => m.changed && m.target && files.has(m.target.file)));
+      show("seq"); if (e) openEntry(e.id);
+    } else if (shape === "data") { show("erd"); const ent = V.erd.entities.find(e => files.has(e.file)); if (ent) select("ent:" + ent.id); }
+    else if (shape === "fan-out") { show("fan"); }
+    else { S.comp = null; show("arch"); }
+    sidebar(); highlightCluster();
+    if (!S.sel) pnl.innerHTML = clusterCard(g);
+  }
+  function clusterCard(g) {
+    return `<h2><i class="dot" style="background:${gColor(g.id)}"></i>${esc(g.label)}</h2><div class="k">${esc(g.kind)} · ${g.files.length} files · +${g.added} −${g.deleted}</div><div>${(V.shapes[g.id] || []).map(s => `<span class="tag ${s}" data-shape="${s}" data-g="${g.id}">${s}</span>`).join("")}</div>${(g.pairs || []).length ? `<h3>Pairs</h3><ul>${g.pairs.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}<h3>Files</h3><ul>${g.files.map(f => `<li>${site({ file: f, line: 1 })}</li>`).join("")}</ul>`;
+  }
+  function stepCluster(d) {
+    const list = (M.clusters || []).concat(M.folds || []); if (!list.length) return;
+    const i = list.findIndex(g => g.id === S.cluster); openCluster(list[(i + d + list.length) % list.length].id);
+  }
+
+  // ---------- clicks outside the canvas ----------
+  document.addEventListener("click", e => {
+    const t = e.target;
+    const s = t.closest(".site"); if (s && s.dataset.path) { copy(s.dataset.path, s.dataset.line); if (!s.dataset.drill) return; }
+    const dr = t.closest("[data-drill]"); if (dr && !t.closest("svg")) { drill(dr.dataset.drill); return; }
+    const tb = t.closest("#tabs button"); if (tb) { show(tb.dataset.view); return; }
+    const tool = t.closest("#tools button"); if (tool) { toolAct(tool.dataset.act); return; }
+    const cr = t.closest("[data-crumb]"); if (cr) { back(); return; }
+    const tag = t.closest(".tag[data-shape]"); if (tag) { openCluster(tag.dataset.g, tag.dataset.shape); return; }
+    const ctag = t.closest(".tag[data-cluster]"); if (ctag) { openCluster(ctag.dataset.cluster); return; }
+    const en = t.closest("[data-entry]"); if (en) { if (VIEW !== "seq") show("seq"); openEntry(en.dataset.entry); return; }
+    const cl = t.closest("#side [data-cluster]"); if (cl) { S.cluster = S.cluster === cl.dataset.cluster && !filesActive() ? null : cl.dataset.cluster; sidebar(); if (S.cluster) { highlightCluster(); pnl.innerHTML = clusterCard(groupsById.get(S.cluster)); } else { paintSel(); card(); } return; }
+  });
+  function toolAct(a) {
+    if (a === "help") { (filesActive() ? document.getElementById("help") : document.getElementById("vhelp")).classList.toggle("show"); return; }
+    if (filesActive()) { if (a === "fit") fitFiles(); if (a === "back") show("arch"); if (a === "overview") { state.card = OVERVIEW; panel(); } if (a === "zoomin") zoomFiles(1.2); if (a === "zoomout") zoomFiles(1 / 1.2); return; }
+    if (a === "back") back(); if (a === "fit") fit(); if (a === "zoomin") zoom(1.2); if (a === "zoomout") zoom(1 / 1.2);
+    if (a === "overview") { S.sel = null; S.cluster = null; sidebar(); paintSel(); pnl.innerHTML = overviewCard(); }
+  }
+
+  // ---------- keys ----------
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["1", "2", "3", "4", "5"].includes(k) && !S.pending) { e.preventDefault(); show(TABS[+k - 1][0]); return; }
+    if (filesActive()) return; // the files graph has its own keys
+    const seq = S.pending + k;
+    const act = {
+      j: () => move(1), k: () => move(-1), ArrowDown: () => move(1), ArrowUp: () => move(-1),
+      l: () => S.sel ? open(S.sel) : move(1), Enter: () => S.sel ? open(S.sel) : move(1), ArrowRight: () => S.sel && open(S.sel),
+      h: back, Backspace: back, ArrowLeft: back,
+      "]e": () => cycleKind("edge", 1), "[e": () => cycleKind("edge", -1),
+      "]c": () => stepCluster(1), "[c": () => stepCluster(-1),
+      n: () => stepEntry(1), p: () => stepEntry(-1),
+      e: () => { const it = S.items.find(x => x.id === S.sel); const m = pnl.querySelector(".site"); if (m) copy(m.dataset.path, m.dataset.line); else toast(it ? "No source for this" : "Select something first"); },
+      go: () => toolAct("overview"),
+      "+": () => zoom(1.2), "=": () => zoom(1.2), "-": () => zoom(1 / 1.2), "0": fit,
+      "?": () => document.getElementById("vhelp").classList.toggle("show"),
+      Escape: () => { S.sel = null; S.cluster = null; S.pending = ""; document.getElementById("vhelp").classList.remove("show"); sidebar(); paintSel(); card(); },
+    };
+    if (act[seq]) { e.preventDefault(); S.pending = ""; act[seq](); return; }
+    if (["]", "[", "g"].includes(k)) { S.pending = k; e.preventDefault(); return; }
+    S.pending = "";
+  });
+
+  sidebar();
+  show(VIEW);
+  document.getElementById("stage").focus();
+})();
+</script>
+</body>
+</html>

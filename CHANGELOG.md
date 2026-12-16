@@ -8,6 +8,21 @@ or releases.
 
 ## Unreleased
 
+- **`codeeval map`** (spike, CE-11): a change map (`--base`/`--target`)
+  or explore map (`--rev`) as `codeeval.map/v1` JSON and one offline page,
+  hierarchical and collapsed by default (README, "Change map"). New:
+  paired hunks in `textdiff`, a wiring pass over C# trees and generated
+  TypeScript clients, relabel folds, clusters, and ≈ unchanged callers.
+  Wiring conventions come from the new `map.wiring` config section and
+  are off without it. The page opens on diagrams of the change: its
+  architecture (components, stores, runtime links; a component's layers),
+  sequences from the entrypoints its calls reach (a tree-sitter call
+  graph, by declared receiver type, else by name and marked ≈), the data
+  shapes it reshapes (an ERD diff) and fan-out tables, all with mouse and
+  Vim keys; the folder graph is the fifth view. New config: `map.stores`,
+  `map.entrypoints`, `map.layers`. Lays out with dagre 1.1.4 (MIT,
+  vendored).
+
 ## 0.11.0 (2026-12-04)
 
 - **`readability/mixed-condition`** (advisory, new category `readability`):
