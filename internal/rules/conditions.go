@@ -17,7 +17,8 @@ import (
 // while a && !(b && c) nests an || group. The grammars of every supported
 // language share the node kinds read here: binary_expression with an
 // operator field, parenthesized_expression and a prefix `!` (Rust's
-// let_chain is a run of &&, C#'s and/or patterns are runs too).
+// let_chain is a run of &&, C#'s and/or patterns are runs too; GDScript's
+// binary_operator names its operator op, and it negates with `!` or `not`).
 
 // Condition is the shape of one condition.
 type Condition struct {
@@ -52,8 +53,8 @@ type cgroup struct {
 // operator and its two (let_chain: several) operands.
 func logical(src []byte, n *sitter.Node) (string, []*sitter.Node) {
 	switch n.Kind() {
-	case "binary_expression", "and_pattern", "or_pattern":
-		o, l, r := n.ChildByFieldName("operator"), n.ChildByFieldName("left"), n.ChildByFieldName("right")
+	case "binary_expression", "binary_operator", "and_pattern", "or_pattern":
+		o, l, r := binary(n)
 		if o == nil || l == nil || r == nil {
 			return "", nil
 		}
@@ -69,6 +70,29 @@ func logical(src []byte, n *sitter.Node) (string, []*sitter.Node) {
 	return "", nil
 }
 
+// binary is a binary expression's operator and operands (GDScript's
+// binary_operator names its operator op).
+func binary(n *sitter.Node) (op, left, right *sitter.Node) {
+	op = n.ChildByFieldName("operator")
+	if n.Kind() == "binary_operator" {
+		op = n.ChildByFieldName("op")
+	}
+	return op, n.ChildByFieldName("left"), n.ChildByFieldName("right")
+}
+
+// negation reports a prefix `!` (GDScript also writes `not`).
+func negation(src []byte, n *sitter.Node) bool {
+	switch n.Kind() {
+	case "unary_expression", "prefix_unary_expression", "unary_operator":
+		op := ""
+		if n.ChildCount() > 0 {
+			op = text(src, n.Child(0))
+		}
+		return op == "!" || op == "not"
+	}
+	return false
+}
+
 // unwrap looks through parentheses and `!`, and says whether an odd number
 // of `!` was passed.
 func unwrap(src []byte, n *sitter.Node) (*sitter.Node, bool) {
@@ -81,9 +105,9 @@ func unwrap(src []byte, n *sitter.Node) (*sitter.Node, bool) {
 				return n, negated
 			}
 			n = inner[0]
-		case "unary_expression", "prefix_unary_expression":
+		case "unary_expression", "prefix_unary_expression", "unary_operator":
 			inner := Named(n)
-			if n.ChildCount() == 0 || text(src, n.Child(0)) != "!" || len(inner) == 0 {
+			if !negation(src, n) || len(inner) == 0 {
 				return n, negated
 			}
 			n, negated = inner[len(inner)-1], !negated
@@ -115,10 +139,8 @@ func transparent(src []byte, n *sitter.Node) bool {
 	switch n.Kind() {
 	case "parenthesized_expression", "parenthesized_pattern":
 		return true
-	case "unary_expression", "prefix_unary_expression":
-		return n.ChildCount() > 0 && text(src, n.Child(0)) == "!"
 	}
-	return false
+	return negation(src, n)
 }
 
 // conditionRoot reports whether n is a whole condition: a run of && or ||
@@ -177,10 +199,10 @@ type bound struct{ lo, hi string }
 // asBound reads a comparison, through parentheses, as a bound.
 func asBound(src []byte, n *sitter.Node) (bound, bool) {
 	u, negated := unwrap(src, n)
-	if negated || u.Kind() != "binary_expression" {
+	if negated || u.Kind() != "binary_expression" && u.Kind() != "binary_operator" {
 		return bound{}, false
 	}
-	op, l, r := u.ChildByFieldName("operator"), u.ChildByFieldName("left"), u.ChildByFieldName("right")
+	op, l, r := binary(u)
 	if op == nil || l == nil || r == nil || !comparisons[text(src, op)] {
 		return bound{}, false
 	}
