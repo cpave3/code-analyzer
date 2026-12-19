@@ -48,7 +48,7 @@ func (s *Syntax) chain(n *sitter.Node) []Arm {
 		switch {
 		case els == nil:
 			return arms
-		case els.Kind() == s.If:
+		case s.chains(els):
 			x = els
 		default:
 			return append(arms, Arm{At: els, Body: s.Stmts(els), Default: true})
