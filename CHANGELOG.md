@@ -8,6 +8,22 @@ or releases.
 
 ## Unreleased
 
+- **GDScript (Godot 4)** is a supported language (`.gd`; CE-12): symbols
+  (the `class_name` script class, inner classes as Outer.Inner, signals,
+  enums, constants, functions, constructors and properties with get/set
+  bodies), cognitive complexity (`elif` scores as else-if, `match` once,
+  the ternary nests, `and`/`&&` are one operator), parameters,
+  fingerprints, name-based references and a file graph per Godot project
+  from `res://` and relative paths in `extends`/`preload()`/`load()`,
+  `extends` of a `class_name`, `class_name` uses and `project.godot`
+  autoloads. 22 of the 30 defect rules; the 8 gaps (no exceptions, no
+  package manager, every member public, freeable objects) are recorded.
+  Grammar: tree-sitter-gdscript v6.1.0 (commit d2a0ee9, as a
+  pseudo-version: the tag's module path lacks /v6). The shared cognitive
+  walker and readability readers gain optional GDScript hooks (`ElseIf`,
+  `Elif`, `binary_operator`, `not`, `#` comments); other languages score as
+  before.
+
 ## 0.11.0 (2026-12-04)
 
 - **`readability/mixed-condition`** (advisory, new category `readability`):
