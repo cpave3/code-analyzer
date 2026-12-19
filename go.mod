@@ -3,6 +3,7 @@ module github.com/cameron/code-evaluator
 go 1.26.0
 
 require (
+	github.com/prestonknopp/tree-sitter-gdscript v1.9.1-0.20251102155523-d2a0ee914d29
 	github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0
 	github.com/tree-sitter/go-tree-sitter v0.25.0
 	github.com/tree-sitter/tree-sitter-rust v0.24.2
