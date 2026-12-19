@@ -101,11 +101,11 @@ func TestSymbols(t *testing.T) {
 }
 
 // A script without class_name has no script-class symbol (Parse sees
-// content, not the file name): its functions are top-level functions, and
-// its inner classes are named from the file.
+// content, not the file name): its functions are methods without a
+// container, and its inner classes are named from the file.
 func TestSymbolsWithoutClassName(t *testing.T) {
 	pf := parse(t, "extends Node\n\nfunc run():\n\tpass\n\nclass Item:\n\tfunc cost():\n\t\treturn 1\n")
-	want := "function run 3-4 ()\ntype Item 6-8 class\nmethod Item.cost 7-8 ()"
+	want := "method run 3-4 ()\ntype Item 6-8 class\nmethod Item.cost 7-8 ()"
 	if got := describe(pf); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

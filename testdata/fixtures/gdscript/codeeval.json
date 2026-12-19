@@ -1,0 +1,12 @@
+{
+  "configVersion": 1,
+  "architecture": {
+    "rules": [
+      {
+        "name": "items-not-ui",
+        "from": "items/**",
+        "to": "ui/**"
+      }
+    ]
+  }
+}
