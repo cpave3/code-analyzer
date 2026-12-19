@@ -5,6 +5,7 @@ package languages
 import (
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/lang/csharp"
+	"github.com/cameron/code-evaluator/internal/lang/gdscript"
 	"github.com/cameron/code-evaluator/internal/lang/golang"
 	"github.com/cameron/code-evaluator/internal/lang/kotlin"
 	"github.com/cameron/code-evaluator/internal/lang/rust"
@@ -21,6 +22,7 @@ func Default() *lang.Registry {
 	must(r.Register(csharp.New()))
 	must(r.Register(kotlin.New()))
 	must(r.Register(rust.New()))
+	must(r.Register(gdscript.New()))
 
 	// Other recognised languages, reported as unsupported coverage.
 	r.Declare(lang.Declared{ID: "javascript", Extensions: []string{".js", ".jsx", ".mjs", ".cjs"}, Note: "no adapter"})

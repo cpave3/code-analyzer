@@ -76,7 +76,7 @@ func plainWords(text string) bool {
 }
 
 // commentLines is a comment's text without its markers, one entry per
-// line, and whether it is a doc comment (///, //!, /**). With tabDoc, a
+// line, and whether it is a doc comment (///, //!, /**, GDScript's ##). With tabDoc, a
 // `//<tab>` line is a doc code block and reads as blank.
 func commentLines(text string, tabDoc bool) (lines []string, doc bool) {
 	switch {
@@ -87,6 +87,10 @@ func commentLines(text string, tabDoc bool) (lines []string, doc bool) {
 	case strings.HasPrefix(text, "//"):
 		l := strings.TrimPrefix(text, "//")
 		return []string{strings.TrimPrefix(l, " ")}, false
+	case strings.HasPrefix(text, "##"):
+		return nil, true
+	case strings.HasPrefix(text, "#"):
+		return []string{strings.TrimPrefix(strings.TrimPrefix(text, "#"), " ")}, false
 	case strings.HasPrefix(text, "/*"):
 		body := strings.TrimSuffix(strings.TrimPrefix(text, "/*"), "*/")
 		for _, l := range strings.Split(body, "\n") {
@@ -134,7 +138,7 @@ func (cc CodeComments) commentGroups(f *File) []*commentGroup {
 			last = nil
 			return false
 		}
-		block := !strings.HasPrefix(text, "//")
+		block := !strings.HasPrefix(text, "//") && !strings.HasPrefix(text, "#") // # is GDScript's line comment
 		g := tail(out)
 		if !block && last != nil && g != nil && !g.block && last.StartPosition().Column == n.StartPosition().Column &&
 			strings.TrimSpace(string(src[last.EndByte():n.StartByte()])) == "" {

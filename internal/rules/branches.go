@@ -39,6 +39,11 @@ type Syntax struct {
 	// Decl reads a statement that declares one local name with a value and
 	// no declared type: the name and the value.
 	Decl func(f *File, s *sitter.Node) (name string, value *sitter.Node, ok bool)
+	// Elif, when set, is a clause that continues an if chain and that
+	// the if holds beside its other clauses (GDScript's elif_clause, with
+	// condition and body fields; the else is an else_clause): an elif is
+	// read as an else-if.
+	Elif string
 }
 
 // Arm is one case of a switch, when, or match.
@@ -137,21 +142,12 @@ func BoolLit(f *File, n *sitter.Node) (value, ok bool) {
 // IfParts are an if's condition, its branch, and its else branch (nil when
 // it has none; an else-if is the inner if).
 func (s *Syntax) IfParts(n *sitter.Node) (cond, then, els *sitter.Node) {
+	if s.Elif != "" {
+		return s.clauseParts(n)
+	}
 	cond, then, els = n.ChildByFieldName("condition"), n.ChildByFieldName("consequence"), n.ChildByFieldName("alternative")
 	if then == nil || els == nil {
-		afterElse := false
-		for i := uint(0); i < n.ChildCount(); i++ {
-			c := n.Child(i)
-			switch {
-			case c.Kind() == "else":
-				afterElse = true
-			case !c.IsNamed() || IsComment(c.Kind()) || cond != nil && c.Id() == cond.Id():
-			case !afterElse && then == nil:
-				then = c
-			case afterElse && els == nil:
-				els = c
-			}
-		}
+		then, els = positional(n, cond, then, els)
 	}
 	if els != nil && els.Kind() == "else_clause" {
 		if inner := Named(els); len(inner) == 1 {
@@ -159,6 +155,46 @@ func (s *Syntax) IfParts(n *sitter.Node) (cond, then, els *sitter.Node) {
 		}
 	}
 	return cond, then, els
+}
+
+// positional fills an if's branches that its grammar does not name in
+// fields (Kotlin): the first code after the condition, and the first after
+// else.
+func positional(n, cond, then, els *sitter.Node) (*sitter.Node, *sitter.Node) {
+	afterElse := false
+	for i := uint(0); i < n.ChildCount(); i++ {
+		c := n.Child(i)
+		switch {
+		case c.Kind() == "else":
+			afterElse = true
+		case !c.IsNamed() || IsComment(c.Kind()) || cond != nil && c.Id() == cond.Id():
+		case !afterElse && then == nil:
+			then = c
+		case afterElse && els == nil:
+			els = c
+		}
+	}
+	return then, els
+}
+
+// clauseParts are IfParts for an if or elif whose clauses are its
+// children: the condition, the body, and the next clause (an elif, or the
+// else's body).
+func (s *Syntax) clauseParts(n *sitter.Node) (cond, then, els *sitter.Node) {
+	cond, then = n.ChildByFieldName("condition"), n.ChildByFieldName("body")
+	els = n.ChildByFieldName("alternative")
+	if n.Kind() == s.Elif {
+		els = NextCode(n)
+	}
+	if els != nil && els.Kind() == "else_clause" {
+		els = els.ChildByFieldName("body")
+	}
+	return cond, then, els
+}
+
+// chains reports an if, or a clause continuing one.
+func (s *Syntax) chains(n *sitter.Node) bool {
+	return n.Kind() == s.If || s.Elif != "" && n.Kind() == s.Elif
 }
 
 // ElseIf reports an if that is the else branch of another.
@@ -204,7 +240,9 @@ func Unparen(n *sitter.Node) *sitter.Node {
 }
 
 // Tokens is n's code as its leaves' text, comments left out, so two pieces
-// of code that differ only in layout or comments compare equal.
+// of code that differ only in layout or comments compare equal. A node
+// whose children leave some of its text out (GDScript's strings hold only
+// their quotes as children) is one leaf.
 func Tokens(f *File, ns ...*sitter.Node) string {
 	var b strings.Builder
 	for _, n := range ns {
@@ -212,14 +250,29 @@ func Tokens(f *File, ns ...*sitter.Node) string {
 			if IsComment(c.Kind()) {
 				return false
 			}
-			if c.ChildCount() == 0 {
+			leaf := c.ChildCount() == 0 || uncovered(c)
+			if leaf {
 				b.WriteString(f.Text(c))
 				b.WriteByte(0)
 			}
-			return true
+			return !leaf
 		})
 	}
 	return b.String()
+}
+
+// uncovered reports a node with only anonymous children that do not span
+// all of its text: content the grammar keeps in no child.
+func uncovered(n *sitter.Node) bool {
+	width := uint(0)
+	for i := uint(0); i < n.ChildCount(); i++ {
+		c := n.Child(i)
+		if c.IsNamed() {
+			return false
+		}
+		width += c.EndByte() - c.StartByte()
+	}
+	return width < n.EndByte()-n.StartByte()
 }
 
 // Hash is a short content hash for finding keys.
