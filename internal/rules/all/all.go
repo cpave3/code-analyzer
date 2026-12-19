@@ -7,6 +7,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/rules"
 	"github.com/cameron/code-evaluator/internal/rules/catalog"
 	"github.com/cameron/code-evaluator/internal/rules/csharp"
+	"github.com/cameron/code-evaluator/internal/rules/gdscript"
 	"github.com/cameron/code-evaluator/internal/rules/generic"
 	"github.com/cameron/code-evaluator/internal/rules/golang"
 	"github.com/cameron/code-evaluator/internal/rules/kotlin"
@@ -23,6 +24,7 @@ func Default(langs *lang.Registry) *rules.Registry {
 	must(csharp.Register(r))
 	must(kotlin.Register(r))
 	must(rust.Register(r))
+	must(gdscript.Register(r))
 	must(generic.Register(r, langs))
 	return r
 }
