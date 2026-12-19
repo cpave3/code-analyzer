@@ -12,6 +12,11 @@ type CognitiveSpec struct {
 	// ElseClause wraps an if's alternative ("" when the alternative is the
 	// statement itself).
 	ElseClause string
+	// ElseIf, when set, is a clause that continues an if chain and that
+	// the if holds as a child beside its other clauses (GDScript's elif):
+	// it scores as an else-if. Every ElseIf and ElseClause child of the if
+	// is then an alternative.
+	ElseIf string
 	// Nesting kinds add 1 plus the nesting level and raise it for their
 	// children: switch and select as a whole, loops, catch, the ternary.
 	Nesting map[string]bool
@@ -108,12 +113,27 @@ func (c *cognitive) ifChain(n *sitter.Node, nesting int, elseIf bool) {
 		switch ch := n.Child(i); {
 		case cons != nil && ch.Id() == cons.Id():
 			c.walk(ch, nesting+1)
-		case alt != nil && ch.Id() == alt.Id():
+		case c.alternativeOf(ch, alt):
 			c.alternative(ch, nesting)
 		default:
 			c.walk(ch, nesting) // the condition (and a Go initializer)
 		}
 	}
+}
+
+// alternativeOf reports an if's child that is its alternative: alt, or an
+// elif or else clause of a language whose if holds them as children
+// (ElseIf set).
+func (c *cognitive) alternativeOf(ch, alt *sitter.Node) bool {
+	if c.spec.ElseIf != "" {
+		return ch.Kind() == c.spec.ElseIf || ch.Kind() == c.spec.ElseClause
+	}
+	return alt != nil && ch.Id() == alt.Id()
+}
+
+// chains reports an if, or an elif continuing one.
+func (c *cognitive) chains(kind string) bool {
+	return kind == c.spec.If || c.spec.ElseIf != "" && kind == c.spec.ElseIf
 }
 
 func (c *cognitive) alternative(alt *sitter.Node, nesting int) {
@@ -125,7 +145,7 @@ func (c *cognitive) alternative(alt *sitter.Node, nesting int) {
 			}
 		}
 	}
-	if alt.Kind() == c.spec.If {
+	if c.chains(alt.Kind()) {
 		c.ifChain(alt, nesting, true)
 		return
 	}
