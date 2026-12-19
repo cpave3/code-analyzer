@@ -130,10 +130,9 @@ func (p *fileParser) callable(decl, body *sitter.Node, name, container string) {
 	if body == nil || name == "" {
 		return
 	}
+	// every callable is a method of its script's class, named or not, so a
+	// copy in a script without class_name is a clone of the original
 	sym := model.Symbol{Name: name, Container: container, Kind: model.KindMethod, Exported: exported(name), StartLine: line(decl), EndLine: endLine(decl)}
-	if container == "" {
-		sym.Kind = model.KindFunction
-	}
 	params := decl.ChildByFieldName("parameters")
 	sym.Signature = signature(decl, params, p.src)
 	var fb fingerprint.Builder

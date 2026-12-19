@@ -130,7 +130,7 @@ func (pr *project) link(g *lang.Graph, f lang.GraphFile) []model.Diagnostic {
 		}
 	}
 	for name, to := range pr.globals {
-		if f.Parsed.Refs[name] > 0 && g.Nodes[to] {
+		if f.Parsed.Refs[name] > 0 && g.Nodes[to] && g.Edges[f.Path][to] == nil { // an import is better evidence
 			g.AddEdge(f.Path, to, model.Location{File: f.Path, Line: 1})
 		}
 	}

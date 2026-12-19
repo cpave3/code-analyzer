@@ -50,7 +50,7 @@ var capabilities = map[lang.Capability]string{
 func (a *Adapter) Limits() []string {
 	return []string{
 		"no type inference: references are matched by name, and a method called on a typed variable (enemy.hit()) is not linked to the class that declares it",
-		"a script without class_name has no script-class symbol: parse results are per content, not per path, so it is not named after its file; its functions are top-level functions of the file unit",
+		"a script without class_name has no script-class symbol: parse results are per content, not per path, so it is not named after its file; its functions are methods without a container, named in reports with their file",
 		"scenes (.tscn) and resources (.tres) are not read: a script attached to a scene node, a signal connected in the editor and a scene instanced by preload add no edge or reference (the unused-private-function rule reads scenes as text for method names)",
 		"dynamic paths (load(path), load(\"res://\" + name)), uid:// paths and Godot 3 string connections (connect(\"pressed\", self, \"_on_pressed\")) are not followed",
 		"a class_name or autoload edge is evidenced at line 1: the parse result records which names a file uses, not where",
