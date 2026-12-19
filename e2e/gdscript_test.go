@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cameron/code-evaluator/internal/rules"
+	"github.com/cameron/code-evaluator/internal/rules/catalog"
 )
 
 // `codeeval languages` lists GDScript as supported, with every capability
@@ -139,5 +142,64 @@ func TestGDScriptChange(t *testing.T) {
 	broken, r := checked(t, "gdscript", "base", "parse-error")
 	if r.code != 0 || strings.Join(broken.Size.SyntaxErrorFiles, ",") != "ui/hud.gd" {
 		t.Errorf("parse error: exit %d, %+v", r.code, broken.Size)
+	}
+}
+
+// gdscriptGaps mirror the GDScript entries of knownGaps in internal/rules/all.
+var gdscriptGaps = map[string]bool{
+	"lost-errors/error-to-success": true, "lost-errors/log-and-continue": true, "lost-errors/log-and-rethrow": true, "defensive/useless-catch": true,
+	"dependencies/undeclared-dependency": true, "dependencies/unused-dependency": true, "dead-code/unused-export": true, "defensive/needless-check": true,
+}
+
+func gdscriptDefects(t *testing.T, wantCode int, args ...string) *rules.Report {
+	t.Helper()
+	full := append([]string{"defects", "--repo", repos["defects-gdscript"], "--config", scenarios["defects-gdscript"].Config, "--format", "json", "--no-cache"}, args...)
+	r := cli(t, full...)
+	if r.code != wantCode {
+		t.Fatalf("exit %d (want %d): %s\n%s", r.code, wantCode, r.stderr, r.stdout)
+	}
+	var rep rules.Report
+	if err := json.Unmarshal([]byte(r.stdout), &rep); err != nil {
+		t.Fatalf("decode: %v\n%s", err, r.stdout)
+	}
+	return &rep
+}
+
+// The GDScript base is clean; the bad variant has a finding for every rule
+// implemented for GDScript and none for its recorded gaps; the change fails
+// the gate, the clean variant introduces nothing, and reverting resolves
+// everything.
+func TestGDScriptDefects(t *testing.T) {
+	base := gdscriptDefects(t, 0, "--rev", "base")
+	if len(base.Findings) != 0 {
+		t.Fatalf("clean base has findings: %+v", base.Findings)
+	}
+	for _, lf := range base.Files {
+		if lf.Language == "gdscript" && lf.Checked != 4 {
+			t.Errorf("gdscript files checked: %+v", lf)
+		}
+	}
+	bad := gdscriptDefects(t, 0, "--rev", "bad")
+	seen := map[string]int{}
+	for _, f := range bad.Findings {
+		if f.Language != "gdscript" {
+			t.Errorf("a non-GDScript finding: %+v", f)
+		}
+		seen[f.Rule]++
+	}
+	for _, rule := range catalog.Rules {
+		if (seen[rule.ID] > 0) == gdscriptGaps[rule.ID] {
+			t.Errorf("%s: found %d, recorded gap %v", rule.ID, seen[rule.ID], gdscriptGaps[rule.ID])
+		}
+	}
+	change := gdscriptDefects(t, 3, "--base", "base", "--target", "bad")
+	if !change.Failed || change.Persisting != 0 || len(change.Findings) != len(bad.Findings) {
+		t.Errorf("bad change: failed=%v persisting=%d introduced %d of %d", change.Failed, change.Persisting, len(change.Findings), len(bad.Findings))
+	}
+	if clean := gdscriptDefects(t, 0, "--base", "base", "--target", "clean"); len(clean.Findings) != 0 {
+		t.Errorf("clean change introduced findings: %+v", clean.Findings)
+	}
+	if back := gdscriptDefects(t, 0, "--base", "bad", "--target", "base"); len(back.Findings) != 0 || len(back.Resolved) != len(bad.Findings) {
+		t.Errorf("revert: introduced %d resolved %d", len(back.Findings), len(back.Resolved))
 	}
 }
