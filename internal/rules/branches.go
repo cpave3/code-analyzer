@@ -240,7 +240,9 @@ func Unparen(n *sitter.Node) *sitter.Node {
 }
 
 // Tokens is n's code as its leaves' text, comments left out, so two pieces
-// of code that differ only in layout or comments compare equal.
+// of code that differ only in layout or comments compare equal. A node
+// whose children leave some of its text out (GDScript's strings hold only
+// their quotes as children) is one leaf.
 func Tokens(f *File, ns ...*sitter.Node) string {
 	var b strings.Builder
 	for _, n := range ns {
@@ -248,14 +250,29 @@ func Tokens(f *File, ns ...*sitter.Node) string {
 			if IsComment(c.Kind()) {
 				return false
 			}
-			if c.ChildCount() == 0 {
+			leaf := c.ChildCount() == 0 || uncovered(c)
+			if leaf {
 				b.WriteString(f.Text(c))
 				b.WriteByte(0)
 			}
-			return true
+			return !leaf
 		})
 	}
 	return b.String()
+}
+
+// uncovered reports a node with only anonymous children that do not span
+// all of its text: content the grammar keeps in no child.
+func uncovered(n *sitter.Node) bool {
+	width := uint(0)
+	for i := uint(0); i < n.ChildCount(); i++ {
+		c := n.Child(i)
+		if c.IsNamed() {
+			return false
+		}
+		width += c.EndByte() - c.StartByte()
+	}
+	return width < n.EndByte()-n.StartByte()
 }
 
 // Hash is a short content hash for finding keys.

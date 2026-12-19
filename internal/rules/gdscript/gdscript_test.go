@@ -67,6 +67,16 @@ func all_same(x):
 		_:
 			return 0
 
+func strings_differ(x):
+	if x:
+		label = &"idle"
+	else:
+		label = &"walk"
+	if x:
+		path = $Left
+	else:
+		path = $Right
+
 func bound(x):
 	match x:
 		var a when a > 1:
