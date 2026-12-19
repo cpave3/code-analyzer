@@ -59,7 +59,8 @@ func (p *fileParser) attribute(n *sitter.Node) {
 	}
 }
 
-// paramKinds wrap a parameter's name.
+// declParents are the parents whose first child declares a name: the
+// parameter forms and a match pattern's var binding.
 var declParents = sitterutil.Kinds("parameters", "typed_parameter", "default_parameter", "typed_default_parameter", "variadic_parameter", "pattern_binding")
 
 // DeclaredName reports an identifier that declares a name: a parameter, a
