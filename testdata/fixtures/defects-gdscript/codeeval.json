@@ -1,0 +1,20 @@
+{
+  "configVersion": 1,
+  "architecture": {
+    "rules": [
+      {
+        "name": "items-not-ui",
+        "from": "items/**",
+        "to": "ui/**"
+      }
+    ]
+  },
+  "configKeys": {
+    "declarations": [
+      ".env.example"
+    ]
+  },
+  "rules": {
+    "comments/change-narration": "advisory"
+  }
+}
