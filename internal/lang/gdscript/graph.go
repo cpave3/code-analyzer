@@ -3,6 +3,7 @@ package gdscript
 import (
 	"errors"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -49,34 +50,47 @@ type projects struct {
 	byDir map[string]*project
 }
 
-func (ps *projects) of(file string) *project { return ps.byDir[lang.Owner(ps.roots, path.Dir(file))] }
+func (ps *projects) of(file string) *project { return ps.byDir[Root(ps.roots, file)] }
 
 // readProjects finds every project.godot and reads its autoloads.
 func readProjects(in lang.GraphInput) (*projects, []model.Diagnostic) {
-	ps := &projects{byDir: map[string]*project{}}
+	ps := &projects{roots: Roots(in.AllPaths), byDir: map[string]*project{}}
 	var diags []model.Diagnostic
-	for _, p := range in.AllPaths {
-		if path.Base(p) != "project.godot" {
+	for _, root := range ps.roots {
+		pr := &project{root: root, globals: map[string]string{}}
+		ps.byDir[root] = pr
+		if root == "." && !slices.Contains(in.AllPaths, "project.godot") {
 			continue
 		}
-		pr := ps.add(path.Dir(p))
+		p := path.Join(root, "project.godot")
 		src, err := read(in, p)
 		if err != nil {
 			diags = append(diags, model.Diagnostic{Severity: model.SevWarning, Code: "project_unreadable", Message: err.Error(), File: p, Language: "gdscript"})
 			continue
 		}
 		for name, res := range Autoloads(src) {
-			pr.globals[name] = pr.resolve(res, "")
+			pr.globals[name] = Resolve(root, "", res)
 		}
 	}
-	if ps.byDir["."] == nil {
-		ps.add(".")
-	}
-	sort.Slice(ps.roots, func(i, j int) bool {
-		return len(ps.roots[i]) > len(ps.roots[j]) || ps.roots[j] == "." && ps.roots[i] != "."
-	})
 	return ps, diags
 }
+
+// Roots are the Godot projects' roots in a snapshot: the directories of
+// its project.godot files, innermost first, and "." (the repository root,
+// for files in no project) last.
+func Roots(allPaths []string) []string {
+	var roots []string
+	for _, p := range allPaths {
+		if path.Base(p) == "project.godot" && path.Dir(p) != "." {
+			roots = append(roots, path.Dir(p))
+		}
+	}
+	sort.Slice(roots, func(i, j int) bool { return len(roots[i]) > len(roots[j]) })
+	return append(roots, ".")
+}
+
+// Root is the root of the project a file is in (see Roots).
+func Root(roots []string, file string) string { return lang.Owner(roots, path.Dir(file)) }
 
 var errNoReader = errors.New("no reader for project files")
 
@@ -87,19 +101,13 @@ func read(in lang.GraphInput, p string) ([]byte, error) {
 	return in.ReadFile(p)
 }
 
-func (ps *projects) add(root string) *project {
-	pr := &project{root: root, globals: map[string]string{}}
-	ps.roots = append(ps.roots, root)
-	ps.byDir[root] = pr
-	return pr
-}
-
-// resolve maps a resource path to a repository path: res:// from the
-// project root, a relative path from the script's directory ("" when the
-// path names neither, such as uid:// or user://).
-func (pr *project) resolve(res, from string) string {
+// Resolve maps a resource path a script names to a repository path: res://
+// from the project's root, a relative path from the script's directory;
+// "" when it names neither (uid://, user://), or for a relative path
+// without a script.
+func Resolve(root, from, res string) string {
 	if rest, ok := strings.CutPrefix(res, "res://"); ok {
-		return path.Join(pr.root, rest)
+		return path.Join(root, rest)
 	}
 	if strings.Contains(res, "://") || from == "" {
 		return ""
@@ -135,7 +143,7 @@ func (pr *project) target(imp model.Import, from string) string {
 	if imp.Name == "extends" && !strings.ContainsAny(imp.Path, "/.") {
 		return pr.globals[imp.Path]
 	}
-	return pr.resolve(imp.Path, from)
+	return Resolve(pr.root, from, imp.Path)
 }
 
 // Autoloads are the singletons a project.godot registers in its [autoload]
