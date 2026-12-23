@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -58,11 +57,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	if !defectsFailOn(defFail, change, "--defects-fail-on", stderr) {
 		return 2
 	}
-	if *edits != "" && !change {
-		fmt.Fprintln(stderr, "--transcript applies to change mode only")
-		return 2
-	}
-	if msg := analyzeChecksArgs(*checks, *session, change); msg != "" {
+	if msg := analyzeChecksArgs(*checks, *session, *edits, change); msg != "" {
 		fmt.Fprintln(stderr, msg)
 		return 2
 	}
@@ -77,16 +72,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	limit, _ := memoryBudget() // checked by run
 	stop := watchMemory(limit, func(why *combined.Skip) int { return c.skipped(why, stdout, stderr) })
 	defer stop()
-	if *edits != "" {
-		if err := c.editedOnly(*edits, ev.RepoPath()); err != nil {
-			return fail(stderr, err)
-		}
-		if len(c.paths) == 0 {
-			stop()
-			return c.skipped(&combined.Skip{Reason: combined.NoEdits, Message: "the transcript shows no edit to a file in scope"}, stdout, stderr)
-		}
-	}
-	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
+	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget, edits: *edits}
 	a.reg = all.Default(a.langs)
 	if *session != "" && cfg.Tally.Enabled { // off, --tally records nothing
 		a.raised = &tally.Run{Session: *session, Time: time.Now().UTC().Format(time.RFC3339)}
@@ -99,14 +85,10 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		out, err = a.snapshot(*rev)
 	}
 	stop() // the report is written once, by the watch or below
-	var skip *combined.Skip
-	if errors.As(err, &skip) {
-		return c.skipped(skip, stdout, stderr)
-	}
 	if err != nil {
-		return fail(stderr, err)
+		return c.notAnalysed(err, stdout, stderr)
 	}
-	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), c.scopeList()
+	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), append([]string{}, a.scope.Paths...)
 	var md bytes.Buffer
 	out.CapActions(*actions)
 	combined.WriteMarkdown(&md, out, *files, *detailed, *top)
@@ -118,8 +100,8 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-// analyzeChecksArgs checks --checks and --tally against the mode.
-func analyzeChecksArgs(checks, session string, change bool) string {
+// analyzeChecksArgs checks --checks, --tally and --transcript against the mode.
+func analyzeChecksArgs(checks, session, edits string, change bool) string {
 	switch {
 	case checks != "all" && checks != "quick" && checks != "broad":
 		return "--checks must be all, quick or broad"
@@ -127,6 +109,8 @@ func analyzeChecksArgs(checks, session string, change bool) string {
 		return "--checks quick|broad applies to change mode only"
 	case session != "" && (!change || checks == "broad"):
 		return "--tally applies to change mode with --checks all or quick"
+	case edits != "" && !change:
+		return "--transcript applies to change mode only"
 	}
 	return ""
 }
@@ -154,6 +138,7 @@ type analysis struct {
 	top     int
 	checks  string // all | quick | broad (change mode)
 	budget  float64
+	edits   string // --transcript
 	// raised, with --tally, receives what the change raised.
 	raised *tally.Run
 }
@@ -213,6 +198,12 @@ func (a analysis) snapshot(rev string) (*combined.Report, error) {
 }
 
 func (a analysis) change(base, target string, worktree bool, debtFail string) (*combined.Report, error) {
+	if a.edits != "" {
+		var err error
+		if a.scope, err = editedIn(a.scope, a.edits, a.ev.RepoPath()); err != nil {
+			return nil, err
+		}
+	}
 	ch, err := changeOf(a.ev, base, target, worktree)
 	if err != nil {
 		return nil, err

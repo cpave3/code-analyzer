@@ -68,7 +68,7 @@ func writeFactor(w io.Writer, i int, f Factor, detail bool) {
 func WriteExplainMarkdown(w io.Writer, r *ExplainReport, detailed int) {
 	scope := "whole codebase"
 	if len(r.Scope.Paths) > 0 {
-		scope = report.ScopeText(r.Scope.Paths)
+		scope = report.List(r.Scope.Paths, ", ")
 	}
 	fmt.Fprintf(w, "# Debt factors: %s @ `%s` — %s\n\n", r.Repository, short(r.Revision.Commit), scope)
 	writeHeader(w, r.Header)
@@ -108,7 +108,7 @@ func WriteCheckMarkdown(w io.Writer, r *CheckReport) {
 	}
 	scope := "whole repository"
 	if len(r.Scope.Paths) > 0 {
-		scope = report.ScopeText(r.Scope.Paths)
+		scope = report.List(r.Scope.Paths, ", ")
 	}
 	fmt.Fprintf(w, "# codeeval check: %s (`%s` → `%s`, %s)\n\n", status, short(r.Base.Commit), short(r.Target.Commit), scope)
 	fmt.Fprintf(w, "- **Fail on:** `%s`%s · scoring `%s` (experimental, uncalibrated)\n", r.FailOn, budgetNote(r), r.Scoring)
