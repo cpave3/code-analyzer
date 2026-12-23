@@ -69,6 +69,9 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	defer ev.Close()
+	limit, _ := memoryBudget() // checked by run
+	stop := watchMemory(limit, func(why *combined.Skip) int { return c.skipped(why, stdout, stderr) })
+	defer stop()
 	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
 	a.reg = all.Default(a.langs)
 	if *session != "" && cfg.Tally.Enabled { // off, --tally records nothing
@@ -81,9 +84,10 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	} else {
 		out, err = a.snapshot(*rev)
 	}
+	stop() // the report is written once, by the watch or below
 	var skip *combined.Skip
 	if errors.As(err, &skip) {
-		return c.skipped(ev.RepoPath(), skip, stdout, stderr)
+		return c.skipped(skip, stdout, stderr)
 	}
 	if err != nil {
 		return fail(stderr, err)

@@ -132,3 +132,26 @@ func TestChangeSizeLimit(t *testing.T) {
 	write("p2/a.go", "package p2\n"+strings.Repeat("\n// a line\n", 30))
 	tooLarge(t, "too-large", "changed source lines (the limit is 40", nil, "--repo", dir)
 }
+
+// Past its memory budget an analysis ends with the same "too large" result
+// as a change past the size limits, rather than growing.
+func TestMemoryBudget(t *testing.T) {
+	dir, write := gitRepo(t)
+	write("go.mod", "module m\n\ngo 1.22\n")
+	commitAll(t, dir, "base")
+	write("a.go", "package m\n")
+	tooLarge(t, "memory", "CODEEVAL_MAX_MEMORY", []string{"CODEEVAL_MAX_MEMORY=1"}, "--repo", dir)
+	for value, want := range map[string]int{"0": 0, "": 0, "512": 0, "lots": 2, "-1": 2} {
+		c := exec.Command(binary, "analyze", "--repo", dir, "--base", "HEAD", "--working-tree", "--no-cache")
+		c.Env = append(os.Environ(), "CODEEVAL_MAX_MEMORY="+value)
+		if c.Run(); c.ProcessState.ExitCode() != want {
+			t.Errorf("CODEEVAL_MAX_MEMORY=%q: exit %d, want %d", value, c.ProcessState.ExitCode(), want)
+		}
+	}
+	// Every other command has the ceiling too.
+	c := exec.Command(binary, "score", "--repo", dir, "--rev", "HEAD", "--no-cache")
+	c.Env = append(os.Environ(), "CODEEVAL_MAX_MEMORY=1")
+	if out, _ := c.CombinedOutput(); c.ProcessState.ExitCode() != 5 || !strings.Contains(string(out), "CODEEVAL_MAX_MEMORY") {
+		t.Errorf("score: exit %d\n%s", c.ProcessState.ExitCode(), out)
+	}
+}

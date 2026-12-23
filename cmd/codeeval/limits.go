@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/combined"
+	"github.com/cameron/code-evaluator/internal/memlimit"
 )
 
 // exitTooLarge is the exit code of a change that was not analysed because it
@@ -39,8 +42,37 @@ func (a analysis) overLimit(cs *change.Set) *combined.Skip {
 	return nil
 }
 
+// defaultMemoryMB is the memory budget of a command, in MB.
+const defaultMemoryMB = 2048
+
+// memoryBudget is CODEEVAL_MAX_MEMORY in bytes, or the default (0: none).
+func memoryBudget() (int64, error) {
+	v := os.Getenv("CODEEVAL_MAX_MEMORY")
+	if v == "" {
+		return defaultMemoryMB << 20, nil
+	}
+	mb, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || mb < 0 {
+		return 0, fmt.Errorf("CODEEVAL_MAX_MEMORY must be a number of MB, 0 for no limit: %q", v)
+	}
+	return mb << 20, nil
+}
+
+// watchMemory ends the process, with the code report returns, when it goes
+// over its memory budget.
+func watchMemory(limit int64, report func(*combined.Skip) int) (stop func()) {
+	if limit == 0 {
+		return func() {}
+	}
+	return memlimit.Watch(limit, func(used int64) {
+		os.Exit(report(&combined.Skip{Reason: combined.Memory, Message: fmt.Sprintf(
+			"too large to analyse: the work reached %d MB of memory (the limit is %d MB, CODEEVAL_MAX_MEMORY). Narrow it with --path or exclude files in the configuration, or raise the limit.", used>>20, limit>>20)}))
+	})
+}
+
 // skipped reports a change that was not analysed, and why.
-func (c *common) skipped(repo string, why *combined.Skip, stdout, stderr io.Writer) int {
+func (c *common) skipped(why *combined.Skip, stdout, stderr io.Writer) int {
+	repo, _ := filepath.Abs(c.repo)
 	r := combined.Skipped(filepath.Base(repo), why)
 	var md bytes.Buffer
 	combined.WriteMarkdown(&md, r, 0, 0, 0)

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/cameron/code-evaluator/internal/combined"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/languages"
@@ -55,7 +56,9 @@ Additional flags for score:
   --steps            with --base/--target: add a ledger for each first-parent step
 
 Exit codes: 0 pass, 1 error, 2 usage, 3 the check failed, 4 the repository's
-.codeeval.json at the configuration revision is not valid.
+.codeeval.json at the configuration revision is not valid, 5 the change is too
+large to analyse (past "limits" in the configuration, or past the memory
+budget: CODEEVAL_MAX_MEMORY, in MB, default 2048, 0 = none).
 
 The evaluated repository is never modified: no checkout, reset, stash, fetch,
 hooks or external diff drivers; outputs and cache may not be placed inside it.
@@ -69,6 +72,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
+	}
+	limit, err := memoryBudget()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if args[0] != "analyze" { // which reports it (see analyzeCmd)
+		defer watchMemory(limit, func(why *combined.Skip) int {
+			fmt.Fprintln(stderr, "codeeval: stopped:", why.Message)
+			return exitTooLarge
+		})()
 	}
 	switch args[0] {
 	case "evaluate", "history", "analyzers":
