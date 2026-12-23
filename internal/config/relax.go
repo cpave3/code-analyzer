@@ -135,6 +135,8 @@ func (c *Config) relaxedThresholds() []Relaxation {
 		{"judgement.movedCode.minTokens", f(j.MovedCode.Smallest()), f(dj.MovedCode.Smallest()), true},
 		{"defects.mixedCondition.maxDepth", f(c.Defects.MixedCondition.Depth()), f(MixedCondition{}.Depth()), true},
 		{"defects.mixedCondition.maxNested", f(c.Defects.MixedCondition.Nested()), f(MixedCondition{}.Nested()), true},
+		{"limits.maxFiles", f(c.Limits.Files()), f(Limits{}.Files()), false},
+		{"limits.maxLines", f(c.Limits.Lines()), f(Limits{}.Lines()), false},
 		{"defects.nestedTernary.maxChain", f(c.Defects.NestedTernary.Chain()), f(NestedTernary{}.Chain()), true},
 	}
 	if c.Complexity.BlockNewAbove != 0 { // derived from hotspotCognitive unless set

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/engine"
 	"github.com/cameron/code-evaluator/internal/gitsrc"
@@ -379,6 +380,19 @@ func changePair(ev *engine.Evaluator, base, target string, worktree bool) (side,
 	return b, t, err
 }
 
+// changed is a resolved change: its two sides and what differs.
+type changed struct {
+	b, t side
+	set  *change.Set
+}
+
+func changeOf(ev *engine.Evaluator, base, target string, worktree bool) (c changed, err error) {
+	if c.b, c.t, err = changePair(ev, base, target, worktree); err == nil {
+		c.set, err = ev.ChangeSet(c.b.snap, c.t.snap)
+	}
+	return c, err
+}
+
 // modeArgs validates "--rev R, or --base B with exactly one of --target T
 // or --working-tree" and reports whether change mode was chosen.
 func modeArgs(fs *flag.FlagSet, rev, base, target string, worktree bool) (change, ok bool) {
@@ -400,16 +414,12 @@ func inside(repo, p string) bool {
 }
 
 // checkReport builds the v2 check report for a resolved change.
-func checkReport(ev *engine.Evaluator, cfg *config.Config, b, t side, scope scorev2.Scope, failOn string, budget float64) (*scorev2.CheckReport, error) {
-	w := scorev2.DefaultWeights()
-	cs, err := ev.ChangeSet(b.snap, t.snap)
-	if err != nil {
-		return nil, err
-	}
+func checkReport(ev *engine.Evaluator, cfg *config.Config, c changed, scope scorev2.Scope, failOn string, budget float64) *scorev2.CheckReport {
+	w, b, t, cs := scorev2.DefaultWeights(), c.b, c.t, c.set
 	r := scorev2.NewCheckReport(ev.RepoName(), cfg.Hash(), b.rev, t.rev, b.snap, t.snap, scorev2.Analyze(b.snap, cfg, w), scorev2.Analyze(t.snap, cfg, w), cs, scope, failOn)
 	r.Decide(budget)
 	r.AddJudgement(judgement.Run(judgement.Input{Base: b.snap, Target: t.snap, Change: cs, Config: cfg, Renamed: scorev2.Lineage(cs), InScope: scope.Match}))
-	return r, nil
+	return r
 }
 
 const actionsUsage = "actions listed under \"Do this first\" before one line for the rest (0 = all; JSON keeps all)"
