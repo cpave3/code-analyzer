@@ -63,14 +63,13 @@ type Revision struct {
 	CommitTime string `json:"commitTime,omitempty"`
 }
 
-// scopeMax is how many paths ScopeText names.
-const scopeMax = 10
+// ListMax bounds a list in Markdown; JSON has it whole.
+const ListMax = 10
 
-// ScopeText is a scope as Markdown says it: its paths, cut when there are
-// many (the JSON report has them all).
-func ScopeText(paths []string) string {
-	if len(paths) <= scopeMax {
-		return strings.Join(paths, ", ")
+// List joins parts, cut after ListMax.
+func List(parts []string, sep string) string {
+	if len(parts) <= ListMax {
+		return strings.Join(parts, sep)
 	}
-	return fmt.Sprintf("%s and %d more", strings.Join(paths[:scopeMax], ", "), len(paths)-scopeMax)
+	return fmt.Sprintf("%s%sand %d more", strings.Join(parts[:ListMax], sep), sep, len(parts)-ListMax)
 }

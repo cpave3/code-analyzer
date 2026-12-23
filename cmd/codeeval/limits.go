@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -73,6 +74,16 @@ func watchMemory(limit int64, report func(*combined.Skip) int) (stop func()) {
 	})
 }
 
+// notAnalysed reports why there is no analysis: the change was skipped, or an
+// error.
+func (c *common) notAnalysed(err error, stdout, stderr io.Writer) int {
+	var why *combined.Skip
+	if errors.As(err, &why) {
+		return c.skipped(why, stdout, stderr)
+	}
+	return fail(stderr, err)
+}
+
 // skipped reports a change that was not analysed, and why.
 func (c *common) skipped(why *combined.Skip, stdout, stderr io.Writer) int {
 	repo, _ := filepath.Abs(c.repo)
@@ -89,13 +100,16 @@ func (c *common) skipped(why *combined.Skip, stdout, stderr io.Writer) int {
 	return exitTooLarge
 }
 
-// editedOnly narrows the scope to the files a transcript shows being edited.
-func (c *common) editedOnly(path, root string) error {
+// editedIn narrows a scope to the files a transcript shows being edited; with
+// none, there is nothing to analyse.
+func editedIn(scope scorev2.Scope, path, root string) (scorev2.Scope, error) {
 	edited, err := transcript.Edited(path, root)
 	if err != nil {
-		return fmt.Errorf("--transcript: %w", err)
+		return scope, fmt.Errorf("--transcript: %w", err)
 	}
-	within := scorev2.Scope{Paths: c.paths}
-	c.paths = slices.DeleteFunc(edited, func(p string) bool { return !within.Match(p) })
-	return nil
+	edited = slices.DeleteFunc(edited, func(p string) bool { return !scope.Match(p) })
+	if len(edited) == 0 {
+		return scope, &combined.Skip{Reason: combined.NoEdits, Message: "the transcript shows no edit to a file in scope"}
+	}
+	return scorev2.Scope{Paths: edited}, nil
 }
