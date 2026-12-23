@@ -185,10 +185,44 @@ scripts or hooks. It also:
   does not ignore (`.gitignore`, `.git/info/exclude`, `core.excludesFile`),
   each up to 8 MB. Ignored files are never read. `--untracked=false` limits
   it to tracked files. Contents are only parsed or searched and never
-  copied into reports; paths of untracked files can appear as added files.
+  copied into reports; paths of untracked files can appear as added files;
+- does not read what it cannot analyse ([Limits](#limits)).
 
 The e2e tests fingerprint refs, status, stash, worktrees and every file
 (content and mtime) before and after each run.
+
+### Limits
+
+Memory follows the source in the repository and the change, not the size of
+the checkout:
+
+- **Not opened:** a working-tree file Git finds unmodified (its blob is the
+  index's), a file with an asset's extension (images, sound, video, models,
+  fonts, archives, compiled files, documents), and modified text in a language
+  without an adapter (JSON, scripts) over 512 KB. A smaller one is read only
+  to tell whether it changed. None is diffed, tokenised or compared for
+  duplication.
+- **Found binary:** a file with a NUL byte in its first 8,000 bytes is counted
+  as `other` and not parsed, whatever its extension (an MPEG stream named
+  `.ts`).
+- **Source** over 2 MB is reported (`file_too_large`) and not parsed.
+- **Change size** (`analyze` in change mode): more than `limits.maxFiles`
+  (default 2,000) changed files, or `limits.maxLines` (default 200,000) lines
+  added and deleted in them, is not analysed. Only files in `--path` that
+  CodeEval can analyse count, so assets, data and unsupported languages never
+  reach the limit. Lowering a limit is a reported relaxation.
+- **Memory** (every command): `CODEEVAL_MAX_MEMORY`, in MB, is the most the
+  process may use: 2,048 by default, 1,024 in the Legato hook, 0 for no
+  limit. The garbage collector aims to stay under three quarters of it (a
+  `GOMEMLIMIT` you set is left as it is), and a watch ends the process past
+  it. On Linux it counts the syntax trees allocated in C too; elsewhere only
+  the Go heap. The `git` processes it runs are not counted.
+
+Past either limit the exit code is **5**: neither a pass nor a failure.
+`analyze` still writes its report, with the reason under `skipped`
+(`too-large` or `memory`) and no findings, and says it on stderr. Narrow the
+range with `--path`, exclude files, or raise the limit. The hooks let such a
+stop through with a message and never block on it.
 
 That is evaluating. Writing is explicit, and says where:
 `hook install` writes the hooks (in `.claude/` or Legato's folder). The
@@ -604,6 +638,29 @@ codeeval hook uninstall --tool legato [--dir DIR]
   which and why (`seed`, `merge-base: main merged in`, `merge-base: history
   rewritten …`). Work already on the default branch, such as commits the agent
   pushed straight to it, is not measured.
+- **Shared checkouts:** agents that work in one checkout on the default
+  branch commit to the same history under the same author, so the range above
+  holds everybody's work. There the hook checks only **the files this agent
+  edited**, as its Claude Code transcript (`transcript_path` in the stop's
+  input) and its subagents' show (`analyze --transcript FILE`): those named
+  by an `Edit`, `MultiEdit`, `Write` or `NotebookEdit` call. The report says
+  so. What follows from that:
+  - a file only a **shell command** changed (`sed -i`, a script, a code
+    generator) is **not checked**: the hook checks less rather than somebody
+    else's work;
+  - a file two agents edited is checked whole, the other's part included;
+  - an agent that edited nothing passes at once.
+
+  Without a transcript it can read (another agent tool), the base is `HEAD`
+  at the agent's last stop that passed, if that is later (`last passing
+  stop`). That still holds what others committed since that stop, and their
+  uncommitted files. An agent on a branch of its own, or on a detached
+  `HEAD`, is checked on everything since the base, as above. So is one given
+  a base with `CODEEVAL_BASE` and no seed.
+- **Too large to analyse:** a change past CodeEval's [limits](#limits) is let
+  through with a `systemMessage` that says it was not checked. Legato does not
+  show that message yet; the reason is also in `analyze.err` in the
+  execution's state folder.
 - **Voting:** with the tally on ([Votes](#votes-was-a-check-useful)), the
   first block or hand-over of an execution says, in one paragraph, that the
   agent can vote on a check; later stops do not repeat it. With it off
@@ -630,7 +687,7 @@ How it differs from the Claude Code hook
 | | Claude Code hook | Legato managed hook |
 |---|---|---|
 | Where | one project's `.claude/` | every agent Legato starts |
-| Base | `SessionStart` script, moved at each passing stop, or the merge-base if later | Legato's seed, fixed for the execution, or the merge-base if later |
+| Base | `SessionStart` script, moved at each passing stop, or the merge-base if later | Legato's seed, fixed for the execution, or the merge-base if later; on the default branch, only the files the agent's transcript shows it editing |
 | State | `.git/codeeval/<session_id>/` | `$LEGATO_HOOK_STATE_DIR`; nothing in the repository but the tally line, when it is on |
 | Tally (`codeeval/raised.jsonl` in the common git dir), only when the configuration turns it on | under the session id | under `LEGATO_EXECUTION_ID`; a sandbox that cannot write there loses the line, never the check |
 | A stop after a block (`stop_hook_active`) | passes | is checked again; Legato caps blocks at 3 per turn and 20 per session |
@@ -1634,6 +1691,7 @@ e2e test.
   ]},
   "defects": {"disable": []},
   "configKeys": {"declarations": [".env.example"]},
+  "limits": {"maxFiles": 2000, "maxLines": 200000},
   "tally": {"enabled": false}
 }
 ```
@@ -1650,7 +1708,7 @@ ignored, so existing files keep loading; they stay in the defaults so that
 configuration hashes do not change.
 
 Each report records a hash of the effective config and the
-`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `rules` and
+`scoringVersion` (`scoring/v2-experimental`). The `defects`, `configKeys`, `limits`, `rules` and
 [`judgement`](#requires-judgement) sections and `only` lists are
 omitted from the hash when empty or absent, so hashes of earlier
 configurations are unchanged. Reports also name the configuration files

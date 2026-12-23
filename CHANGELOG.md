@@ -8,6 +8,29 @@ or releases.
 
 ## Unreleased
 
+- **Fix: memory followed the size of the checkout.** Working-tree mode read
+  every tracked file, assets included, and kept the bytes, and diffed changed
+  files it has no use for: in a 4.9 GB checkout a stop hook grew to 7.8 GB and
+  was killed, its agent with it. Unmodified files are no longer opened, assets
+  and large data never are, and only changed source is held: the same change
+  now peaks at about 70 MB. A binary file under a source extension is no
+  longer parsed.
+- **Limits** (README, "Limits"): `analyze` skips a change of more than
+  `limits.maxFiles` (2,000) source files or `limits.maxLines` (200,000)
+  changed lines, and every command stops past `CODEEVAL_MAX_MEMORY` (2,048
+  MB; 1,024 in the Legato hook). Both are the new **exit code 5**, "too large
+  to analyse", with the reason in the report (`skipped`). The hooks let it
+  through and say so.
+- **The Legato hook in a shared checkout** (on the default branch) checks
+  only the files the agent's transcript shows it or its subagents editing,
+  not every agent's commits since it started. Files changed only by shell
+  commands are not checked there. Without a transcript the base is the last
+  passing stop. New flag: `analyze --transcript FILE`.
+- **Faster on large changes:** a judgement detector walked every changed
+  function once per new function. A change of 200 new Go files (30,000 lines)
+  took 48 s and now takes 2 s.
+- Reports name at most 10 paths of a scope (JSON has them all).
+
 ## 0.11.0 (2026-12-04)
 
 - **`readability/mixed-condition`** (advisory, new category `readability`):
