@@ -94,9 +94,13 @@ func argsOf(call *sitter.Node) []*sitter.Node {
 	return out
 }
 
-// callsOf are the calls of c in caller's body.
+// callsOf are the calls of c in caller's body, which is walked only when it
+// calls something of that name: this runs for every new function and caller.
 func callsOf(c, caller *callable) []callSite {
 	var out []callSite
+	if !slices.ContainsFunc(caller.calls, func(k call) bool { return k.name == c.sym.Name }) {
+		return nil
+	}
 	g := c.file.g
 	sitterutil.Walk(caller.body, func(n *sitter.Node) bool {
 		if n.Kind() == g.call {
