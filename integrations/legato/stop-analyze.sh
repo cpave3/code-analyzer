@@ -19,6 +19,20 @@
 # which was used. The default branch is origin/HEAD, else main or master, on
 # origin or else local; without one, the seed, or HEAD if it was dropped.
 #
+# In a checkout other agents may share, which is one on the default branch,
+# that range holds their commits and uncommitted files too. There the check is
+# limited to the files this agent's transcript (transcript_path on stdin)
+# shows it or its subagents editing (analyze --transcript): Git does not say
+# which agent made a commit, and Legato does not say which files an agent
+# touched. A file only a shell command wrote is then not checked, and a file
+# two agents edited is judged whole. Without a transcript the base is HEAD at
+# the last stop that passed (last-stop in the state folder), if it is later:
+# less of the others' work, but what they did since that stop is still in it.
+#
+# A change past CodeEval's limits (analyze exits 5: too many changed files or
+# lines, or past CODEEVAL_MAX_MEMORY, 1024 MB here) is let through with a
+# message: a hook must never take the machine, or the agent, down.
+#
 # Configuration: the repository's .codeeval.json is read (--config-rev) from
 # the merge-base with the default branch, else from the seed's head, else
 # from the base at the execution's first stop (config-base in the state
@@ -54,8 +68,9 @@
 # Environment (optional): CODEEVAL_BIN, CODEEVAL_BASE, CODEEVAL_CONFIG,
 # CODEEVAL_PATHS, CODEEVAL_DEBT_FAIL_ON, CODEEVAL_DEBT_BUDGET,
 # CODEEVAL_DEFECTS_FAIL_ON, CODEEVAL_HOOK_MAX_BLOCKS,
-# CODEEVAL_HOOK_WHEN_APPROVED, CODEEVAL_GH.
+# CODEEVAL_HOOK_WHEN_APPROVED, CODEEVAL_GH, CODEEVAL_MAX_MEMORY (MB).
 set -u
+export CODEEVAL_MAX_MEMORY=${CODEEVAL_MAX_MEMORY:-1024}
 export GIT_OPTIONAL_LOCKS=0   # never refresh the agent's index
 input=$(cat)
 failed() { echo "codeeval hook: $*" >&2; exit 1; }
@@ -67,6 +82,8 @@ json_str() {
     sed -E -e 's/^"[^"]*"[[:space:]]*:[[:space:]]*"//' -e 's/"$//' \
       -e 's/\\u0026/\&/g' -e 's/\\u003[cC]/</g' -e 's/\\u003[eE]/>/g' -e 's/\\(["\/\\])/\1/g'
 }
+
+json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
 
 state=${LEGATO_HOOK_STATE_DIR:-}
 [ -n "$state" ] && mkdir -p "$state" 2>/dev/null || failed "no state folder (LEGATO_HOOK_STATE_DIR=$state)"
@@ -126,6 +143,31 @@ else
   base=$(git rev-parse HEAD) why="HEAD"
 fi
 
+# shared: the checkout is on the default branch, so others may work in it.
+shared() {
+  local b r=refs/remotes/origin here
+  here=$(git symbolic-ref -q HEAD) || return 1
+  b=$(git symbolic-ref -q $r/HEAD 2>/dev/null)
+  [ -n "$b" ] || b=$(git for-each-ref --count=1 --format='%(refname)' $r/main $r/master)
+  [ -n "$b" ] || b=$(git for-each-ref --count=1 --format='%(refname)' refs/heads/main refs/heads/master)
+  b=${b#refs/heads/}
+  [ "$here" = "refs/heads/${b#$r/}" ]
+}
+head=$(git rev-parse HEAD) own=() scoped="" laststop=""
+if [ "$why" != "CODEEVAL_BASE" ] && shared; then
+  transcript=$(printf '%s' "$input" | json_str transcript_path)
+  if [ -n "$transcript" ] && [ -r "$transcript" ]; then
+    own=(--transcript "$transcript")
+    scoped=$'\n'"Only the files this agent's transcript shows it or its subagents editing were checked: others may work in this checkout."
+  else
+    laststop="$state/last-stop"
+    last=$(commit "$(cat "$laststop" 2>/dev/null)") && ancestor "$last" HEAD && ancestor "$base" "$last" &&
+      base=$last why="last passing stop: others may work in this checkout"
+  fi
+fi
+# passed: the next stop in a shared checkout starts from here.
+passed() { [ -z "$laststop" ] || echo "$head" > "$laststop"; }
+
 # The configuration's revision: the merge-base, else the seed, else the base
 # at the execution's first stop (config-base), never a later one: without a
 # seed or a default branch the base is HEAD, which moves with the agent.
@@ -145,6 +187,7 @@ session=${LEGATO_EXECUTION_ID:-$(printf '%s' "$input" | json_str session_id)}
 args=(analyze --repo "$work" --base "$base" --config-rev "$cfgrev" --working-tree --checks quick --tally "${session:-legato}"
   --debt-fail-on "${CODEEVAL_DEBT_FAIL_ON:-structure}" --debt-budget "${CODEEVAL_DEBT_BUDGET:-10}"
   --defects-fail-on "${CODEEVAL_DEFECTS_FAIL_ON:-gate}" --cache-dir "$state/cache" --files 15 --top 10 --actions 8 --format md)
+args+=(${own[@]+"${own[@]}"})
 [ -n "${CODEEVAL_CONFIG:-}" ] && args+=(--config "$CODEEVAL_CONFIG")
 [ -n "${CODEEVAL_PATHS:-}" ] && args+=(--path "$CODEEVAL_PATHS")
 out=$("$bin" "${args[@]}" 2>"$state/analyze.err"); code=$?
@@ -152,6 +195,11 @@ if [ "$code" -eq 4 ]; then   # the configuration is not valid: block, so committ
   err=$(sed -n 's/^error: //p' "$state/analyze.err" | head -1)
   echo "CodeEval cannot check this stop: the repository's .codeeval.json at ${cfgrev:0:12} ($cfgwhy), where the hook reads its configuration, is not valid: ${err:-see codeeval analyze}. Fix the file there; until then every stop is blocked." >&2
   exit 2
+fi
+if [ "$code" -eq 5 ]; then   # too large to analyse: say so, never block
+  passed
+  printf '{"systemMessage": %s}\n' "$(json "CodeEval did not check this stop: $(sed -n 's/^codeeval: skipped: //p' "$state/analyze.err" | head -1)")"
+  exit 0
 fi
 [ "$code" -eq 0 ] || [ "$code" -eq 3 ] || failed "codeeval analyze exited $code: $(tail -c 1000 "$state/analyze.err")"
 
@@ -186,7 +234,6 @@ unasked() {
     [ -n "$id" ] && ! grep -qx -- "$id" "$2" 2>/dev/null && printf '%s\n' "$line"
   done <<< "$1"
 }
-json() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; printf '"%s"' "${s//$'\n'/\\n}"; }
 # hint: once per execution, the first block or hand-over says the agent can
 # vote on a check (codeeval votes shows the tally to the owner), when the
 # tally is on at the configuration's revision. want_hint asks codeeval (vote
@@ -211,14 +258,15 @@ offer() {
   hinted
 }
 
-[ "$code" -eq 0 ] && { offer; exit 0; }
+[ "$code" -eq 0 ] && { passed; offer; exit 0; }
 fp=$(printf '%s\n' "$out" | sed -n 's/^Failure fingerprint: `\([0-9a-f]*\)`.*/\1/p' | head -1)
-[ -n "$fp" ] && [ -f "$shown" ] && grep -qx "$fp" "$shown" && { offer; exit 0; }   # this failure was shown
+[ -n "$fp" ] && [ -f "$shown" ] && grep -qx "$fp" "$shown" && { passed; offer; exit 0; }   # this failure was shown
 count=$( [ -f "$blocks" ] && wc -l < "$blocks" || echo 0 )
-[ "$count" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && { offer; exit 0; }   # session budget spent
+[ "$count" -ge "${CODEEVAL_HOOK_MAX_BLOCKS:-3}" ] && { passed; offer; exit 0; }   # session budget spent
 echo "${fp:-unknown}" >> "$shown"
 
 if approved; then
+  passed
   printf '{"systemMessage": "CodeEval found new findings since %s, but this branch'"'"'s pull request is already approved, so the stop was not blocked. To see them: codeeval analyze --base %s --working-tree --checks quick"}\n' "${base:0:12}" "${base:0:12}"
   exit 0
 fi
@@ -232,7 +280,7 @@ fi
 want_hint
 
 msg="codeeval analyze failed: fix what this change introduced, or explain in your reply why it is justified. Work down \"Do this first\": reuse existing code before deleting dead code, and both before restructuring.
-Base: ${base:0:12} ($why), compared with the working tree.
+Base: ${base:0:12} ($why), compared with the working tree.$scoped
 This is reported once: the same findings will not block again. For a false positive, add \`codeeval-ignore <rule-id>: <reason>\` on or above the line rather than reshaping correct code.
 
 $(report "$out")"

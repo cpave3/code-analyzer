@@ -40,6 +40,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	actions := fs.Int("actions", scorev2.DefaultActions, "change mode: "+actionsUsage)
 	detailed := fs.Int("detailed", 5, "debt factors with full remediation text (snapshot mode)")
 	session := fs.String("tally", "", "change mode, all or quick: when the configuration turns the tally on (\"tally\": {\"enabled\": true}), record what this run raised, for SESSION, in <git common dir>/codeeval/raised.jsonl (the hooks pass their session id; read by `codeeval votes`, never by a check); off, nothing is written")
+	edits := fs.String("transcript", "", "change mode: only the files this Claude Code transcript (JSON lines) shows the session or its subagents editing, for an agent in a checkout others work in too; files changed by shell commands are not known")
 	checks := fs.String("checks", "all", "change mode: all; quick (v2 debt and single-file defect rules on the changed files; for agent hooks); broad (cross-file defect rules and near-duplication; never fails on debt)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -56,7 +57,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	if !defectsFailOn(defFail, change, "--defects-fail-on", stderr) {
 		return 2
 	}
-	if msg := analyzeChecksArgs(*checks, *session, change); msg != "" {
+	if msg := analyzeChecksArgs(*checks, *session, *edits, change); msg != "" {
 		fmt.Fprintln(stderr, msg)
 		return 2
 	}
@@ -68,7 +69,10 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	defer ev.Close()
-	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
+	limit, _ := memoryBudget() // checked by run
+	stop := watchMemory(limit, func(why *combined.Skip) int { return c.skipped(why, stdout, stderr) })
+	defer stop()
+	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget, edits: *edits}
 	a.reg = all.Default(a.langs)
 	if *session != "" && cfg.Tally.Enabled { // off, --tally records nothing
 		a.raised = &tally.Run{Session: *session, Time: time.Now().UTC().Format(time.RFC3339)}
@@ -80,10 +84,11 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	} else {
 		out, err = a.snapshot(*rev)
 	}
+	stop() // the report is written once, by the watch or below
 	if err != nil {
-		return fail(stderr, err)
+		return c.notAnalysed(err, stdout, stderr)
 	}
-	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), c.scopeList()
+	out.Defects.Repository, out.Defects.ConfigHash, out.Defects.Scope = ev.RepoName(), cfg.Hash(), append([]string{}, a.scope.Paths...)
 	var md bytes.Buffer
 	out.CapActions(*actions)
 	combined.WriteMarkdown(&md, out, *files, *detailed, *top)
@@ -95,8 +100,8 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-// analyzeChecksArgs checks --checks and --tally against the mode.
-func analyzeChecksArgs(checks, session string, change bool) string {
+// analyzeChecksArgs checks --checks, --tally and --transcript against the mode.
+func analyzeChecksArgs(checks, session, edits string, change bool) string {
 	switch {
 	case checks != "all" && checks != "quick" && checks != "broad":
 		return "--checks must be all, quick or broad"
@@ -104,6 +109,8 @@ func analyzeChecksArgs(checks, session string, change bool) string {
 		return "--checks quick|broad applies to change mode only"
 	case session != "" && (!change || checks == "broad"):
 		return "--tally applies to change mode with --checks all or quick"
+	case edits != "" && !change:
+		return "--transcript applies to change mode only"
 	}
 	return ""
 }
@@ -131,6 +138,7 @@ type analysis struct {
 	top     int
 	checks  string // all | quick | broad (change mode)
 	budget  float64
+	edits   string // --transcript
 	// raised, with --tally, receives what the change raised.
 	raised *tally.Run
 }
@@ -146,7 +154,7 @@ func (a analysis) changeOpt(b, t side) rules.Options {
 	switch a.checks {
 	case "quick":
 		changed := changedPaths(b, t)
-		o.Checks, o.Files = rules.ChecksLocal, func(p string) bool { return changed[p] }
+		o.Checks, o.Files = rules.ChecksLocal, func(p string) bool { return changed[p] && a.scope.Match(p) }
 	case "broad":
 		o.Checks = rules.ChecksCrossFile
 	}
@@ -190,14 +198,21 @@ func (a analysis) snapshot(rev string) (*combined.Report, error) {
 }
 
 func (a analysis) change(base, target string, worktree bool, debtFail string) (*combined.Report, error) {
-	b, t, err := changePair(a.ev, base, target, worktree)
+	if a.edits != "" {
+		var err error
+		if a.scope, err = editedIn(a.scope, a.edits, a.ev.RepoPath()); err != nil {
+			return nil, err
+		}
+	}
+	ch, err := changeOf(a.ev, base, target, worktree)
 	if err != nil {
 		return nil, err
 	}
-	ck, err := checkReport(a.ev, a.cfg, b, t, a.scope, debtFail, a.budget)
-	if err != nil {
-		return nil, err
+	if skip := a.overLimit(ch.set); skip != nil {
+		return nil, skip
 	}
+	b, t := ch.b, ch.t
+	ck := checkReport(a.ev, a.cfg, ch, a.scope, debtFail, a.budget)
 	opt := a.changeOpt(b, t)
 	d := rules.NewReport(a.reg, rules.Run(a.reg, b.snap, a.cfg, a.langs, opt), rules.Run(a.reg, t.snap, a.cfg, a.langs, opt), a.defFail)
 	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, b.snap, t.snap)

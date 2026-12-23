@@ -2,7 +2,11 @@
 // the revisions a report pins.
 package report
 
-import "runtime/debug"
+import (
+	"fmt"
+	"runtime/debug"
+	"strings"
+)
 
 // Schema is the scoring/v1 report format, which is no longer produced;
 // `codeeval version` still prints it so that line stays as it was.
@@ -57,4 +61,15 @@ type Revision struct {
 	Commit     string `json:"commit"`
 	Tree       string `json:"tree"`
 	CommitTime string `json:"commitTime,omitempty"`
+}
+
+// ListMax bounds a list in Markdown; JSON has it whole.
+const ListMax = 10
+
+// List joins parts, cut after ListMax.
+func List(parts []string, sep string) string {
+	if len(parts) <= ListMax {
+		return strings.Join(parts, sep)
+	}
+	return fmt.Sprintf("%s%sand %d more", strings.Join(parts[:ListMax], sep), sep, len(parts)-ListMax)
 }

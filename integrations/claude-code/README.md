@@ -187,6 +187,9 @@ checked too:
   - `CODEEVAL_HOOK=off` disables it.
   - False positives can be suppressed with a reasoned
     `codeeval-ignore <rule>: <reason>` comment, which reports list.
+- **Too large to analyse:** a change past CodeEval's
+  [limits](../../README.md#limits) (`analyze` exits 5) is let through, and a
+  message says it was not checked.
 - **Untracked files:** they are checked by default (`--untracked`), except
   those Git ignores.
 - **Voting:** when the tally is on (`"tally": {"enabled": true}` in the
