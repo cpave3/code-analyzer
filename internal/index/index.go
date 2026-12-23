@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +32,9 @@ type File struct {
 	Size     int64
 	Parsed   *model.ParsedFile
 	Skipped  string // reason a supported file was not parsed
+
+	onDisk bool // the content is in the working tree only
+	unread bool // an asset or a binary file: Content refuses it
 }
 
 // Supported reports whether the file has a parse result.
@@ -51,16 +55,21 @@ type Snapshot struct {
 	byFile   map[string][]*model.Symbol
 }
 
-// Content returns the bytes of a file in the snapshot.
+// Content returns the bytes of a file in the snapshot. Assets, binary files
+// and files over MaxContentBytes are never read: asking for one is an error.
 func (s *Snapshot) Content(p string) ([]byte, error) {
 	f := s.Files[p]
 	if f == nil {
 		return nil, fmt.Errorf("%s not in snapshot", p)
 	}
-	if s.worktree != nil {
-		if b, ok := s.worktree[f.Blob]; ok {
-			return b, nil
-		}
+	if f.unread || f.Size > MaxContentBytes {
+		return nil, fmt.Errorf("%s is not read: an asset, a binary file or one over %d bytes", p, MaxContentBytes)
+	}
+	if b, ok := s.worktree[f.Blob]; ok {
+		return b, nil
+	}
+	if f.onDisk {
+		return s.repo.ReadWorktreeFile(p)
 	}
 	return s.repo.ReadBlob(f.Blob)
 }
@@ -96,7 +105,7 @@ func (b *Builder) Commit(sha string) (*Snapshot, error) {
 // Worktree indexes the working tree: tracked files, plus untracked files
 // that are not ignored when untracked is set.
 func (b *Builder) Worktree(untracked bool) (*Snapshot, error) {
-	entries, contents, err := b.Repo.ListWorktree(untracked)
+	entries, contents, err := b.Repo.ListWorktree(untracked, b.reads)
 	if err != nil {
 		return nil, err
 	}
@@ -117,72 +126,16 @@ func (b *Builder) build(s *Snapshot, entries []gitsrc.Entry) error {
 			continue // submodule / symlink: not content we analyse
 		}
 		id, ad := b.Langs.Detect(e.Path)
-		f := &File{Path: e.Path, Language: id, Adapter: ad, Blob: e.Blob, Mode: e.Mode, Size: e.Size}
+		f := &File{Path: e.Path, Language: id, Adapter: ad, Blob: e.Blob, Mode: e.Mode, Size: e.Size, onDisk: e.OnDisk}
+		if e.Binary || ad == nil && isAsset(e.Path) {
+			f.setBinary()
+		}
 		s.Files[e.Path] = f
 		s.Paths = append(s.Paths, e.Path)
 	}
 	sort.Strings(s.Paths)
 
-	// Parse supported files: cache first, then parse misses in parallel.
-	type job struct {
-		f   *File
-		src []byte
-	}
-	var jobs []job
-	for _, p := range s.Paths {
-		f := s.Files[p]
-		if f.Adapter == nil || preClass(b.Config, f.Path) == model.ClassVendor || preClass(b.Config, f.Path) == model.ClassExcluded {
-			continue
-		}
-		if f.Size > MaxParseBytes {
-			f.Skipped = "file larger than parse limit"
-			s.Diagnostics = append(s.Diagnostics, model.Diagnostic{Severity: model.SevWarning, Code: "file_too_large", Message: f.Skipped, File: f.Path, Language: f.Language})
-			continue
-		}
-		if pf, ok := b.Cache.Get(f.Adapter.ID(), f.Adapter.Version(), f.Blob); ok {
-			f.Parsed = pf
-			continue
-		}
-		src, err := s.Content(f.Path)
-		if err != nil {
-			f.Skipped = "unreadable: " + err.Error()
-			s.Diagnostics = append(s.Diagnostics, model.Diagnostic{Severity: model.SevError, Code: "file_unreadable", Message: err.Error(), File: f.Path, Language: f.Language})
-			continue
-		}
-		jobs = append(jobs, job{f, src})
-	}
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var puts []PutEntry
-	ch := make(chan job)
-	for w := 0; w < runtime.GOMAXPROCS(0); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := range ch {
-				pf, err := safeParse(j.f.Adapter, j.src)
-				mu.Lock()
-				if err != nil {
-					j.f.Skipped = "adapter failure: " + err.Error()
-					s.Diagnostics = append(s.Diagnostics, model.Diagnostic{Severity: model.SevError, Code: "adapter_failure", Message: err.Error(), File: j.f.Path, Language: j.f.Language})
-				} else {
-					j.f.Parsed = pf
-					puts = append(puts, PutEntry{Adapter: j.f.Adapter.ID(), Version: j.f.Adapter.Version(), Blob: j.f.Blob, Parsed: pf})
-				}
-				mu.Unlock()
-			}
-		}()
-	}
-	for _, j := range jobs {
-		ch <- j
-	}
-	close(ch)
-	wg.Wait()
-	b.Parsed += len(jobs)
-	sort.Slice(puts, func(i, j int) bool { return puts[i].Blob < puts[j].Blob })
-	if err := b.Cache.PutAll(puts); err != nil {
-		s.Diagnostics = append(s.Diagnostics, model.Diagnostic{Severity: model.SevWarning, Code: "cache_write_failed", Message: err.Error()})
-	}
+	b.parse(s)
 
 	// Classify, attach symbols, record parse errors.
 	for _, p := range s.Paths {
@@ -239,6 +192,91 @@ func (b *Builder) build(s *Snapshot, entries []gitsrc.Entry) error {
 		s.Diagnostics = append(s.Diagnostics, diags...)
 	}
 	return nil
+}
+
+// parse parses the snapshot's supported files: from the cache first, then the
+// misses in parallel, each read by the worker that parses it, so that only
+// as many sources are in memory as there are workers.
+func (b *Builder) parse(s *Snapshot) {
+	var misses []*File
+	for _, p := range s.Paths {
+		if f := s.Files[p]; b.parses(f) && !b.settled(s, f) {
+			misses = append(misses, f)
+		}
+	}
+	var wg sync.WaitGroup
+	ch := make(chan *File)
+	diags := make([][]model.Diagnostic, runtime.GOMAXPROCS(0))
+	for w := range diags {
+		wg.Go(func() {
+			for f := range ch {
+				diags[w] = append(diags[w], parseFile(s, f)...)
+			}
+		})
+	}
+	for _, f := range misses {
+		ch <- f
+	}
+	close(ch)
+	wg.Wait()
+	s.Diagnostics = append(s.Diagnostics, slices.Concat(diags...)...)
+	b.Parsed += len(misses)
+
+	var puts []PutEntry
+	for _, f := range misses {
+		if f.Parsed != nil {
+			puts = append(puts, PutEntry{Adapter: f.Adapter.ID(), Version: f.Adapter.Version(), Blob: f.Blob, Parsed: f.Parsed})
+		}
+	}
+	sort.Slice(puts, func(i, j int) bool { return puts[i].Blob < puts[j].Blob })
+	if err := b.Cache.PutAll(puts); err != nil {
+		s.Diagnostics = append(s.Diagnostics, model.Diagnostic{Severity: model.SevWarning, Code: "cache_write_failed", Message: err.Error()})
+	}
+}
+
+// parses: the file has an adapter and is neither vendored nor excluded.
+func (b *Builder) parses(f *File) bool {
+	return f.Adapter != nil && preClass(b.Config, f.Path) == ""
+}
+
+// settled: the file needs no parsing, being too large (which is reported) or
+// in the cache.
+func (b *Builder) settled(s *Snapshot, f *File) bool {
+	if f.Size > MaxParseBytes {
+		f.Skipped = "file larger than parse limit"
+		s.Diagnostics = append(s.Diagnostics, f.diagnostic(model.SevWarning, "file_too_large", f.Skipped))
+		return true
+	}
+	pf, ok := b.Cache.Get(f.Adapter.ID(), f.Adapter.Version(), f.Blob)
+	if ok {
+		f.Parsed = pf
+	}
+	return ok
+}
+
+// parseFile reads and parses one file, or finds that it is binary, and
+// returns what went wrong.
+func parseFile(s *Snapshot, f *File) []model.Diagnostic {
+	src, err := s.Content(f.Path)
+	if err != nil {
+		f.Skipped = "unreadable: " + err.Error()
+		return []model.Diagnostic{f.diagnostic(model.SevError, "file_unreadable", err.Error())}
+	}
+	if gitsrc.IsBinary(src) {
+		f.setBinary()
+		return nil
+	}
+	pf, err := safeParse(f.Adapter, src)
+	if err != nil {
+		f.Skipped = "adapter failure: " + err.Error()
+		return []model.Diagnostic{f.diagnostic(model.SevError, "adapter_failure", err.Error())}
+	}
+	f.Parsed = pf
+	return nil
+}
+
+func (f *File) diagnostic(severity, code, message string) model.Diagnostic {
+	return model.Diagnostic{Severity: severity, Code: code, Message: message, File: f.Path, Language: f.Language}
 }
 
 func safeParse(a lang.Adapter, src []byte) (pf *model.ParsedFile, err error) {

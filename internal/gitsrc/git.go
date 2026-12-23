@@ -9,10 +9,8 @@ import (
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,6 +176,13 @@ type Entry struct {
 	Mode string
 	Blob string // object id (or computed blob id for worktree)
 	Size int64
+	// OnDisk: a working-tree file whose content is not the object Blob
+	// names (modified, or untracked).
+	OnDisk bool
+	// Binary: a working-tree file found to hold binary content. Like one
+	// that was not opened (ReadNone), its Blob only identifies its size and
+	// modification time.
+	Binary bool
 }
 
 // ListTree lists all blobs in a commit's tree (recursively). Submodules
@@ -205,60 +210,6 @@ func (r *Repo) ListTree(commit string) ([]Entry, error) {
 		entries = append(entries, Entry{Path: string(path), Mode: f[0], Blob: f[2], Size: size})
 	}
 	return entries, nil
-}
-
-// MaxUntrackedBytes bounds untracked files read in worktree mode.
-const MaxUntrackedBytes = 8 << 20
-
-// ListWorktree lists tracked files present in the working tree with content
-// hashed like Git blobs. With untracked, files Git does not track but does
-// not ignore (.gitignore, .git/info/exclude, core.excludesFile) are included
-// too, up to MaxUntrackedBytes each; ignored files are never read. Symlinks
-// and non-regular files are skipped.
-func (r *Repo) ListWorktree(untracked bool) ([]Entry, map[string][]byte, error) {
-	out, err := r.run("ls-files", "-z", "--cached", "--full-name")
-	if err != nil {
-		return nil, nil, err
-	}
-	tracked := len(bytes.Split(out, []byte{0}))
-	if untracked {
-		more, err := r.run("ls-files", "-z", "--others", "--exclude-standard", "--full-name")
-		if err != nil {
-			return nil, nil, err
-		}
-		out = append(out, more...)
-	}
-	seen := map[string]bool{}
-	var entries []Entry
-	contents := map[string][]byte{}
-	for i, p := range bytes.Split(out, []byte{0}) {
-		if len(p) == 0 || seen[string(p)] {
-			continue
-		}
-		isUntracked := i >= tracked
-		rel := string(p)
-		seen[rel] = true
-		full := filepath.Join(r.Path, filepath.FromSlash(rel))
-		fi, err := os.Lstat(full)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // deleted in worktree
-		}
-		if err != nil || !fi.Mode().IsRegular() || (isUntracked && fi.Size() > MaxUntrackedBytes) {
-			continue
-		}
-		data, err := os.ReadFile(full)
-		if err != nil {
-			continue
-		}
-		mode := "100644"
-		if fi.Mode()&0o111 != 0 {
-			mode = "100755"
-		}
-		id := BlobID(data)
-		contents[id] = data
-		entries = append(entries, Entry{Path: rel, Mode: mode, Blob: id, Size: int64(len(data))})
-	}
-	return entries, contents, nil
 }
 
 // BlobID computes the Git SHA-1 blob id of content.
