@@ -41,6 +41,7 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	actions := fs.Int("actions", scorev2.DefaultActions, "change mode: "+actionsUsage)
 	detailed := fs.Int("detailed", 5, "debt factors with full remediation text (snapshot mode)")
 	session := fs.String("tally", "", "change mode, all or quick: when the configuration turns the tally on (\"tally\": {\"enabled\": true}), record what this run raised, for SESSION, in <git common dir>/codeeval/raised.jsonl (the hooks pass their session id; read by `codeeval votes`, never by a check); off, nothing is written")
+	edits := fs.String("transcript", "", "change mode: only the files this Claude Code transcript (JSON lines) shows the session or its subagents editing, for an agent in a checkout others work in too; files changed by shell commands are not known")
 	checks := fs.String("checks", "all", "change mode: all; quick (v2 debt and single-file defect rules on the changed files; for agent hooks); broad (cross-file defect rules and near-duplication; never fails on debt)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -55,6 +56,10 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if !defectsFailOn(defFail, change, "--defects-fail-on", stderr) {
+		return 2
+	}
+	if *edits != "" && !change {
+		fmt.Fprintln(stderr, "--transcript applies to change mode only")
 		return 2
 	}
 	if msg := analyzeChecksArgs(*checks, *session, change); msg != "" {
@@ -72,6 +77,15 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 	limit, _ := memoryBudget() // checked by run
 	stop := watchMemory(limit, func(why *combined.Skip) int { return c.skipped(why, stdout, stderr) })
 	defer stop()
+	if *edits != "" {
+		if err := c.editedOnly(*edits, ev.RepoPath()); err != nil {
+			return fail(stderr, err)
+		}
+		if len(c.paths) == 0 {
+			stop()
+			return c.skipped(&combined.Skip{Reason: combined.NoEdits, Message: "the transcript shows no edit to a file in scope"}, stdout, stderr)
+		}
+	}
 	a := analysis{ev: ev, cfg: cfg, conn: &c.conn, langs: languages.Default(), scope: scorev2.Scope{Paths: c.paths}, defFail: *defFail, top: *top, checks: *checks, budget: *budget}
 	a.reg = all.Default(a.langs)
 	if *session != "" && cfg.Tally.Enabled { // off, --tally records nothing
@@ -155,7 +169,7 @@ func (a analysis) changeOpt(b, t side) rules.Options {
 	switch a.checks {
 	case "quick":
 		changed := changedPaths(b, t)
-		o.Checks, o.Files = rules.ChecksLocal, func(p string) bool { return changed[p] }
+		o.Checks, o.Files = rules.ChecksLocal, func(p string) bool { return changed[p] && a.scope.Match(p) }
 	case "broad":
 		o.Checks = rules.ChecksCrossFile
 	}

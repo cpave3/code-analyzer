@@ -2,7 +2,11 @@
 // the revisions a report pins.
 package report
 
-import "runtime/debug"
+import (
+	"fmt"
+	"runtime/debug"
+	"strings"
+)
 
 // Schema is the scoring/v1 report format, which is no longer produced;
 // `codeeval version` still prints it so that line stays as it was.
@@ -57,4 +61,16 @@ type Revision struct {
 	Commit     string `json:"commit"`
 	Tree       string `json:"tree"`
 	CommitTime string `json:"commitTime,omitempty"`
+}
+
+// scopeMax is how many paths ScopeText names.
+const scopeMax = 10
+
+// ScopeText is a scope as Markdown says it: its paths, cut when there are
+// many (the JSON report has them all).
+func ScopeText(paths []string) string {
+	if len(paths) <= scopeMax {
+		return strings.Join(paths, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(paths[:scopeMax], ", "), len(paths)-scopeMax)
 }
