@@ -4,7 +4,6 @@
 package change
 
 import (
-	"bytes"
 	"sort"
 
 	"github.com/cameron/code-evaluator/internal/gitsrc"
@@ -34,7 +33,6 @@ type FileChange struct {
 	Class       model.FileClass `json:"class"`
 	Added       int             `json:"linesAdded"`
 	Deleted     int             `json:"linesDeleted"`
-	Binary      bool            `json:"binary,omitempty"`
 	Approximate bool            `json:"approximateDiff,omitempty"`
 
 	OldChanged []textdiff.Range `json:"-"`
@@ -130,28 +128,34 @@ func Compute(repo *gitsrc.Repo, base, target *index.Snapshot) (*Set, []model.Dia
 		}
 		fc.Language, fc.Class = ref.Language, ref.Class
 		fc.Supported = (bf == nil || bf.Supported()) && (tf == nil || tf.Supported())
-		var oldB, newB []byte
-		if bf != nil {
-			if oldB, err = base.Content(bf.Path); err != nil {
-				diags = append(diags, model.Diagnostic{Severity: model.SevError, Code: "blob_unreadable", Message: err.Error(), File: bf.Path, Side: "base"})
-			}
-		}
-		if tf != nil {
-			if newB, err = target.Content(tf.Path); err != nil {
-				diags = append(diags, model.Diagnostic{Severity: model.SevError, Code: "blob_unreadable", Message: err.Error(), File: tf.Path, Side: "target"})
-			}
-		}
-		if bytes.IndexByte(oldB, 0) >= 0 || bytes.IndexByte(newB, 0) >= 0 {
-			fc.Binary = true
-		} else {
-			d := textdiff.Lines(oldB, newB)
-			fc.Added, fc.Deleted, fc.OldChanged, fc.NewChanged, fc.Approximate = d.Added, d.Deleted, d.OldChanged, d.NewChanged, d.Approximate
+		if fc.Supported {
+			diags = append(diags, fc.diff(base, target, bf, tf)...)
 		}
 		set.Files = append(set.Files, fc)
 	}
 	sort.Slice(set.Files, func(i, j int) bool { return set.Files[i].Path < set.Files[j].Path })
 	set.Symbols = mapSymbols(set, base, target)
 	return set, diags, nil
+}
+
+// diff counts a file's changed lines and finds their ranges. Only files with
+// symbols are diffed: nothing uses the lines of any other, and reading them
+// would make the cost of a change that of its assets and data.
+func (fc *FileChange) diff(base, target *index.Snapshot, bf, tf *index.File) []model.Diagnostic {
+	var diags []model.Diagnostic
+	content := func(s *index.Snapshot, f *index.File, side string) []byte {
+		if f == nil {
+			return nil
+		}
+		b, err := s.Content(f.Path)
+		if err != nil {
+			diags = append(diags, model.Diagnostic{Severity: model.SevError, Code: "blob_unreadable", Message: err.Error(), File: f.Path, Side: side})
+		}
+		return b
+	}
+	d := textdiff.Lines(content(base, bf, "base"), content(target, tf, "target"))
+	fc.Added, fc.Deleted, fc.OldChanged, fc.NewChanged, fc.Approximate = d.Added, d.Deleted, d.OldChanged, d.NewChanged, d.Approximate
+	return diags
 }
 
 func mapSymbols(set *Set, base, target *index.Snapshot) []SymbolChange {
