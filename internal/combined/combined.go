@@ -55,7 +55,9 @@ type Report struct {
 	// Checks is what ran (change mode): all, quick (v2 debt and single-file
 	// defect rules on the changed files) or broad (cross-file defect rules
 	// and near-duplication; debt shown, never failing).
-	Checks  string   `json:"checks,omitempty"`
+	Checks string `json:"checks,omitempty"`
+	// Skipped is set when nothing was analysed, and says why.
+	Skipped *Skip    `json:"skipped,omitempty"`
 	Failed  bool     `json:"failed"`
 	Reasons []string `json:"failReasons"`
 	// FailureFingerprint identifies what failed (introduced gate defects and
@@ -353,6 +355,10 @@ func (r *Report) debtOffNote() string {
 // WriteMarkdown renders the combined report. files limits the per-file
 // table, detailed the debt factors with full remediation text.
 func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
+	if r.Skipped != nil {
+		r.Skipped.markdown(w, r.Repository)
+		return
+	}
 	fmt.Fprintf(w, "# Analysis — %s\n\n", r.Repository)
 	d := r.Defects
 	if r.Mode == "change" {

@@ -78,15 +78,12 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	defer ev.Close()
-	b, t, err := changePair(ev, *base, *target, *worktree)
+	ch, err := changeOf(ev, *base, *target, *worktree)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	r, err := checkReport(ev, cfg, b, t, scorev2.Scope{Paths: c.paths}, *failOn, *budget)
-	if err != nil {
-		return fail(stderr, err)
-	}
-	r.Config = c.used(cfg, b.snap, t.snap)
+	r := checkReport(ev, cfg, ch, scorev2.Scope{Paths: c.paths}, *failOn, *budget)
+	r.Config = c.used(cfg, ch.b.snap, ch.t.snap)
 	r.Limit(*top)
 	r.CapActions(*actions)
 	var md bytes.Buffer

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -79,6 +80,10 @@ func analyzeCmd(args []string, stdout, stderr io.Writer) int {
 		out, err = a.change(*base, *target, *worktree, *debtFail)
 	} else {
 		out, err = a.snapshot(*rev)
+	}
+	var skip *combined.Skip
+	if errors.As(err, &skip) {
+		return c.skipped(ev.RepoPath(), skip, stdout, stderr)
 	}
 	if err != nil {
 		return fail(stderr, err)
@@ -190,14 +195,15 @@ func (a analysis) snapshot(rev string) (*combined.Report, error) {
 }
 
 func (a analysis) change(base, target string, worktree bool, debtFail string) (*combined.Report, error) {
-	b, t, err := changePair(a.ev, base, target, worktree)
+	ch, err := changeOf(a.ev, base, target, worktree)
 	if err != nil {
 		return nil, err
 	}
-	ck, err := checkReport(a.ev, a.cfg, b, t, a.scope, debtFail, a.budget)
-	if err != nil {
-		return nil, err
+	if skip := a.overLimit(ch.set); skip != nil {
+		return nil, skip
 	}
+	b, t := ch.b, ch.t
+	ck := checkReport(a.ev, a.cfg, ch, a.scope, debtFail, a.budget)
 	opt := a.changeOpt(b, t)
 	d := rules.NewReport(a.reg, rules.Run(a.reg, b.snap, a.cfg, a.langs, opt), rules.Run(a.reg, t.snap, a.cfg, a.langs, opt), a.defFail)
 	d.Base, d.Target, d.Config = &b.rev, &t.rev, a.conn.used(a.cfg, b.snap, t.snap)

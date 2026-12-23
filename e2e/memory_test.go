@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -72,4 +73,62 @@ func TestMemoryDoesNotFollowTheCheckout(t *testing.T) {
 	if peak > 100 {
 		t.Errorf("peak memory %d MB for a one-line change in a 130 MB checkout", peak)
 	}
+}
+
+// tooLarge runs analyze on dir's working tree and checks that it was skipped
+// as too large: exit 5, said on stderr and in both formats, and not a pass.
+func tooLarge(t *testing.T, reason, why string, env []string, args ...string) {
+	t.Helper()
+	summary := filepath.Join(t.TempDir(), "s.md")
+	c := exec.Command(binary, append([]string{"analyze", "--base", "HEAD", "--working-tree", "--no-cache", "--format", "json", "--summary", summary}, args...)...)
+	c.Env = append(os.Environ(), env...)
+	var stdout, stderr strings.Builder
+	c.Stdout, c.Stderr = &stdout, &stderr
+	c.Run()
+	if code := c.ProcessState.ExitCode(); code != 5 {
+		t.Fatalf("exit %d, want 5\n%s%s", code, stdout.String(), stderr.String())
+	}
+	var r struct {
+		Schema  string
+		Failed  bool
+		Skipped struct{ Reason, Message string }
+	}
+	if err := json.Unmarshal([]byte(stdout.String()), &r); err != nil {
+		t.Fatalf("%v\n%s", err, stdout.String())
+	}
+	if r.Schema != "codeeval.analysis/v1" || r.Failed || r.Skipped.Reason != reason || !strings.Contains(r.Skipped.Message, why) {
+		t.Errorf("report: %+v", r)
+	}
+	md, _ := os.ReadFile(summary)
+	for where, text := range map[string]string{"stderr": stderr.String(), "Markdown": string(md)} {
+		if !strings.Contains(text, "too large to analyse") || !strings.Contains(text, why) || strings.Contains(text, "PASS") {
+			t.Errorf("%s should say the change was too large, and why:\n%s", where, text)
+		}
+	}
+}
+
+// A change past the limits on source files or changed lines is skipped, and
+// says so. Files CodeEval cannot analyse, and those out of --path, are free.
+func TestChangeSizeLimit(t *testing.T) {
+	dir, write := gitRepo(t)
+	write("go.mod", "module m\n\ngo 1.22\n")
+	write(".codeeval.json", `{"configVersion": 1, "limits": {"maxFiles": 3, "maxLines": 40}}`)
+	commitAll(t, dir, "base")
+	for i := range 9 {
+		write(fmt.Sprintf("notes/%d.json", i), strings.Repeat("[]\n", 100))
+	}
+	for i := range 3 {
+		write(fmt.Sprintf("p%d/a.go", i), fmt.Sprintf("package p%d\n", i))
+	}
+	if r := cli(t, "analyze", "--repo", dir, "--base", "HEAD", "--working-tree", "--no-cache"); r.code != 0 {
+		t.Fatalf("at the limit: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	write("p3/a.go", "package p3\n")
+	tooLarge(t, "too-large", "4 changed source files (the limit is 3", nil, "--repo", dir)
+	if r := cli(t, "analyze", "--repo", dir, "--base", "HEAD", "--working-tree", "--no-cache", "--path", "p3"); r.code != 0 {
+		t.Errorf("one file in scope: exit %d\n%s", r.code, r.stderr)
+	}
+	os.Remove(filepath.Join(dir, "p3/a.go"))
+	write("p2/a.go", "package p2\n"+strings.Repeat("\n// a line\n", 30))
+	tooLarge(t, "too-large", "changed source lines (the limit is 40", nil, "--repo", dir)
 }
