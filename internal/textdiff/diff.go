@@ -99,6 +99,23 @@ func addLine(rs []Range, line int) []Range {
 	return append(rs, Range{line, line})
 }
 
+// atLeast is a lower bound on the edit distance: the lines one side has more
+// of than the other must each be deleted or added.
+func atLeast(a, b []uint64) int {
+	count := map[uint64]int{}
+	for _, l := range a {
+		count[l]++
+	}
+	for _, l := range b {
+		count[l]--
+	}
+	n := 0
+	for _, c := range count {
+		n += max(c, -c)
+	}
+	return n
+}
+
 // myers returns the edit script for a -> b, or ok=false when the edit
 // distance exceeds MaxEdits.
 func myers(a, b []uint64) ([]byte, bool) {
@@ -106,31 +123,34 @@ func myers(a, b []uint64) ([]byte, bool) {
 	if n == 0 && m == 0 {
 		return nil, true
 	}
+	if atLeast(a, b) > MaxEdits {
+		return nil, false
+	}
 	max := n + m
 	if max > MaxEdits {
 		max = MaxEdits
 	}
 	offset := max + 1
-	v := make([]int, 2*max+3)
+	v := make([]int32, 2*max+3)
 	// trace[d] holds v[-(d+1) .. d+1] as it was at the start of round d.
-	var trace [][]int
+	var trace [][]int32
 	for d := 0; d <= max; d++ {
-		snapshot := make([]int, 2*d+3)
+		snapshot := make([]int32, 2*d+3)
 		copy(snapshot, v[offset-d-1:offset+d+2])
 		trace = append(trace, snapshot)
 		for k := -d; k <= d; k += 2 {
 			var x int
 			if k == -d || (k != d && v[offset+k-1] < v[offset+k+1]) {
-				x = v[offset+k+1]
+				x = int(v[offset+k+1])
 			} else {
-				x = v[offset+k-1] + 1
+				x = int(v[offset+k-1]) + 1
 			}
 			y := x - k
 			for x < n && y < m && a[x] == b[y] {
 				x++
 				y++
 			}
-			v[offset+k] = x
+			v[offset+k] = int32(x)
 			if x >= n && y >= m {
 				return backtrack(trace, n, m, d), true
 			}
@@ -139,12 +159,12 @@ func myers(a, b []uint64) ([]byte, bool) {
 	return nil, false
 }
 
-func backtrack(trace [][]int, n, m, dEnd int) []byte {
+func backtrack(trace [][]int32, n, m, dEnd int) []byte {
 	var ops []byte
 	x, y := n, m
 	for d := dEnd; d > 0; d-- {
 		w := trace[d]
-		at := func(k int) int { return w[k+d+1] }
+		at := func(k int) int { return int(w[k+d+1]) }
 		k := x - y
 		var prevK int
 		if k == -d || (k != d && at(k-1) < at(k+1)) {
