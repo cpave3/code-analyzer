@@ -368,7 +368,7 @@ func WriteMarkdown(w io.Writer, r *Report, files, detailed, clonesTop int) {
 	}
 	fmt.Fprint(w, d.Config.Markdown("", "\n\n"), r.debtOffNote())
 	if len(r.Scope) > 0 {
-		fmt.Fprintf(w, "Scope: %s\n\n", strings.Join(r.Scope, ", "))
+		fmt.Fprintf(w, "Scope: %s\n\n", report.ScopeText(r.Scope))
 	}
 	status := "PASS"
 	if r.Failed {

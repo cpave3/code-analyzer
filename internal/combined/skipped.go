@@ -11,6 +11,7 @@ import (
 const (
 	TooLarge = "too-large" // the change is past the configured limits
 	Memory   = "memory"    // the analysis reached its memory budget
+	NoEdits  = "no-edits"  // the transcript shows no edit in scope
 )
 
 // Skip says why nothing was analysed. A skipped report neither passed nor

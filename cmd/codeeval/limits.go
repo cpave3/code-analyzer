@@ -6,11 +6,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/combined"
 	"github.com/cameron/code-evaluator/internal/memlimit"
+	"github.com/cameron/code-evaluator/internal/scorev2"
+	"github.com/cameron/code-evaluator/internal/transcript"
 )
 
 // exitTooLarge is the exit code of a change that was not analysed because it
@@ -80,5 +83,19 @@ func (c *common) skipped(why *combined.Skip, stdout, stderr io.Writer) int {
 		return code
 	}
 	fmt.Fprintln(stderr, "codeeval: skipped:", why.Message)
+	if why.Reason == combined.NoEdits {
+		return 0
+	}
 	return exitTooLarge
+}
+
+// editedOnly narrows the scope to the files a transcript shows being edited.
+func (c *common) editedOnly(path, root string) error {
+	edited, err := transcript.Edited(path, root)
+	if err != nil {
+		return fmt.Errorf("--transcript: %w", err)
+	}
+	within := scorev2.Scope{Paths: c.paths}
+	c.paths = slices.DeleteFunc(edited, func(p string) bool { return !within.Match(p) })
+	return nil
 }
