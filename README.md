@@ -1532,7 +1532,13 @@ predicates: every cfg variant is indexed, code inside macro arguments counts
 only as names, and modules declared through macros (`cfg_if!`) or files
 pulled in with `include!` are not followed. Its units are module files
 (`foo.rs`, `foo/mod.rs`, `lib.rs`), as the compiler's are; module cycles
-inside a crate are legal and show coupling, and a crate root that
+inside a crate are legal and show coupling. An edge between a module and a
+module nested in it (a parent that re-exports or calls its submodule, a
+submodule that names its parent through `super::`, any module that names the
+crate root) stays in the graph but is not part of a cycle: a module and its
+submodules are one family, as a directory is one unit in the other
+languages, so only cycles between siblings or across families are reported.
+A crate root that
 re-exports (`pub use`) is linked to what it re-exports, while a `use` of the
 re-exported name is followed to the module that declares it, hop by hop,
 with each binding's visibility (`pub`, `pub(crate)`, `pub(super)`,

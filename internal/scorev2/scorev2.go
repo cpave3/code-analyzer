@@ -589,19 +589,30 @@ func (m *measurer) totals() {
 	})
 }
 
+// cycleEdges are the edges cycle detection follows, each unit's targets in
+// order: every edge that is not nested (see lang.Graph.Nested).
+func cycleEdges(g *lang.Graph) map[string][]string {
+	adj := map[string][]string{}
+	for f, m := range g.Edges {
+		for t := range m {
+			if !g.IsNested(f, t) {
+				adj[f] = append(adj[f], t)
+			}
+		}
+		sort.Strings(adj[f])
+	}
+	return adj
+}
+
+// sccs are the graph's cycles: its strongly connected components of more
+// than one unit, over the edges that are not nested (see lang.Graph.Nested).
 func sccs(g *lang.Graph) [][]string {
 	var nodes []string
 	for n := range g.Nodes {
 		nodes = append(nodes, n)
 	}
 	sort.Strings(nodes)
-	adj := map[string][]string{}
-	for f, m := range g.Edges {
-		for t := range m {
-			adj[f] = append(adj[f], t)
-		}
-		sort.Strings(adj[f])
-	}
+	adj := cycleEdges(g)
 	idx, low, on := map[string]int{}, map[string]int{}, map[string]bool{}
 	var stack []string
 	var out [][]string

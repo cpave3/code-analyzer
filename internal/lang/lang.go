@@ -91,12 +91,13 @@ type Graph struct {
 	Nodes    map[string]bool
 	Edges    map[string]map[string][]model.Location // from -> to -> import sites
 	External map[string]map[string]bool             // from -> external dependency
+	Nested   map[string]map[string]bool             // from -> to: an edge between a unit and a unit nested in it
 	Note     string                                 // fidelity statement
 }
 
 // NewGraph returns an empty graph.
 func NewGraph() *Graph {
-	return &Graph{Nodes: map[string]bool{}, Edges: map[string]map[string][]model.Location{}, External: map[string]map[string]bool{}}
+	return &Graph{Nodes: map[string]bool{}, Edges: map[string]map[string][]model.Location{}, External: map[string]map[string]bool{}, Nested: map[string]map[string]bool{}}
 }
 
 // AddEdge records from -> to with an evidence location.
@@ -112,6 +113,20 @@ func (g *Graph) AddEdge(from, to string, loc model.Location) {
 	}
 	m[to] = append(m[to], loc)
 }
+
+// MarkNested records that the edge from -> to joins a unit and a unit nested
+// in it (a Rust module and its submodule, in either direction). The edge
+// stays in the graph, for rules and views; cycle detection leaves it out,
+// since such a pair is one unit in the languages whose units are directories.
+func (g *Graph) MarkNested(from, to string) {
+	if g.Nested[from] == nil {
+		g.Nested[from] = map[string]bool{}
+	}
+	g.Nested[from][to] = true
+}
+
+// IsNested reports whether from -> to was marked nested.
+func (g *Graph) IsNested(from, to string) bool { return g.Nested[from][to] }
 
 // Declared is a language the registry recognises but has no adapter for.
 // Files in it are counted and reported as unsupported, never scored.
