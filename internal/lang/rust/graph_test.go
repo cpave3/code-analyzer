@@ -176,3 +176,45 @@ path = "src/core.rs"
 		t.Errorf("targets: %+v %+v", m.Bins, m.Lib)
 	}
 }
+
+// A module and the modules nested in it are one family: the edges between
+// them stay in the graph and are marked nested, so a facade that re-exports
+// its children, whose children name it through super::, is no cycle. Edges
+// between siblings, and between a module and another module's child, are
+// not nested.
+func TestGraphNestedEdges(t *testing.T) {
+	g, _ := New().BuildGraph(graphInput(t, map[string]string{
+		"Cargo.toml":         "[package]\nname = \"x\"\n",
+		"src/lib.rs":         "pub mod hull;\npub mod ships;\npub struct Id;\n",
+		"src/hull.rs":        "mod cut;\nmod planes;\npub use cut::Cut;\npub struct Geometry;\n",
+		"src/hull/cut.rs":    "use super::Geometry;\nuse super::planes::Plane;\nuse crate::Id;\npub struct Cut;\n",
+		"src/hull/planes.rs": "use super::cut::Cut;\nuse crate::ships::Ship;\npub struct Plane;\n",
+		"src/ships.rs":       "use crate::hull::Geometry;\npub struct Ship;\n",
+	}))
+	var nested, plain []string
+	for _, e := range edges(g) {
+		from, to, _ := strings.Cut(e, " -> ")
+		if g.IsNested(from, to) {
+			nested = append(nested, e)
+		} else {
+			plain = append(plain, e)
+		}
+	}
+	wantNested := []string{
+		"src/hull.rs -> src/hull/cut.rs", // pub use cut::Cut, a parent naming its child
+		"src/hull/cut.rs -> src/hull.rs", // use super::Geometry, a child naming its parent
+		"src/hull/cut.rs -> src/lib.rs",  // use crate::Id, the crate root is every module's ancestor
+	}
+	wantPlain := []string{
+		"src/hull/cut.rs -> src/hull/planes.rs", // siblings
+		"src/hull/planes.rs -> src/hull/cut.rs",
+		"src/hull/planes.rs -> src/ships.rs", // another module's child
+		"src/ships.rs -> src/hull.rs",
+	}
+	if !slices.Equal(nested, wantNested) {
+		t.Errorf("nested edges\n got %v\nwant %v", nested, wantNested)
+	}
+	if !slices.Equal(plain, wantPlain) {
+		t.Errorf("plain edges\n got %v\nwant %v", plain, wantPlain)
+	}
+}

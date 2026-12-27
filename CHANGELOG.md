@@ -8,6 +8,18 @@ or releases.
 
 ## Unreleased
 
+- **Rust: a module and its submodules are no cycle.** An edge between a
+  module file and one nested in it (a parent that re-exports or calls its
+  submodule, a submodule that names its parent through `super::`, a module
+  that names the crate root) stays in the graph, for import rules and the
+  dashboard, but is left out of cycle detection. The usual facade layout
+  (`hull.rs` with `pub use cut::Cut`, `hull/cut.rs` with `use
+  super::Geometry`) was reported as a cycle at 20 points a file, where the
+  same layout is one directory unit, and no cycle, in Go, TypeScript, C#
+  and Kotlin. Cycles between sibling modules and across module families
+  are reported as before. Reports of Rust repositories with such layouts
+  lose cycle factors and architecture debt.
+
 ## 0.11.0 (2026-12-04)
 
 - **`readability/mixed-condition`** (advisory, new category `readability`):

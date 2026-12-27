@@ -207,7 +207,7 @@ func Build(repo string, rev report.Revision, snap *index.Snapshot, cfg *config.C
 			for _, t := range tos {
 				fk, tk := modKey(gid, f), modKey(gid, t)
 				locs := g.Edges[f][t]
-				imp := Import{From: fk, To: tk, Violation: viol[[2]string{fk, tk}], InCycle: inCycle[f] && inCycle[t] && sameCycle(a.Cycles, f, t), Count: len(locs)}
+				imp := Import{From: fk, To: tk, Violation: viol[[2]string{fk, tk}], InCycle: inCycle[f] && inCycle[t] && !g.IsNested(f, t) && sameCycle(a.Cycles, f, t), Count: len(locs)}
 				for _, l := range locs[:min(3, len(locs))] {
 					imp.Sites = append(imp.Sites, fmt.Sprintf("%s:%d", l.File, l.Line))
 				}

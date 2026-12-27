@@ -253,6 +253,22 @@ func (w *Workspace) ModuleOf(file string) (Module, bool) {
 	return m, ok
 }
 
+// Nested reports whether one of two module files is nested in the other:
+// both are in one crate's module tree and one's module path starts with the
+// other's (a crate root is the ancestor of all its modules).
+func (w *Workspace) Nested(a, b string) bool {
+	ma, okA := w.modules[a]
+	mb, okB := w.modules[b]
+	if !okA || !okB || ma.Crate != mb.Crate || a == b {
+		return false
+	}
+	short, long := ma.Path, mb.Path
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	return len(short) < len(long) && slices.Equal(short, long[:len(short)])
+}
+
 // fileOf is the file of a module path in a crate ("" when unknown).
 func (w *Workspace) fileOf(c *Crate, modPath []string) string {
 	at := place{file: c.Root}

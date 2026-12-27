@@ -9,6 +9,7 @@ import (
 	"github.com/cameron/code-evaluator/internal/config"
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/judgement"
+	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/model"
 	"github.com/cameron/code-evaluator/internal/report"
 )
@@ -220,6 +221,18 @@ func (f *Factor) Metrics2(k string) string {
 	return ""
 }
 
+// cycleSites are the edges from unit u to the other units of its cycle
+// comp, each at its first import site; nested edges are not cycle edges.
+func cycleSites(g *lang.Graph, u string, comp []string) []Location {
+	var rel []Location
+	for to, locs := range g.Edges[u] {
+		if contains(comp, to) && !g.IsNested(u, to) {
+			rel = append(rel, Location{File: locs[0].File, StartLine: locs[0].Line, Symbol: fmt.Sprintf("%s → %s (%d import site(s))", u, to, len(locs))})
+		}
+	}
+	return rel
+}
+
 // factors builds every debt factor of a snapshot within scope.
 func factors(snap *index.Snapshot, a *Analysis, scope Scope) []Factor {
 	var out []Factor
@@ -286,11 +299,7 @@ func factors(snap *index.Snapshot, a *Analysis, scope Scope) []Factor {
 					continue
 				}
 				lang = gid
-				for to, locs := range g.Edges[u] {
-					if contains(comp, to) {
-						rel = append(rel, Location{File: locs[0].File, StartLine: locs[0].Line, Symbol: fmt.Sprintf("%s → %s (%d import site(s))", u, to, len(locs))})
-					}
-				}
+				rel = append(rel, cycleSites(g, u, comp)...)
 			}
 			sort.Slice(rel, func(i, j int) bool { return rel[i].Symbol < rel[j].Symbol })
 			out = append(out, Factor{ID: "cycle:" + u, Kind: KindCycle, Module: u, Language: lang, Location: Location{File: u}, Debt: w.CycleUnit, Related: rel,

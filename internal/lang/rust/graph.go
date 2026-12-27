@@ -10,13 +10,16 @@ import (
 // BuildGraph builds the module graph: one node per module file, an edge for
 // each use declaration and module path that resolves to another module file
 // of the workspace (re-exports followed to the module that declares the
-// name). mod declarations are the tree's structure and add no edge, so a
-// parent and the children it declares are not a cycle by themselves.
+// name). mod declarations are the tree's structure and add no edge. An edge
+// between a module and one nested in it (a parent that re-exports or calls
+// its child, a child that names its parent through super::) is marked
+// nested: it is a dependency inside one module family, which is one unit
+// where units are directories, and cycle detection leaves it out.
 // External crates are recorded per module. Test files and test code are
 // left out.
 func (a *Adapter) BuildGraph(in lang.GraphInput) (*lang.Graph, []model.Diagnostic) {
 	b := &graphBuilder{g: lang.NewGraph(), parsed: map[string]*model.ParsedFile{}}
-	b.g.Note = "Rust module files linked by use declarations and crate::/self::/super::/crate-name paths, resolved through each Cargo target's mod tree (pub use re-exports followed) and across workspace crates a package depends on; mod declarations add no edge; test code excluded"
+	b.g.Note = "Rust module files linked by use declarations and crate::/self::/super::/crate-name paths, resolved through each Cargo target's mod tree (pub use re-exports followed) and across workspace crates a package depends on; mod declarations add no edge; edges between a module and its own submodules are kept but are not cycles; test code excluded"
 	for _, f := range in.Files {
 		b.parsed[f.Path] = f.Parsed
 		if f.Class == model.ClassSource || f.Class == model.ClassGenerated {
@@ -69,5 +72,8 @@ func (b *graphBuilder) link(from string, imp model.Import) {
 		b.g.External[from][r.External] = true
 	case b.g.Nodes[r.File]:
 		b.g.AddEdge(from, r.File, model.Location{File: from, Line: imp.Line})
+		if b.w.Nested(from, r.File) {
+			b.g.MarkNested(from, r.File)
+		}
 	}
 }
