@@ -563,6 +563,16 @@ codeeval hook uninstall --tool legato [--dir DIR]
   folder a link to the release's `legato-hook/` instead, so moving `current`
   upgrades the hook of agents started after that (`--copy` writes files). A
   hook folder CodeEval did not write is left alone.
+- **Which agents:** every compatible one, by default. `HOOK.yaml` has no
+  `agent_tools` allowlist: when that field is absent Legato runs the hook
+  for every agent adapter it can drive (Claude Code, Chimera, Pi, and
+  adapters added later), and an agent is opted out in Legato, not by
+  editing this file. The stop script needs no Claude Code fields either:
+  it takes the work tree from `work_dir` (else `cwd`) and the seed and
+  state from Legato's environment, so a stop payload with no
+  `transcript_path` checks as usual. `yields_to` still keeps the
+  Claude Code and Chimera hooks from duplicating it, and
+  `requires.paths` still turns it off when the binary is missing.
 - **`--dir`:** CodeEval cannot read Legato's `managed_hooks.dir`. When that
   folder has moved, pass `--dir <folder>/codeeval`. Legato wants the folder
   (or link) named `codeeval`.
