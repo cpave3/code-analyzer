@@ -111,7 +111,7 @@ func (s *Syntax) redundantIf(f *File, n *sitter.Node) string {
 	if els != nil {
 		v2, ret2 := s.Yield(els)
 		b2, ok := BoolLit(f, v2)
-		if els.Kind() == s.If || !ok || ret != ret2 || b1 == b2 {
+		if s.chains(els) || !ok || ret != ret2 || b1 == b2 {
 			return ""
 		}
 		if ret {
