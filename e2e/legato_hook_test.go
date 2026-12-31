@@ -491,6 +491,37 @@ func TestLegatoStopBlockBudget(t *testing.T) {
 	a.want(a.stop(false, "CODEEVAL_HOOK_MAX_BLOCKS=2"), 2, "a new execution")
 }
 
+// A Pi (bridge) stop carries no transcript_path and no nested legato
+// block: the work tree comes from work_dir alone, and the seed and state
+// come from Legato's environment (as stopWith sets them). The hook must
+// still pass a clean tree and block on new debt. This is the payload
+// shape the all-adapters default must not break: nothing in the shipped
+// stop-analyze.sh reads transcript_path, so its absence is not an error.
+func TestLegatoStopPiBridgePayloadWithoutTranscriptPath(t *testing.T) {
+	a := newLegatoAgent(t)
+	// On a feature branch, so the test exercises the seed base, not any
+	// shared-checkout narrowing a transcript might drive (CE-13).
+	a.git("checkout", "-q", "-b", "feature")
+	a.start()
+	payload, err := json.Marshal(map[string]any{
+		"work_dir": a.work, "stop_hook_active": false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), "transcript_path") {
+		t.Fatalf("the test payload must not carry transcript_path: %s", payload)
+	}
+	a.want(a.stopWith(string(payload)), 0, "Pi/bridge stop, no changes")
+	a.write("b.go", "package m\n"+branchy("Big", 36))
+	a.commit("big")
+	r := a.stopWith(string(payload))
+	a.want(r, 2, "Pi/bridge stop, new debt")
+	if !strings.Contains(r.stderr, "Big") || !strings.Contains(r.stderr, "Base: ") {
+		t.Errorf("the report should name the function and the base:\n%s", r.stderr)
+	}
+}
+
 // CODEEVAL_HOOK=off is the Claude Code hook's switch; Legato has its own.
 func TestLegatoStopIgnoresTheClaudeCodeSwitch(t *testing.T) {
 	a := newLegatoAgent(t)

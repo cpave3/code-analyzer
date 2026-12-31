@@ -157,6 +157,11 @@ func TestReleaseShipsTheLegatoHook(t *testing.T) {
 	if got := requiredPath(t, filepath.Join(root, "abc123", "legato-hook", "HOOK.yaml")); got != "~/.local/share/codeeval/current" {
 		t.Errorf("the release requires %s", got)
 	}
+	// The release copies HOOK.yaml verbatim from the source: it must not
+	// regain an agent_tools allowlist in packaging.
+	if release, err := os.ReadFile(filepath.Join(root, "abc123", "legato-hook", "HOOK.yaml")); err != nil || regexp.MustCompile(`(?m)^agent_tools:`).Match(release) {
+		t.Errorf("the release's HOOK.yaml restricts agent_tools (%v):\n%s", err, release)
+	}
 }
 
 // The files an install writes require the install they came from.
@@ -343,8 +348,22 @@ func TestLegatoManifest(t *testing.T) {
 	if got, want := field(`name: (\S+)$`), filepath.Base(legatoFolder(home)); got != want {
 		t.Errorf("name %q, want the folder's name %q", got, want)
 	}
-	if got := field(`agent_tools: \[(.*?)\]`); got != "claude-code, chimera" {
-		t.Errorf("agent_tools %q", got)
+	// No agent_tools allowlist: Legato's documented default when it is
+	// absent is every compatible adapter, so the hook runs on all of them
+	// unless opted out in Legato. Re-adding one would silently drop
+	// adapters such as Pi that CodeEval has never listed.
+	if regexp.MustCompile(`(?m)^agent_tools:`).Match(b) {
+		t.Errorf("HOOK.yaml restricts agent_tools; the default (every compatible adapter) should apply:\n%s", b)
+	}
+	// The duplicate detection that used to live beside the allowlist is
+	// kept: yields_to still names the Claude Code and Chimera hooks.
+	for _, want := range []string{
+		`  claude_code_command:`,
+		`  chimera_hook:`,
+	} {
+		if !regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(want)).Match(b) {
+			t.Errorf("HOOK.yaml no longer yields to %q:\n%s", want, b)
+		}
 	}
 	// Legato turns a hook off when a resource it names is not defined.
 	if regexp.MustCompile(`(?m)^resources:`).Match(b) {

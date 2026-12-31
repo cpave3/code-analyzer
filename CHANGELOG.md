@@ -8,6 +8,17 @@ or releases.
 
 ## Unreleased
 
+- **The Legato managed hook runs on every compatible agent by default.**
+  `integrations/legato/HOOK.yaml` no longer lists `agent_tools` (it named
+  only Claude Code and Chimera): with the field absent Legato drives the
+  hook for every compatible adapter, including Pi, unless an agent is
+  opted out in Legato. The stop script already needed no Claude Code
+  fields, so a stop payload with no `transcript_path` checks as before;
+  `yields_to` (Claude duplicate detection), `requires.paths` (missing
+  dependency turns the hook off) and the safety gates are unchanged.
+  Releases copy the one source file, so a packaged `legato-hook/` gets
+  the same default.
+
 ## 0.11.0 (2026-12-04)
 
 - **`readability/mixed-condition`** (advisory, new category `readability`):
