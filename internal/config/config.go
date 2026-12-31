@@ -59,6 +59,9 @@ type Config struct {
 	// categories, judgement/<detector> and debt/<component> (see Level).
 	// Omitted when empty, so existing configuration hashes are unchanged.
 	Rules map[string]string `json:"rules,omitempty"`
+	// Limits bound the change analyze takes on. Omitted when empty, as
+	// Defects is.
+	Limits Limits `json:"limits,omitzero"`
 
 	files   []Origin // the files laid over the defaults, bottom first
 	entries []entry  // the levels they set
@@ -178,6 +181,27 @@ func (m MixedCondition) Nested() int { return cmp.Or(m.MaxNested, 2) }
 func (m MixedCondition) validate() error {
 	if m.MaxDepth < 0 || m.MaxNested < 0 || m.MaxDepth == 1 {
 		return fmt.Errorf("defects.mixedCondition: maxDepth must be 2 or more and maxNested 0 or more (0 or left out: the default)")
+	}
+	return nil
+}
+
+// Limits is the largest change analyze takes on, in files it can analyse and
+// that are in scope; it skips a larger one, and says so. 0 or left out: the
+// default.
+type Limits struct {
+	MaxFiles int `json:"maxFiles,omitempty"` // changed source files
+	MaxLines int `json:"maxLines,omitempty"` // lines added and deleted in them
+}
+
+// Files is MaxFiles or its default.
+func (l Limits) Files() int { return cmp.Or(l.MaxFiles, 2000) }
+
+// Lines is MaxLines or its default.
+func (l Limits) Lines() int { return cmp.Or(l.MaxLines, 200_000) }
+
+func (l Limits) validate() error {
+	if l.MaxFiles < 0 || l.MaxLines < 0 {
+		return fmt.Errorf("limits: maxFiles and maxLines must be 1 or more (0 or left out: the default)")
 	}
 	return nil
 }
@@ -355,7 +379,7 @@ func decode(data []byte, c *Config) error {
 			return fmt.Errorf("architecture rule %q needs from and either to or only", r.Name)
 		}
 	}
-	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Defects.MixedCondition.validate(), c.Defects.NestedTernary.validate()); err != nil {
+	if err := errors.Join(c.Complexity.validate(), c.Judgement.validate(), c.ConfigKeys.validate(), c.Defects.MixedCondition.validate(), c.Defects.NestedTernary.validate(), c.Limits.validate()); err != nil {
 		return err
 	}
 	for _, g := range append(append([]string{}, c.Exclude...), ruleGlobs(c)...) {

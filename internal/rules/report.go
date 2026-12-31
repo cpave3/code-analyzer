@@ -250,7 +250,7 @@ func WriteMarkdown(w io.Writer, r *Report) {
 	}
 	fmt.Fprint(w, r.Config.Markdown("", "\n\n"))
 	if len(r.Scope) > 0 {
-		fmt.Fprintf(w, "Scope: %s\n\n", strings.Join(r.Scope, ", "))
+		fmt.Fprintf(w, "Scope: %s\n\n", report.List(r.Scope, ", "))
 	}
 	status := "PASS"
 	if r.Failed {

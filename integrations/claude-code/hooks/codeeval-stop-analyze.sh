@@ -10,6 +10,9 @@
 #     (`--checks broad`, about 20-30 s on a large repository). It starts at
 #     each stop and its result is reported at the next one.
 #
+# A change past CodeEval's limits (analyze exits 5; README, "Limits") is let
+# through with a message.
+#
 # When a check fails it exits 2 with the report head on stderr, which Claude
 # Code feeds back to Claude. A background result describes the working tree
 # as it was at the previous stop, and says so.
@@ -248,6 +251,10 @@ else
   out=$("$bin" "${args[@]}" --base "$base" --checks quick --tally "${sid:-default}" 2>"$dir/analyze.err"); code=$?
 fi
 [ "$code" -eq 4 ] && invalid
+if [ "$code" -eq 5 ]; then   # too large to analyse: say so, never block
+  printf '{"systemMessage": %s}\n' "$(json "CodeEval did not check this stop: $(sed -n 's/^codeeval: skipped: //p' "$dir/analyze.err" | head -1)")"
+  exit 0
+fi
 judge=$(items "$out") jbase=$base
 if valid "$(cat "$dir/judged-base" 2>/dev/null)"; then
   since judged-base; jbase=$since

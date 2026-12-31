@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 
 	"github.com/cameron/code-evaluator/internal/change"
 	"github.com/cameron/code-evaluator/internal/index"
 	"github.com/cameron/code-evaluator/internal/lang"
 	"github.com/cameron/code-evaluator/internal/model"
+	"github.com/cameron/code-evaluator/internal/report"
 )
 
 // APIChange is a change to a symbol exported from its package: what a
@@ -135,7 +135,7 @@ func edgesOnlyIn(g, other *lang.Graph, scope Scope) []DependencyChange {
 }
 
 // writeChanges writes the exported API and dependency changes, at most
-// listMax of each, as lines of a check.
+// report.ListMax of each, as lines of a check.
 func writeChanges(w io.Writer, api []APIChange, deps []DependencyChange) {
 	if len(api) > 0 {
 		var parts []string
@@ -149,23 +149,13 @@ func writeChanges(w io.Writer, api []APIChange, deps []DependencyChange) {
 			}
 			parts = append(parts, p)
 		}
-		fmt.Fprintf(w, "- **Exported API:** %s\n", capList(parts))
+		fmt.Fprintf(w, "- **Exported API:** %s\n", report.List(parts, "; "))
 	}
 	if len(deps) > 0 {
 		var parts []string
 		for _, d := range deps {
 			parts = append(parts, fmt.Sprintf("%s %s → %s", d.Change, d.From, d.To))
 		}
-		fmt.Fprintf(w, "- **Dependencies:** %s\n", capList(parts))
+		fmt.Fprintf(w, "- **Dependencies:** %s\n", report.List(parts, "; "))
 	}
-}
-
-// listMax bounds the API and dependency lines; JSON lists all.
-const listMax = 10
-
-func capList(parts []string) string {
-	if len(parts) <= listMax {
-		return strings.Join(parts, "; ")
-	}
-	return fmt.Sprintf("%s; and %d more", strings.Join(parts[:listMax], "; "), len(parts)-listMax)
 }
